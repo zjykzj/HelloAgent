@@ -355,7 +355,7 @@ scratch/cli/ → scratch/core/ → tools/__init__.py(网关) → 各工具文件
 | # | 待定项 | 决策 | 理由 |
 |---|---|---|---|
 | 1 | 具体库 | **openai SDK**(OpenAI 兼容协议) | DeepSeek 官方推荐方式;内建重试;封装在 `scratch/core/llm.py`,换 SDK 只改此文件 |
-| 1 | 模型与 base_url | 模型 `deepseek-v4-pro`,base_url `https://api.deepseek.com` | `deepseek-chat` 已于 2026/07/24 弃用,新项目使用 v4 系列模型名 |
+| 1 | 模型与 base_url | 模型 `deepseek-flash`,base_url `https://api.deepseek.com` | `deepseek-chat` 已于 2026/07/24 弃用,新项目使用 v4 系列模型名(默认 flash 版本) |
 | 1 | 思考模式 | 默认关闭(`extra_body={"thinking":{"type":"disabled"}}`) | 保证工具调用以结构化形式输出;可用 `DEEPSEEK_DISABLE_THINKING=0` 打开 |
 | 2 | runtime 与依赖管理 | Python 3.12 + pip + requirements.txt | 当前 conda py312 环境已就绪,不引入 uv |
 | 3 | 配置方案 | `.env` + python-dotenv + `config.py` | key 走环境变量,`.env` 不入库(.gitignore) |

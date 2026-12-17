@@ -1,6 +1,6 @@
 # Module:LLM 客户端(scratch/core/llm.py)
 
-> **Version:** v1.0 | **Last Updated:** 2026-12-17
+> **Version:** v1.1 | **Last Updated:** 2026-12-17
 
 ## 1. 职责
 
@@ -28,7 +28,7 @@
 |---|---|---|
 | DEEPSEEK_API_KEY | ""(必填) | 未配置则 LLMClient 构造失败 |
 | DEEPSEEK_BASE_URL | https://api.deepseek.com | OpenAI 兼容端点 |
-| DEEPSEEK_MODEL | deepseek-v4-pro | v4 系列模型名 |
+| DEEPSEEK_MODEL | deepseek-flash | v4 系列 flash 模型名 |
 | DEEPSEEK_DISABLE_THINKING | 1 | 关闭思考模式,保证工具调用结构化输出 |
 | DEEPSEEK_TEMPERATURE | 0.7 | 采样温度 |
 | DEEPSEEK_MAX_TOKENS | 2048 | 单次回复上限 |

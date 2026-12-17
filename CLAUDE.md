@@ -87,7 +87,7 @@ cp .env.example .env              # 填入 DEEPSEEK_API_KEY(必需;.env 不入�
 
 ## Maestro Configuration
 
-{{AI_MODEL_NAME}} = deepseek-v4-pro[1m]
+{{AI_MODEL_NAME}} = deepseek-flash[1m]
 {{AI_MODEL_EMAIL}} = noreply@deepseek.com
 {{REPO_URL}} = https://github.com/zjykzj/HelloAgent
 {{PACKAGE_NAME}} = none
