@@ -1,32 +1,45 @@
 # HelloAgent
 
-An entry-level conversational agent project: the agent acts as the **orchestration layer** and calls tools in the **application layer** via function calling. The toolset currently uses arithmetic as placeholders, will expand to time / weather / web search, and will eventually include CV algorithms (COCO detection / ImageNet classification / COCO segmentation).
+> 🧭 **Agent = orchestration layer; tools = application layer.**
+>
+> An entry-level conversational agent that calls application tools via function calling — scratch-built first, then rewritten on a framework to prove the architecture holds.
 
-Roadmap: **CLI first (V0) → web version (V1) → dual-track comparison with the Pi Agent framework (V2)**. Phase 1 (`scratch/`) is written entirely from scratch with zero framework dependencies; phase 2 (`framework/`) reimplements the same functionality with a mature framework.
+<p align="center">
+  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.12+-blue.svg" alt="Python 3.12+"></a>
+  <a href="https://api-docs.deepseek.com/"><img src="https://img.shields.io/badge/LLM-DeepSeek-4D6BFE" alt="DeepSeek"></a>
+  <a href="requirements.txt"><img src="https://img.shields.io/badge/SDK-openai%20compatible-00a67e" alt="OpenAI compatible"></a>
+  <br>
+  <img src="https://img.shields.io/badge/interface-CLI-333333" alt="CLI">
+  <img src="https://img.shields.io/badge/tools-function%20calling-6f42c1" alt="Function Calling">
+  <img src="https://img.shields.io/badge/specs-SDD-orange" alt="SDD">
+</p>
 
-- Architecture & design: [docs/design.md](docs/design.md) (Chinese)
-- Roadmap: [docs/roadmap.md](docs/roadmap.md) (Chinese)
-- Acceptance contract: [contracts/scenarios.md](contracts/scenarios.md) (Chinese)
-- 中文说明:[README.zh-CN.md](README.zh-CN.md)
+A conversational agent built from scratch before any framework: the LLM (DeepSeek) orchestrates, function calling dispatches application-layer tools, and a plain CLI is the front end. The current toolset is arithmetic placeholders; it will grow to time / weather / web search and finally CV algorithms (COCO detection / ImageNet classification / COCO segmentation).
 
-## Quick Start
+---
+
+## 📦 Installation
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt   # openai / python-dotenv / pytest
 
-# 1. Configure the API key
-cp .env.example .env
-#    Edit .env and set DEEPSEEK_API_KEY=sk-xxxx
+cp .env.example .env              # then set DEEPSEEK_API_KEY=sk-xxxx
+```
 
-# 2. Run tests (scripted fake LLM, no real API calls)
-python -m pytest scratch/tests/ -v
+The API key is required — the CLI reports a configuration error if it is missing. Tests do not need a key.
 
-# 3. Start chatting (from the project root)
+---
+
+## 🚀 Quick Start
+
+### 💬 Chat from the CLI
+
+Run from the project root (`python -m` relies on it):
+
+```bash
 python -m scratch.cli            # normal mode
 python -m scratch.cli --verbose  # show tool-call steps
 ```
-
-## Usage
 
 The agent currently replies in Chinese. Sample session:
 
@@ -43,35 +56,28 @@ Agent> 3 + 5 = 8
 你> 退出               ← exit
 ```
 
-## Project Structure
-
-```
-HelloAgent/
-├── CLAUDE.md           # must-read for AI collaborators: red lines, commands, gotchas
-├── docs/               # design.md + roadmap.md
-├── specs/              # authoritative contracts (WHAT: interfaces/; HOW: modules/)
-├── tools/              # application layer + tool gateway (shared, framework-agnostic)
-│   ├── spec.py         #   ToolSpec / ToolResult contract types
-│   ├── registry.py     #   tool gateway: register / get_schemas / call
-│   └── add.py ...      #   arithmetic tools (one file per algorithm, self-registering)
-├── contracts/          # acceptance scenarios: shared by both tracks
-├── scratch/            # phase 1: written from scratch (zero framework deps)
-│   ├── core/           #   agent core library: llm.py + agent.py + config.py
-│   ├── cli/            #   CLI frontend: python -m scratch.cli
-│   └── tests/          #   unit tests (fake LLM, no real API calls)
-├── web/                # web frontend (from V1.1)
-└── framework/          # phase 2: Pi Agent rewrite (from V2.0)
-```
-
-## Adding a New Tool
+### 🛠️ Add a New Tool
 
 1. Create `tools/mytool.py`: implement the function + `TOOL = ToolSpec(name, description, parameters)` + `register(TOOL, fn)`
-2. Import the module in `tools/__init__.py`
+2. Import the module in `tools/__init__.py` (explicit registration)
 
 Adding CV algorithms such as COCO detection later follows exactly the same steps.
 
-## Current Status
+### 🗺️ Current Status
 
 - ✅ V0.1 Foundation: layers, contracts, gateway, unit tests
 - ✅ V0.2 Chat loop: FC, multi-turn, multi-step, error handling
 - ⏳ V0.3 Sessions: multi-session, persistence, schema validation (see [roadmap.md](docs/roadmap.md))
+
+---
+
+## 🔧 Development
+
+### 🧪 Testing
+
+**20 unit tests driven by a scripted fake LLM — no real API calls.**
+
+```bash
+python -m pytest scratch/tests/ -v               # all tests (run from project root)
+python -m pytest scratch/tests/test_tools.py -v  # tool layer only
+```
