@@ -1,0 +1,68 @@
+site_name: HelloAgent
+site_description: 入门对话 Agent 工程 —— 从零手写,通过 Function Calling 调用应用层工具
+site_url: https://zjykzj.github.io/HelloAgent/
+repo_url: https://github.com/zjykzj/HelloAgent
+repo_name: zjykzj/HelloAgent
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  language: zh
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: 切换到深色模式
+    - scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: 切换到浅色模式
+  features:
+    - navigation.top
+    - navigation.sections
+    - content.code.copy
+    - search.suggest
+    - search.highlight
+
+nav:
+  - 首页: index.md
+  - 使用指南:
+      - 安装与配置: guide/install.md
+      - 快速开始: guide/quickstart.md
+      - 命令行使用: guide/cli.md
+      - 配置参考: guide/config.md
+  - 学习 Agent:
+      - 什么是 Agent: learn/what-is-agent.md
+      - 一次对话的完整流程: learn/request-flow.md
+      - 编排循环: learn/agent-loop.md
+      - 工具契约与网关: learn/tool-contract.md
+      - LLM 客户端: learn/llm-client.md
+  - 项目进度: progress.md
+
+# design.md / roadmap.md 保留在仓库中,不纳入文档站
+exclude_docs: |
+  design.md
+  roadmap.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - toc:
+      permalink: true
+
+plugins:
+  - search:
+      lang: zh
