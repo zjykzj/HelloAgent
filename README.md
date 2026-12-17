@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/specs-SDD-orange" alt="SDD">
 </p>
 
-A conversational agent built from scratch before any framework: the LLM (DeepSeek) orchestrates, function calling dispatches application-layer tools, and a plain CLI is the front end. The current toolset is arithmetic placeholders; it will grow to time / weather / web search and finally CV algorithms (COCO detection / ImageNet classification / COCO segmentation).
+A conversational agent built from scratch before any framework: the LLM (DeepSeek) orchestrates, function calling dispatches application-layer tools, and a plain CLI is the front end. The current toolset is arithmetic — just enough to demonstrate function calling, the agent loop, multi-turn history and multi-step tool use.
 
 ---
 
@@ -61,7 +61,7 @@ Agent> 3 + 5 = 8
 1. Create `tools/mytool.py`: implement the function + `TOOL = ToolSpec(name, description, parameters)` + `register(TOOL, fn)`
 2. Import the module in `tools/__init__.py` (explicit registration)
 
-Adding CV algorithms such as COCO detection later follows exactly the same steps.
+Any other tool follows exactly the same steps — no orchestration-layer changes needed.
 
 ### 🗺️ Current Status
 

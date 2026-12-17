@@ -15,7 +15,7 @@
 </p>
 
 一个先于框架、从零开始的对话 Agent:LLM(DeepSeek)做编排,Function Calling 调度应用层工具,命令行是它的前端。
-当前工具为加减乘除占位,逐步扩展(时间/天气/联网搜索),最终接入 CV 算法(COCO 检测 / ImageNet 分类 / COCO 分割)。
+当前工具为加减乘除占位,用于演示 Function Calling、智能体循环、多轮历史与多步工具调用。
 
 ---
 
@@ -62,7 +62,7 @@ Agent> 3 + 5 = 8
 1. 在 `tools/` 新建 `mytool.py`:实现函数 + `TOOL = ToolSpec(name, description, parameters)` + `register(TOOL, fn)`
 2. 在 `tools/__init__.py` 中 import 该模块(显式登记)
 
-将来接入 COCO 检测等 CV 算法,步骤完全相同。
+其他工具也遵循完全相同的步骤,编排层无需改动。
 
 ### 🗺️ 当前进度
 

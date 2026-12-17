@@ -15,7 +15,7 @@
 ## Project Overview
 
 HelloAgent 是一个入门级对话 Agent 工程:LLM(DeepSeek)作为编排层,通过 FC 调用应用层算法工具;
-当前工具为加减乘除占位,后续扩展时间/天气/联网搜索,最终接入 CV 算法(COCO 检测 / ImageNet 分类 / COCO 分割)。
+当前工具为加减乘除占位,用于演示 Function Calling、智能体循环与工具调用;本工程定位为学习和入门 Agent。
 
 双轨路线:阶段一(scratch/)从零手写、零框架依赖;阶段二(framework/)用 Pi Agent 重写同样功能,
 通过同一批验收契约,产出对照报告。
