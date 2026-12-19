@@ -19,3 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - **Former v1–v3 prototype features** (breaking): removed streaming/events, permission prompts, Bash/Write/Edit tools, session persistence, context compaction, and project memory injection.
+
+### Fixed
+
+- **CLI terminal input decoding**: recover UTF-8 input decoded with surrogateescape (and replace unrecoverable bytes) before calling the Agent instead of rejecting it with an encoding error.

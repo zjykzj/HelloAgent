@@ -1,6 +1,6 @@
 # Module Spec：CLI 交互层（helloagent/cli/）
 
-> **Version:** v1.0 | **Last Updated:** 2026-12-19
+> **Version:** v1.1 | **Last Updated:** 2026-12-19
 
 ## 1. 职责
 
@@ -22,6 +22,9 @@ CLI 只依赖 `interfaces/spec_agent_facade.md` 暴露的 Agent 接口，不直�
 ### 3.1 输入
 
 - 在标准输出显示提示符 `你> ` 后读取一行输入；
+- 如果终端以 `surrogateescape` 方式解码非法字节而产生代理字符，CLI 在调用 Agent 前先尝试按
+  `surrogateescape` 还原原始字节并以 UTF-8 替换解码；仍无法处理时用替换字符替代，
+  避免正常输入被编码校验直接拒绝；
 - 空行或仅包含空白字符的输入忽略，不调用 Agent；
 - `exit` / `quit`（忽略大小写与首尾空白）退出程序；
 - EOF（Ctrl+D）或 Ctrl+C 退出程序；

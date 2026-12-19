@@ -9,6 +9,20 @@ from helloagent.config import ConfigError, load_settings
 from helloagent.llm import LLMClient, LLMError
 
 
+def _normalize_input(line: str) -> str:
+    """将终端可能以 surrogateescape 解码的行还原为可 UTF-8 编码的文本。"""
+    try:
+        line.encode("utf-8")
+        return line
+    except UnicodeEncodeError:
+        pass
+    try:
+        raw = line.encode("utf-8", errors="surrogateescape")
+    except UnicodeEncodeError:
+        return line.encode("utf-8", errors="replace").decode("utf-8")
+    return raw.decode("utf-8", errors="replace")
+
+
 def run_chat(
     agent: Agent,
     *,
@@ -32,7 +46,7 @@ def run_chat(
                 out.flush()
                 return 0
 
-            message = line.strip()
+            message = _normalize_input(line).strip()
             if not message:
                 continue
             if message.lower() in {"exit", "quit"}:

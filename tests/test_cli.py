@@ -65,6 +65,28 @@ def test_quit_is_case_insensitive():
     assert agent.messages == []
 
 
+def test_surrogateescape_utf8_input_is_recovered():
+    original = "本工程下面有几个 文件"
+    mangled = original.encode("utf-8").decode("ascii", errors="surrogateescape")
+    agent = FakeAgent([AgentResponse("好的")])
+    code, out, err = run(agent, [mangled, "exit"])
+
+    assert code == 0
+    assert agent.messages == [original]
+    assert "好的\n" in out
+    assert err == ""
+
+
+def test_unrecoverable_input_bytes_are_replaced_not_rejected():
+    agent = FakeAgent([AgentResponse("收到")])
+    code, out, err = run(agent, ["文件\udc80", "exit"])
+
+    assert code == 0
+    assert agent.messages == ["文件�"]
+    assert "收到\n" in out
+    assert err == ""
+
+
 def test_eof_exits_cleanly():
     agent = FakeAgent([AgentResponse("第一轮")])
     code, out, err = run(agent, ["hi"])
