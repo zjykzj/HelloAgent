@@ -10,6 +10,7 @@
 - **启动**:`python -m helloagent`(项目根目录;v1.0 无命令行参数)
 - **新增工具**:`tools/` 新文件(函数 + `TOOL = ToolSpec(name=..., description=..., parameters=...)` + `register(TOOL, fn)`),并在 `tools/__init__.py` 中 import
 - **提交语言**:git commit message 与 CHANGELOG.md 一律使用英文;详见 `/maestro:commit`
+- **标签与发布**:功能/修复检查点完成后创建 annotated tag(阶段初始检查点 `v0.N.0`,阶段内补丁 `v0.7.x`),推送代码和 tag(不创建 GitHub Release)并更新 ROADMAP issue #1;仅 `v1.0.0` 在人工确认后发布 GitHub Release;详见 §Tagging & Release Workflow
 
 ## Project Overview
 
@@ -115,6 +116,14 @@ helloagent/cli/ → helloagent/ → tools/__init__.py(网关) → 各工具文�
 pip install -r requirements.txt   # openai / python-dotenv / pytest
 cp .env.example .env              # 填入 DEEPSEEK_API_KEY(必需;.env 不入库)
 ```
+
+## Tagging & Release Workflow
+
+1. **检查点标签**:功能或修复达到检查点且测试通过后,按“短分支提交 → ff 合并到 `main` → 删除分支”完成 commit;随后创建 annotated tag(阶段初始检查点用 `v0.N.0`,阶段内补丁用 `v0.7.x` 这类 patch tag)。
+2. **推送与记录**:推送 `main` 和对应 tag;子标签不创建 GitHub Release;更新 GitHub issue #1(ROADMAP v1.0.0)中的标签列表、状态表与检查项。
+3. **v1.0.0 例外**:只有用户明确完成人工验收并确认后,才允许创建 `v1.0.0` tag 与 GitHub Release。
+4. **完成前验证**:报告推送完成前,必须确认 `git tag --points-at HEAD` 指向本次提交,且 `git ls-remote --tags origin` 中能看到该 tag。
+5. **docs-only 提交**:除非用户明确要求单独打 tag,否则随下一个检查点 tag 一并发布。
 
 ## Maestro Configuration
 
