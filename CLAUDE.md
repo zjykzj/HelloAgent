@@ -26,7 +26,7 @@ HelloAgent 是一个学习型 Agent 工程:LLM(DeepSeek,OpenAI 兼容协议)作�
 - 最小 CLI:`python -m helloagent`,输入循环、`exit` / `quit` / EOF、最终回复与错误恢复;
 - 假 LLM 单元测试。
 
-当前进度见 ROADMAP.md;架构原理与决策记录见 specs/architecture.md;学习与使用文档见 docs/。
+当前进度见 GitHub issue #1（ROADMAP v1.0.0）:https://github.com/zjykzj/HelloAgent/issues/1;架构原理与决策记录见 specs/architecture.md;学习与使用文档见 docs/。
 
 ## Specifications
 
@@ -41,7 +41,7 @@ HelloAgent 是一个学习型 Agent 工程:LLM(DeepSeek,OpenAI 兼容协议)作�
 | 每次改动都要读:红线、命令、坑 | CLAUDE.md(本文件) |
 | 契约权威定义(签名 / 协议 / 语义) | specs/(interfaces/ WHAT、modules/ HOW) |
 | 为什么(架构原理、决策记录) | specs/architecture.md |
-| 什么时候做(版本范围、开发检查点) | ROADMAP.md |
+| 什么时候做(版本范围、开发检查点) | GitHub issue #1（ROADMAP v1.0.0） |
 | 怎么学、怎么用 | docs/(learn/ 原理书、practice/ 动手书、guide/ 使用说明) |
 | 怎么验收(场景清单) | docs/practice/v1.0/scenarios.md |
 

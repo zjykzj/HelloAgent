@@ -71,7 +71,7 @@ To add a tool, create `tools/mytool.py` (function + `TOOL = ToolSpec(name=..., d
 
 - ✅ v1.0: development checkpoints `v0.1.0`–`v0.7.0` complete; awaiting manual review before `v1.0.0` release
 
-See [ROADMAP.md](ROADMAP.md) for the v1.0 scope and checkpoints.
+See [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1) for the v1.0 scope and checkpoints.
 
 ---
 

@@ -71,7 +71,7 @@ Agent 会在内部调用 `Read`、`Glob` 或 `Grep`，然后输出最终回答�
 
 - ✅ v1.0：开发检查点 `v0.1.0`～`v0.7.0` 已完成，等待人工验收后发布 `v1.0.0`
 
-v1.0 范围与检查点见 [ROADMAP.md](ROADMAP.md)。
+v1.0 范围与检查点见 [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1)。
 
 ---
 

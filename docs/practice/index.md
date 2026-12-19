@@ -6,7 +6,7 @@
 
 - **学习 Agent** 讲通用原理，不随版本变化；
 - **动手 Agent** 基于本工程，按大版本记录**已经完成**的实现；
-- 未完成的大版本只出现在 [项目路线](https://github.com/zjykzj/HelloAgent/blob/main/ROADMAP.md)，不提前写进正文。
+- 未完成的大版本只出现在 [项目路线](https://github.com/zjykzj/HelloAgent/issues/1)，不提前写进正文。
 
 ## 已完成版本
 
