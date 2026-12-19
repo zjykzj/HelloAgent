@@ -1,0 +1,202 @@
+"""CLI 单测：验证输入循环、退出、错误处理与配置错误。"""
+import io
+import json
+from pathlib import Path
+
+import helloagent.cli.main as cli_main
+from helloagent.agent import AgentError
+from helloagent.config import ConfigError, Settings
+from helloagent.llm import LLMError, LLMReply
+from helloagent.types import AgentResponse
+
+
+def input_from(values):
+    iterator = iter(values)
+
+    def read():
+        try:
+            return next(iterator)
+        except StopIteration as exc:
+            raise EOFError from exc
+
+    return read
+
+
+class FakeAgent:
+    def __init__(self, items):
+        self.items = list(items)
+        self.messages = []
+
+    def chat(self, message):
+        self.messages.append(message)
+        item = self.items.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+def run(agent, inputs):
+    out = io.StringIO()
+    err = io.StringIO()
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(inputs),
+        output=out,
+        error=err,
+    )
+    return code, out.getvalue(), err.getvalue()
+
+
+def test_blank_lines_ignored_and_exit():
+    agent = FakeAgent([AgentResponse("你好")])
+    code, out, err = run(agent, ["", "   ", "hi", "exit"])
+
+    assert code == 0
+    assert agent.messages == ["hi"]
+    assert "你好\n" in out
+    assert out.count("你> ") == 4
+    assert err == ""
+
+
+def test_quit_is_case_insensitive():
+    agent = FakeAgent([])
+    code, _, _ = run(agent, ["  QUIT  "])
+    assert code == 0
+    assert agent.messages == []
+
+
+def test_eof_exits_cleanly():
+    agent = FakeAgent([AgentResponse("第一轮")])
+    code, out, err = run(agent, ["hi"])
+    assert code == 0
+    assert "第一轮\n" in out
+    assert err == ""
+
+
+def test_errors_are_printed_and_loop_continues():
+    agent = FakeAgent(
+        [
+            LLMError("模型服务调用失败。"),
+            AgentError("达到最大工具调用轮数(10)，已中止"),
+            ValueError("消息包含无法编码的字符，请检查输入编码。"),
+            AgentResponse("恢复成功"),
+        ]
+    )
+    code, out, err = run(agent, ["a", "b", "c", "d", "exit"])
+
+    assert code == 0
+    assert "恢复成功\n" in out
+    assert err.splitlines() == [
+        "错误: 模型服务调用失败。",
+        "错误: 达到最大工具调用轮数(10)，已中止",
+        "错误: 消息包含无法编码的字符，请检查输入编码。",
+    ]
+
+
+def test_empty_reply_prints_nothing():
+    agent = FakeAgent([AgentResponse("")])
+    code, out, err = run(agent, ["hi", "exit"])
+    assert code == 0
+    assert "你好" not in out
+    assert out.replace("你> ", "").strip() == ""
+    assert err == ""
+
+
+def test_keyboard_interrupt_on_input_exits():
+    def interrupt():
+        raise KeyboardInterrupt
+
+    out = io.StringIO()
+    err = io.StringIO()
+    code = cli_main.run_chat(
+        FakeAgent([]), input_fn=interrupt, output=out, error=err
+    )
+    assert code == 0
+    assert out.getvalue().endswith("\n")
+
+
+def test_main_config_error(monkeypatch, capsys):
+    def fail_settings():
+        raise ConfigError("缺少 DEEPSEEK_API_KEY，请在 .env 或环境变量中配置。")
+
+    monkeypatch.setattr(cli_main, "load_settings", fail_settings)
+
+    assert cli_main.main() == 1
+    captured = capsys.readouterr()
+    assert "配置错误: 缺少 DEEPSEEK_API_KEY" in captured.err
+
+
+class ScriptedLLM:
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    def complete(self, messages, tools):
+        self.calls.append((list(messages), tools))
+        return self.replies.pop(0)
+
+
+def test_main_builds_agent_and_runs_chat(monkeypatch, capsys):
+    settings = Settings(api_key="k", max_tool_rounds=3)
+    llm = ScriptedLLM(
+        [
+            LLMReply(
+                raw={"role": "assistant", "content": "世界"},
+                text="世界",
+            )
+        ]
+    )
+    seen = {}
+
+    def fake_llm_client(passed_settings):
+        seen["settings"] = passed_settings
+        return llm
+
+    monkeypatch.setattr(cli_main, "load_settings", lambda: settings)
+    monkeypatch.setattr(cli_main, "LLMClient", fake_llm_client)
+    inputs = iter(["hi", "exit"])
+    monkeypatch.setattr("builtins.input", lambda: next(inputs))
+
+    assert cli_main.main() == 0
+    captured = capsys.readouterr()
+    assert "世界" in captured.out
+    assert seen["settings"] is settings
+    assert len(llm.calls) == 1
+    assert llm.calls[0][0][-1] == {"role": "user", "content": "hi"}
+
+
+def test_main_agent_max_rounds_from_settings(monkeypatch, capsys):
+    from helloagent.llm import ToolCall
+
+    settings = Settings(api_key="k", max_tool_rounds=1)
+    llm = ScriptedLLM(
+        [
+            LLMReply(
+                raw={
+                    "role": "assistant",
+                    "tool_calls": [
+                        {
+                            "id": "c1",
+                            "type": "function",
+                            "function": {
+                                "name": "Glob",
+                                "arguments": json.dumps({"pattern": "*.py"}),
+                            },
+                        }
+                    ],
+                },
+                tool_calls=[
+                    ToolCall(id="c1", name="Glob", arguments={"pattern": "*.py"})
+                ],
+            )
+        ]
+    )
+
+    monkeypatch.setattr(cli_main, "load_settings", lambda: settings)
+    monkeypatch.setattr(cli_main, "LLMClient", lambda passed: llm)
+    inputs = iter(["hi", "exit"])
+    monkeypatch.setattr("builtins.input", lambda: next(inputs))
+
+    assert cli_main.main() == 0
+    assert len(llm.calls) == 1
+    assert "达到最大工具调用轮数(1)" in capsys.readouterr().err
