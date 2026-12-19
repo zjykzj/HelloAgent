@@ -1,5 +1,5 @@
 site_name: HelloAgent
-site_description: 入门对话 Agent 工程 —— 从零手写,通过 Function Calling 调用应用层工具
+site_description: 用 Python 从零实现的迷你 Claude Code CLI —— 按 Claude Code 的可观察行为学习基础 Agent 能力
 site_url: https://zjykzj.github.io/HelloAgent/
 repo_url: https://github.com/zjykzj/HelloAgent
 repo_name: zjykzj/HelloAgent
@@ -35,12 +35,13 @@ nav:
       - 使用与配置: guide/usage.md
   - 学习 Agent:
       - 01 什么是 Agent: learn/01-what-is-an-agent.md
-      - 02 Function Calling: learn/02-function-calling.md
-      - 03 编排循环: learn/03-agent-loop.md
-      - 04 消息与记忆: learn/04-messages-and-memory.md
-      - 05 工具与错误: learn/05-tools-and-errors.md
-      - 06 护栏与可靠性: learn/06-guardrails-and-reliability.md
-      - 07 动手:添加与破坏: learn/07-build-and-break.md
+      - 02 Agent 常见模式与基础概念: learn/02-agent-patterns.md
+      - 03 Function Calling: learn/03-function-calling.md
+      - 04 编排循环: learn/04-agent-loop.md
+      - 05 消息与记忆: learn/05-messages-and-memory.md
+      - 06 工具与错误: learn/06-tools-and-errors.md
+      - 07 护栏与可靠性: learn/07-guardrails-and-reliability.md
+      - 08 动手:添加与破坏: learn/08-build-and-break.md
   - 术语表: glossary.md
   - 项目路线: project/roadmap.md
 

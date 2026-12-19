@@ -9,8 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Initial HelloAgent project**: a from-scratch conversational agent (DeepSeek FC + tool gateway + CLI REPL) with dual-track layout, SDD contract specs, and a version roadmap.
+- **Claude Code-style CLI foundation**: local slash commands (`/help`, `/clear`, `/status`, `/compact`, `/exit`), streaming output, Ctrl+C interrupt, `-p/--print` mode, `--verbose`, `--yes`, `--continue`, and `--resume`.
+- **Basic coding tools with permissions**: `Bash`, `Read`, `Write`, `Edit`, `Glob`, and `Grep`; read-only tools run automatically while side-effect tools prompt for allow once / always / deny.
+- **Session persistence and context management**: JSONL sessions, `CLAUDE.md` project memory injection, and `/compact` summarization.
 
 ### Changed
 
-- **Default DeepSeek model is now `deepseek-flash`**: the project's default `DEEPSEEK_MODEL` and Maestro config switched from `deepseek-v4-pro`; override it with the `DEEPSEEK_MODEL` environment variable.
+- **Project structure and positioning** (breaking): reframed as a mini Claude Code CLI learning project; moved core code to the `helloagent/` package, tests to `tests/`, and consolidated architecture/decisions in `specs/architecture.md`.
+- **LLM client**: switched to streaming responses and unified `LLMError` classification with friendly messages.
+
+### Removed
+
+- **Arithmetic placeholder tools and dual-track scaffolding** (breaking): removed add/subtract/multiply/divide tools, the `scratch/` package, and the empty `framework/` and `web/` placeholder directories.

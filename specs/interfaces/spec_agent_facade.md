@@ -1,41 +1,79 @@
 # Agent Facade:交互层与编排层的接口契约
 
-> **Version:** v1.0 | **Last Updated:** 2026-12-17
+> **Version:** v2.0 | **Last Updated:** 2026-12-19
 
 ## 1. 目的
 
-定义交互层(CLI / Web / HTTP API)对编排层的**唯一依赖面**。
+定义交互层(CLI / 未来的 Web / HTTP API)对编排层的**唯一依赖面**。
 交互层不得 import 编排层内部实现,只通过本 facade 消费。
 
-## 2. 类契约:Agent
+## 2. 类型契约
 
-| 方法 | 签名 | 说明 |
+### PermissionDecision
+
+权限处理器的返回值:
+
+| 值 | 含义 |
+|---|---|
+| ALLOW_ONCE | 本次允许 |
+| ALLOW_ALWAYS | 本次允许,并在当前 Agent 实例内记住该工具 |
+| DENY | 拒绝本次工具调用 |
+
+### PermissionHandler
+
+`(spec: ToolSpec, arguments: dict) -> PermissionDecision`
+
+- 仅在调用 `read_only=False` 的工具前调用;
+- Agent 未提供处理器时,有副作用工具默认被拒绝(DENY);
+- `ALLOW_ALWAYS` 按工具名记住,同一 Agent 实例后续调用不再询问;
+- 被拒绝的工具不执行,Agent 生成失败 `ToolResult` 回传模型。
+
+### AgentEvent
+
+`on_event` 回调收到的事件(联合类型):
+
+| 事件 | 字段 | 触发时机 |
 |---|---|---|
-| `__init__` | `(llm: LLMClient \| None = None)` | llm 缺省时自建 LLMClient |
-| `chat` | `(message: str) -> AgentResponse` | 处理一条用户消息,返回最终答复(可能包含多步工具调用) |
-| `reset` | `() -> None` | 清空会话历史(保留系统提示词) |
-| `history` | `() -> list[dict]` | 返回当前会话历史副本(调试用) |
+| TextDelta | text: str | 模型流式输出文本增量 |
+| ToolStart | name: str, arguments: dict | 工具确认允许后、执行前 |
+| ToolEnd | record: ToolCallRecord | 工具执行结束(含被拒绝的情况) |
 
-异常:`chat` 达到最大工具调用轮数时抛 `AgentError`;LLM 调用失败不抛异常(返回错误文本,见 modules/spec_agent_loop.md)。
+### ToolCallRecord
 
-## 3. 回复协议:AgentResponse
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| name | str | 工具名 |
+| arguments | dict | 模型生成的参数 |
+| result | ToolResult | 执行结果(成功数据或错误消息) |
+| elapsed | float | 耗时(秒) |
+
+### AgentResponse
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | text | str | 文本答复(必有):自然语言总结 / 澄清提问 |
-| result | Any \| None | 结果块(可选):最后一轮**成功**工具调用的 ToolResult.data |
-| steps | list[ToolCallRecord] | 过程记录:本轮每次工具调用的 name / arguments / result / elapsed |
+| steps | list[ToolCallRecord] | 本轮每次工具调用的过程记录 |
 
-语义要点:
+## 3. 类契约:Agent
 
-- **文本与结构分离**:自然语言由 LLM 负责(text),结构化数据由工具负责(result),互不代替
-- **澄清提问** = 无工具调用轮次的 text,不设独立字段
-- **最后一轮工具失败时 result 为 None**(steps 仍完整保留)
+| 方法 | 签名 | 说明 |
+|---|---|---|
+| `__init__` | `(llm: LLMClient \| None = None, *, permission_handler: PermissionHandler \| None = None, session: Session \| None = None, memory_file: str \| None = None)` | llm 缺省时自建 LLMClient;session 缺省不持久化;memory_file 缺省读取配置默认值 |
+| `chat` | `(message: str, on_event: Callable[[AgentEvent], None] \| None = None) -> AgentResponse` | 处理一条用户消息,支持流式事件与工具执行 |
+| `reset` | `() -> None` | 清空会话历史(保留系统提示词);若绑定 session 同步清空存储 |
+| `compact` | `() -> str` | 压缩当前会话历史为摘要;无历史消息时返回空字符串 |
+| `history` | `() -> list[dict]` | 返回当前会话历史副本(调试/测试用) |
 
-## 4. 稳定性承诺
+## 4. 异常契约
 
-本契约是"换框架只改编排层"命题的验收基线:
+| 异常 | 触发条件 | 历史状态 |
+|---|---|---|
+| `LLMError` | LLM 配置/网络/鉴权/请求失败 | 回滚本轮新增消息后上抛 |
+| `ChatAborted` | 用户在生成/工具执行期间中断(KeyboardInterrupt) | 回滚本轮新增消息后上抛 |
+| `AgentError` | 超过最大工具调用轮数 | 保留已配对的工具调用/结果消息(无悬挂 tool_call) |
+| `ValueError` | 用户消息包含无法 UTF-8 编码的字符 | 不修改历史 |
 
-- V2(framework/)必须提供与本契约一致的 Agent 兼容壳(Pi 包在内)
-- 客观验收:`scratch/cli/` 零改动 + contracts/ 双跑全绿
-- 变更规则:任何行为变更走 spec 先行(SDD),主版本号递增
+## 5. 稳定性承诺
+
+- 交互层只依赖本 facade 与事件类型;CLI 不直接访问会话历史或 LLM 客户端内部;
+- 事件类型、回复字段、权限语义的变更须先更新本 spec。

@@ -1,14 +1,14 @@
-# 02 Function Calling
+# 03 Function Calling
 
 > **你将学到**:模型如何提出工具调用、工具 Schema 的作用,以及运行时需要兜住哪些异常。
-> **前置知识**:读完 [01 什么是 Agent](01-what-is-an-agent.md)。**预计阅读**:10 分钟。
+> **前置知识**:读完 [01 什么是 Agent](01-what-is-an-agent.md) 与 [02 Agent 的常见模式与基础概念](02-agent-patterns.md)。**预计阅读**:10 分钟。
 
 ## 为什么需要 Function Calling
 
-假设模型想算 `3 + 5`,它怎么让程序知道该调用哪个函数、传什么参数?
+假设模型想读取一个文件,它怎么让程序知道该调用哪个工具、传什么参数?
 
-如果靠自由文本,比如让模型输出 `add 3 5`,程序就需要自己解析和猜测:
-工具名对不对?参数顺序是什么?用户说了"求和"还是"相加"该映射到哪个函数?格式稍变就可能解析失败。
+如果靠自由文本,比如让模型输出 `read notes.txt`,程序就需要自己解析和猜测:
+工具名对不对?参数顺序是什么?用户说了"打开"还是"查看"该映射到哪个工具?格式稍变就可能解析失败。
 
 Function Calling 把这件事变成结构化协议:程序先告诉模型"有哪些工具、怎么传参",
 模型需要时直接返回结构化请求。程序不需要理解自然语言,只需要校验并执行协议字段。
@@ -38,7 +38,7 @@ sequenceDiagram
 
 | 字段 | 作用 | 写法要点 |
 |---|---|---|
-| `name` | 工具的唯一标识 | 简短、语义明确,如 `add` |
+| `name` | 工具的唯一标识 | 简短、语义明确,如 `Read` |
 | `description` | 模型据此判断"什么时候该用它" | 写清使用场景,而不是只写函数做什么 |
 | `parameters` | JSON Schema,模型据此生成参数 | 定义类型、必填项,给每个参数写说明 |
 
@@ -80,10 +80,10 @@ sequenceDiagram
 ## 在本工程中的对应
 
 - 工具元数据与网关协议:[specs/interfaces/spec_tool_contract.md](https://github.com/zjykzj/HelloAgent/blob/main/specs/interfaces/spec_tool_contract.md)
-- 工具 Schema 的定义方式:[tools/add.py](https://github.com/zjykzj/HelloAgent/blob/main/tools/add.py)、[tools/spec.py](https://github.com/zjykzj/HelloAgent/blob/main/tools/spec.py)
+- 内置工具 Schema 的定义方式:[tools/read.py](https://github.com/zjykzj/HelloAgent/blob/main/tools/read.py)、[tools/spec.py](https://github.com/zjykzj/HelloAgent/blob/main/tools/spec.py)
 - 网关对未知工具、参数错误的兜底:[tools/registry.py](https://github.com/zjykzj/HelloAgent/blob/main/tools/registry.py)
-- 模型回复解析与非法 JSON 降级:[specs/modules/spec_llm.md](https://github.com/zjykzj/HelloAgent/blob/main/specs/modules/spec_llm.md)、[scratch/core/llm.py](https://github.com/zjykzj/HelloAgent/blob/main/scratch/core/llm.py)
-- 动手观察:运行 `python -m scratch.cli --verbose`,看模型请求的工具名与参数。
+- 模型回复解析与非法 JSON 降级:[specs/modules/spec_llm.md](https://github.com/zjykzj/HelloAgent/blob/main/specs/modules/spec_llm.md)、[helloagent/llm.py](https://github.com/zjykzj/HelloAgent/blob/main/helloagent/llm.py)
+- 动手观察:运行 `python -m helloagent --verbose`,看模型请求的工具名与参数。
 
 ## 自测与练习
 
@@ -92,4 +92,4 @@ sequenceDiagram
 3. 如果模型请求了一个不存在的工具,运行时应该抛异常还是返回错误结果?为什么?
 4. **练习**:为 `power(a, b)` 写一份工具 Schema,要求参数带说明、两个参数必填。
 
-下一课:[03 编排循环](03-agent-loop.md)
+下一课:[04 编排循环](04-agent-loop.md)

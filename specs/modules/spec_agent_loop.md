@@ -1,47 +1,72 @@
-# Module:Agent 循环与会话(scratch/core/agent.py)
+# Module:Agent 循环与会话(helloagent/agent.py)
 
-> **Version:** v1.0 | **Last Updated:** 2026-12-17
+> **Version:** v2.0 | **Last Updated:** 2026-12-19
 
 ## 1. 职责
 
-维护会话历史;驱动 Agent 循环(LLM 决策 ↔ 工具执行);
-对外暴露 Agent facade(见 interfaces/spec_agent_facade.md)。
+维护会话历史;驱动 Agent 循环(LLM 流式决策 ↔ 工具执行);执行权限策略;
+把完成的会话写入 Session;支持上下文压缩与项目记忆注入。
+对外暴露 Agent facade(见 `interfaces/spec_agent_facade.md`)。
 
 ## 2. 循环语义
 
-`chat(message)` 流程:
+`chat(message, on_event)` 流程:
 
-1. 用户消息入历史
-2. 循环(上限 MAX_TOOL_ROUNDS,默认 10):
-   - LLM 决策(附全部工具 schema)
-   - 有工具调用 → 逐个执行并回传结果(含耗时记录)→ 继续循环
-   - 无工具调用 → 最终答复,返回
-3. 超过上限抛 `AgentError`("达到最大工具调用轮数")
+1. 校验消息可编码为 UTF-8;否则抛 `ValueError`(不修改历史);
+2. 记录本轮起点 `start = len(history)`,追加 user 消息;
+3. 循环(上限 `MAX_TOOL_ROUNDS`,默认 10):
+   - 调用 `llm.complete(history, get_schemas(), on_text_delta=...)`:
+     - 文本增量通过 `TextDelta` 事件转发给 `on_event`;
+   - 追加 assistant 原始消息到历史;
+   - 若有 `tool_calls`:
+     - 逐个处理:查询 `get_spec(name)` 判断 `read_only`;
+     - 非只读且不在已记住的 allowlist 中时调用 `permission_handler`;
+     - `DENY` → 不执行,生成失败 `ToolResult("用户拒绝了工具调用")`;
+     - 允许 → `ToolStart` 事件 → `call(name, arguments)` → `ToolEnd` 事件;
+     - 记录 `ToolCallRecord`,把结果序列化后作为 tool 消息追加回历史;
+     - 继续循环;
+   - 无 `tool_calls`:
+     - 返回 `AgentResponse(text=..., steps=steps)`;
+4. 超过上限 → 抛 `AgentError("达到最大工具调用轮数(N)")`;
+5. 成功返回前,若绑定 session,则持久化非 system 消息。
 
-单请求多步是循环的自然结果(如 "(3+5)×2" 先 add 后 multiply);
-澄清提问是零工具调用轮次的自然结果。
+事件顺序约定:`TextDelta` 只在模型文本增量时发出;`ToolStart` 在权限允许后、执行前;
+`ToolEnd` 在该工具记录生成后发出(包括被拒绝的情况)。
 
 ## 3. 会话历史
 
-- 历史为 `list[dict]`,首条为 system 提示词,跨 `chat()` 调用保留(多轮指代)
-- **LLM 调用失败(非瞬时错误)时:回滚本轮历史**(删除本轮 user/tool 消息),返回错误文本而非抛异常——防止悬挂 tool_call 脏状态
-- `reset()` 清空至仅剩 system
+- 历史为 `list[dict]`,首条为 system 提示词,跨 `chat()` 调用保留;
+- 每轮 append:user → assistant(可能带 `tool_calls`)→ tool(每个工具一条)→ … → 最终 assistant 文本;
+- **异常回滚**:`LLMError` 或 `ChatAborted` 时执行 `del history[start:]`,回滚本轮新增消息;
+- `Max rounds` 抛错时历史中已有的 tool_call 均有对应 tool 结果,无悬挂状态;
+- `reset()` 清空至仅剩 system,并同步清空绑定 session 的存储;
+- 绑定 session 时,初始化把 session 中已保存的非 system 消息恢复到 system 之后。
 
-## 4. 错误与护栏
+## 4. 工具结果序列化
 
-| 场景 | 行为 |
-|---|---|
-| 工具返回 ok=False | 错误消息回传 LLM,由其向用户解释 |
-| LLM 调用失败 | 回滚本轮 + 返回"模型服务调用失败"文本 |
-| 达到最大轮数 | 抛 AgentError |
-| 工具结果序列化 | 成功给 JSON 数据(失败退化为 str);失败给 `"错误: {error}"` |
+- 成功 → `json.dumps(data, ensure_ascii=False)`,序列化失败退化为 `str(data)`;
+- 失败 → `"错误: {error}"`。
 
-## 5. 系统提示词
+## 5. 系统提示词与项目记忆
 
-角色:计算助手。规则:① 必须调用工具,不心算;② 单请求可多步调用;
-③ 工具错误(如除零)友好解释;④ 与计算无关礼貌拒答、不调工具;⑤ 简洁中文。
+- 系统提示词包含:角色定位(迷你 Claude Code 编码助手)、当前工作目录与平台、
+  工具使用约定、权限与错误处理约定、简洁中文回复要求;
+- 启动时若配置的项目记忆文件(默认 `CLAUDE.md`,位于当前工作目录)存在,
+  读取其文本并注入系统提示词;超过 20000 字符时截断并注明;
+- 恢复会话时系统提示词重新生成,不保存到 session 文件。
 
-## 6. 可观测性
+## 6. 上下文压缩
 
-`ToolCallRecord {name, arguments, result, elapsed}`:每次工具调用的过程记录,
-随 AgentResponse.steps 暴露;CLI `--verbose` 展示。
+`compact() -> str`:
+
+1. 无非 system 历史消息时,不发 LLM 请求,返回空字符串;
+2. 构造摘要请求:摘要系统提示 + 当前非 system 历史 + 一条要求压缩为要点的 user 指令,
+   工具列表传空,不使用流式回调(实现仍走 `LLMClient.complete`);
+3. 用返回文本作为摘要,把历史替换为 `[system, {"role": "assistant", "content": "[对话摘要]\n" + summary}]`;
+4. 若绑定 session 则保存;成功返回摘要文本;
+5. LLM 调用失败时保持原历史不变,抛出 `LLMError`。
+
+## 7. 可观测性
+
+`ToolCallRecord {name, arguments, result, elapsed}` 随 `AgentResponse.steps` 返回,
+同时通过 `ToolEnd` 事件交给交互层展示。

@@ -1,8 +1,8 @@
 # HelloAgent
 
-> 🧭 **Agent = orchestration layer; tools = application layer.**
+> 🧭 **A mini Claude Code CLI built from scratch in Python.**
 >
-> An entry-level conversational agent that calls application tools via function calling — scratch-built first, then rewritten on a framework to prove the architecture holds.
+> Recreate foundational agent capabilities by following Claude Code's observable behavior — streaming, tools, permissions, sessions, and context management.
 
 <p align="center">
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.12+-blue.svg" alt="Python 3.12+"></a>
@@ -14,7 +14,12 @@
   <img src="https://img.shields.io/badge/specs-SDD-orange" alt="SDD">
 </p>
 
-A conversational agent built from scratch before any framework: the LLM (DeepSeek) orchestrates, function calling dispatches application-layer tools, and a plain CLI is the front end. The current toolset is arithmetic — just enough to demonstrate function calling, the agent loop, multi-turn history and multi-step tool use.
+HelloAgent is a learning-oriented agent project: it keeps a clean layered architecture and explicit contracts while replicating the basic behavior of Claude Code:
+
+- **Claude Code-style CLI**: local slash commands, streaming output, interrupt, permission prompts;
+- **Basic coding tools**: `Bash`, `Read`, `Write`, `Edit`, `Glob`, `Grep`;
+- **Permissions**: read-only tools run automatically; side-effect tools require confirmation (allow once / always / deny);
+- **Sessions & context**: JSONL session persistence, `--continue` / `--resume`, `/compact` summarization, `CLAUDE.md` project memory.
 
 ---
 
@@ -32,42 +37,60 @@ The API key is required — the CLI reports a configuration error if it is missi
 
 ## 🚀 Quick Start
 
-### 💬 Chat from the CLI
-
 Run from the project root (`python -m` relies on it):
 
 ```bash
-python -m scratch.cli            # normal mode
-python -m scratch.cli --verbose  # show tool-call steps
+python -m helloagent              # interactive REPL
+python -m helloagent --verbose    # show full tool arguments/results/timing
+python -m helloagent -p "summarize README.md"  # non-interactive mode
 ```
 
-The agent currently replies in Chinese. Sample session:
+Example session:
 
+```text
+你> 看一下 README.md 的前 5 行
+⏺ Read(file_path="README.md", offset=1, limit=5)
+  ⎿ ✓ {"file_path": "...", "total_lines": ..., ...}
+...
+
+你> 在 notes.txt 写入 hello
+需要执行工具: Write
+参数: {"file_path": "notes.txt", "content": "hello"}
+允许执行? [y] 一次 / [a] 总是 / [n] 拒绝 (默认 n): y
+⏺ Write(file_path="notes.txt", content="hello")
+  ⎿ ✓ {"file_path": "...", "bytes_written": 5}
 ```
-你> 3加5等于多少
-Agent> 3 + 5 = 8
-      [结果] 8
 
-你> 那再乘以2呢        ← multi-turn: refers to the previous result
-你> 算一下 (3+5)×2     ← multi-step in one request: add then multiply
-你> 5除以0             ← error path: model explains "division by zero"
-你> 今天天气怎么样      ← out-of-scope: model politely declines
-你> 清空               ← clear conversation history
-你> 退出               ← exit
-```
+Local slash commands (handled by the CLI, never sent to the model):
 
-### 🛠️ Add a New Tool
+| Command | Description |
+|---|---|
+| `/help` | Show commands and shortcuts |
+| `/clear` | Clear current conversation history |
+| `/status` | Show model, cwd, session ID, message count, estimated tokens |
+| `/compact` | Summarize current context |
+| `/exit` / `/quit` | Exit |
 
-1. Create `tools/mytool.py`: implement the function + `TOOL = ToolSpec(name, description, parameters)` + `register(TOOL, fn)`
-2. Import the module in `tools/__init__.py` (explicit registration)
+More options: `--continue` (resume latest session), `--resume <id>`, `--yes` (auto-allow side-effect tools), `--version`.
 
-Any other tool follows exactly the same steps — no orchestration-layer changes needed.
+### 🛠️ Built-in Tools
+
+| Tool | Read-only | Purpose |
+|---|---|---|
+| `Bash` | No | Execute shell commands in the current working directory |
+| `Read` | Yes | Read files with line numbers and offset/limit |
+| `Write` | No | Create or overwrite files |
+| `Edit` | No | Replace exact strings in a file |
+| `Glob` | Yes | Find files by glob pattern |
+| `Grep` | Yes | Search file contents by regex |
+
+To add a tool, create `tools/mytool.py` (function + `TOOL = ToolSpec(..., read_only=...)` + `register(TOOL, fn)`) and import it in `tools/__init__.py`.
 
 ### 🗺️ Current Status
 
-- ✅ V0.1 Foundation: layers, contracts, gateway, unit tests
-- ✅ V0.2 Chat loop: FC, multi-turn, multi-step, error handling
-- ⏳ V0.3 Sessions: multi-session, persistence, schema validation (see [roadmap.md](docs/project/roadmap.md))
+- ✅ V0.3 Foundation loop: CLI commands, streaming & interrupt, tools & permissions, sessions, context compaction, project memory
+
+See [docs/project/roadmap.md](docs/project/roadmap.md) for the roadmap and future versions.
 
 ---
 
@@ -78,6 +101,12 @@ Any other tool follows exactly the same steps — no orchestration-layer changes
 Unit tests are driven by a scripted fake LLM — no real API calls.
 
 ```bash
-python -m pytest scratch/tests/ -v               # all tests (run from project root)
-python -m pytest scratch/tests/test_tools.py -v  # tool layer only
+python -m pytest tests/ -v               # all tests (run from project root)
 ```
+
+### 📚 Documentation
+
+- Usage guide: [docs/guide/quickstart.md](docs/guide/quickstart.md), [docs/guide/usage.md](docs/guide/usage.md)
+- Learning Agent (Chinese): [docs/learn/01-what-is-an-agent.md](docs/learn/01-what-is-an-agent.md)
+- Contracts and architecture: [specs/architecture.md](specs/architecture.md)
+- Acceptance scenarios: [contracts/scenarios.md](contracts/scenarios.md)

@@ -1,11 +1,10 @@
-"""工具网关:注册、schema 汇总、调度执行。
+"""工具网关:注册、schema 汇总、元数据查询、调度执行。
 
 编排层与应用层之间唯一的耦合点:
 - register:工具文件在 import 时自注册
 - get_schemas:汇总所有工具契约,转成 FC 协议格式给 LLM
+- get_spec:按名查询工具元数据(供权限判断)
 - call:按名调度执行;未知工具 / 非法参数一律返回失败结果,不抛异常
-
-v2 预留:后端抽象(本地函数 / MCP server),二者实现同一 call() 语义。
 """
 from typing import Any, Callable
 
@@ -35,6 +34,12 @@ def get_schemas() -> list[dict]:
         }
         for spec, _ in _registry.values()
     ]
+
+
+def get_spec(name: str) -> ToolSpec | None:
+    """按工具名查询元数据;未注册返回 None。"""
+    entry = _registry.get(name)
+    return entry[0] if entry is not None else None
 
 
 def call(name: str, arguments: dict[str, Any]) -> ToolResult:

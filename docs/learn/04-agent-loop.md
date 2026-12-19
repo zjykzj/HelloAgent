@@ -1,17 +1,17 @@
-# 03 编排循环
+# 04 编排循环
 
 > **你将学到**:Agent 循环如何驱动多步执行、如何结束,以及护栏为什么必要。
-> **前置知识**:读完 [02 Function Calling](02-function-calling.md)。**预计阅读**:12 分钟。
+> **前置知识**:读完 [03 Function Calling](03-function-calling.md)。**预计阅读**:12 分钟。
 
 ## 为什么需要循环
 
-模型一次回复只能做出"当前这一步"的决策。要完成 `(3+5)×2`,流程必须是:
+模型一次回复只能做出"当前这一步"的决策。以"把 `notes.txt` 里的 `hello` 改成 `world`"为例,流程必须是:
 
-1. 模型请求 `add(3, 5)`;
-2. 程序执行并回传 `8`;
-3. 模型看到 `8`,请求 `multiply(8, 2)`;
-4. 程序执行并回传 `16`;
-5. 模型看到 `16`,给出最终答复。
+1. 模型请求 `Read(file_path="notes.txt")`;
+2. 程序执行并回传文件内容;
+3. 模型看到内容,请求 `Edit(file_path="notes.txt", old_string="hello", new_string="world")`;
+4. 程序执行并回传成功;
+5. 模型看到结果,给出最终答复。
 
 这是一个"决策 → 执行 → 观察 → 再决策"的循环。循环的每一次迭代都以一次 LLM 调用开始,
 根据回复决定是执行工具继续,还是输出最终文本结束。
@@ -50,21 +50,22 @@ def chat(message):
 
 | 结束方式 | 触发条件 | 结果 |
 |---|---|---|
-| 最终答复 | 模型回复中没有 `tool_calls` | 返回自然语言文本(可能附带最后一次成功工具的结果) |
+| 最终答复 | 模型回复中没有 `tool_calls` | 返回自然语言文本 |
 | 澄清提问 | 模型回复中没有 `tool_calls`,且内容是问题 | 同样作为文本返回,由用户补充信息 |
 | 护栏中止 | 达到最大轮数仍无最终答复 | 报错,避免无限消耗 token |
-| LLM 调用失败 | 请求异常且重试后仍失败 | 回滚本轮历史,返回错误文本 |
+| LLM 调用失败 | 请求异常且重试后仍失败 | 回滚本轮历史,返回友好错误 |
+| 用户中断 | 生成或工具执行期间按下 Ctrl+C | 回滚本轮历史,回到提示符 |
 
 注意"澄清提问"不需要单独机制:模型不调工具、直接输出问题,循环自然结束。
 
 ## 一次请求里的 LLM 调用次数
 
-以 `算一下 (3+5)×2` 为例:
+以"修改 `notes.txt`"为例:
 
 | 第几次 LLM 调用 | 模型返回 | 程序动作 |
 |---|---|---|
-| 1 | `tool_calls: add(3, 5)` | 执行 add,回传 8 |
-| 2 | `tool_calls: multiply(8, 2)` | 执行 multiply,回传 16 |
+| 1 | `tool_calls: Read(notes.txt)` | 执行 Read,回传内容 |
+| 2 | `tool_calls: Edit(notes.txt, hello→world)` | 执行 Edit,回传结果 |
 | 3 | 文本答复 | 结束循环,返回结果 |
 
 这里调用了 3 次 LLM、执行了 2 轮工具调用。这也解释了护栏为什么按"轮"计:
@@ -83,18 +84,18 @@ def chat(message):
 
 ## 在本工程中的对应
 
-- 循环、历史、护栏、回滚的契约:[specs/modules/spec_agent_loop.md](https://github.com/zjykzj/HelloAgent/blob/main/specs/modules/spec_agent_loop.md)
-- 对外接口与返回结构:[specs/interfaces/spec_agent_facade.md](https://github.com/zjykzj/HelloAgent/blob/main/specs/interfaces/spec_agent_facade.md)
-- 实现:[scratch/core/agent.py](https://github.com/zjykzj/HelloAgent/blob/main/scratch/core/agent.py)
-- 不调真实 API 的循环测试:[scratch/tests/test_agent.py](https://github.com/zjykzj/HelloAgent/blob/main/scratch/tests/test_agent.py)
+- 循环、历史、权限、回滚、会话、压缩的契约:[specs/modules/spec_agent_loop.md](https://github.com/zjykzj/HelloAgent/blob/main/specs/modules/spec_agent_loop.md)
+- 对外接口、事件与异常:[specs/interfaces/spec_agent_facade.md](https://github.com/zjykzj/HelloAgent/blob/main/specs/interfaces/spec_agent_facade.md)
+- 实现:[helloagent/agent.py](https://github.com/zjykzj/HelloAgent/blob/main/helloagent/agent.py)
+- 不调真实 API 的循环测试:[tests/test_agent.py](https://github.com/zjykzj/HelloAgent/blob/main/tests/test_agent.py)
 - 配置上限:`MAX_TOOL_ROUNDS`,说明见 [specs/modules/spec_llm.md](https://github.com/zjykzj/HelloAgent/blob/main/specs/modules/spec_llm.md) §4
 
 ## 自测与练习
 
-1. 一次 `(3+5)×2` 请求需要调用几次 LLM?执行几轮工具?
-2. 模型直接反问"你指的是哪两个数?"时,循环如何结束?
+1. 一次需要 2 轮工具调用的请求,总共需要调用几次 LLM?
+2. 模型直接反问"你指的是哪个文件?"时,循环如何结束?
 3. 如果没有最大轮数限制,可能发生什么?
-4. **思考题**:如果把 `MAX_TOOL_ROUNDS` 设为 2,再问 `(3+5)×2`,会发生什么?
+4. **思考题**:如果把 `MAX_TOOL_ROUNDS` 设为 2,再让它完成"先 Read 后 Edit"的任务,会发生什么?
    (提示:最后一次给出文本答复也需要一轮。)
 
-下一课:[04 消息与记忆](04-messages-and-memory.md)
+下一课:[05 消息与记忆](05-messages-and-memory.md)
