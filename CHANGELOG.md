@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **README refresh**: clarified the Claude Code-inspired minimal agent CLI positioning, refreshed badges and v1.0 tool boundaries, and expanded setup, status, and documentation guidance in both English and Chinese READMEs.
 - **Learning guide runtime and implementation framing**: chapter 00 now defines Agent composition, capability scope, and Runtime responsibilities; added chapter 06 with minimal Agent architecture, loop invariants, testing checklists, and main-versus-optional reading paths.
 - **Clean v1.0 rebuild** (breaking): rebuilt as an independently runnable minimal Agent program with in-memory history and explicit v1.0 specs/contracts.
 
