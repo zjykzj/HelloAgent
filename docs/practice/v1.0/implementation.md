@@ -17,6 +17,8 @@
 | 最小 CLI | `python -m helloagent` 可连续对话，支持 `exit` / `quit` / EOF 退出 |
 | 可重复测试 | 脚本化假 LLM 单测覆盖配置、解析、工具、循环、回滚与 CLI，不调真实 API |
 
+完整验收场景见 [v1.0 验收场景](scenarios.md)。
+
 ## 2. 功能边界
 
 **本版包含**
@@ -134,11 +136,11 @@ tools/read.py / glob.py / grep.py
 
 ## 6. 对应原理课
 
-- 模型边界与上下文：[01 模型与上下文基础](../learn/01-model-and-context/index.md)
-- Function Calling、工具设计与消息协议：[02 工具与行动](../learn/02-tools-and-action/index.md)
-- ReAct 控制模式：[03 控制模式 · ReAct](../learn/03-control-patterns/react.md)
-- 会话历史与状态一致性：[04 上下文与会话](../learn/04-memory-and-knowledge/context-and-session.md)
-- 错误分类与回滚：[05 错误与重试](../learn/05-reliability-and-eval/errors-and-retries.md)
+- 模型边界与上下文：[01 模型与上下文基础](../../learn/01-model-and-context/index.md)
+- Function Calling、工具设计与消息协议：[02 工具与行动](../../learn/02-tools-and-action/index.md)
+- ReAct 控制模式：[03 控制模式 · ReAct](../../learn/03-control-patterns/react.md)
+- 会话历史与状态一致性：[04 上下文与会话](../../learn/04-memory-and-knowledge/context-and-session.md)
+- 错误分类与回滚：[05 错误与重试](../../learn/05-reliability-and-eval/errors-and-retries.md)
 
 ## 7. 代码与契约位置
 

@@ -75,7 +75,7 @@
     - 隔离最小：可能修改或删除真实文件、执行危险命令、读取敏感路径；因此需要权限确认、路径边界、超时与谨慎的工具设计。
 
 **对应动手实践**：HelloAgent v1.0 只在当前工作目录提供只读工具（`Read`、`Glob`、`Grep`），不执行写文件或 shell 命令，也没有容器/沙箱隔离；见
-[v1.0 最小 Agent 实现](../../practice/v1.0-minimal-agent.md)。
+[v1.0 最小 Agent 实现](../../practice/v1.0/implementation.md)。
 
 ## 延伸阅读
 

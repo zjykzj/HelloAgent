@@ -71,7 +71,7 @@ Agent 会在内部调用 `Read`、`Glob` 或 `Grep`，然后输出最终回答�
 
 - ✅ v1.0：开发检查点 `v0.1.0`～`v0.7.0` 已完成，等待人工验收后发布 `v1.0.0`
 
-v1.0 范围与检查点见 [docs/project/roadmap.md](docs/project/roadmap.md)。
+v1.0 范围与检查点见 [ROADMAP.md](ROADMAP.md)。
 
 ---
 
@@ -91,4 +91,4 @@ python -m pytest tests/ -v               # 全量单测（项目根目录执行�
 - 学习 Agent：[docs/learn/index.md](docs/learn/index.md)
 - 动手 Agent：[docs/practice/index.md](docs/practice/index.md)
 - 契约与架构：[specs/architecture.md](specs/architecture.md)
-- 验收场景：[contracts/scenarios.md](contracts/scenarios.md)
+- 验收场景：[docs/practice/v1.0/scenarios.md](docs/practice/v1.0/scenarios.md)

@@ -34,7 +34,7 @@ helloagent/cli/ → helloagent/ → tools/__init__.py（网关）→ 各工具�
 
 - interfaces/（WHAT）定义跨层契约；modules/（HOW）定义各模块如何满足
 - 架构原理与决策记录见 [architecture.md](../architecture.md)
-- 验收场景见 `contracts/scenarios.md`
+- 验收场景见 `docs/practice/v1.0/scenarios.md`
 
 ## Reading Order
 

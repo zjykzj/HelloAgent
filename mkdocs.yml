@@ -7,14 +7,14 @@ edit_uri: edit/main/docs/
 
 theme:
   name: smzhbook
-  custom_dir: docs/overrides
+  custom_dir: docs/html/overrides
   include_search_page: false
 
 extra_css:
-  - stylesheets/book.css
+  - html/stylesheets/book.css
 
 exclude_docs: |
-  overrides/
+  html/overrides/
 
 nav:
   - 首页: index.md
@@ -65,13 +65,13 @@ nav:
           - 术语表: learn/appendix/glossary.md
   - 动手 Agent:
       - 版本总览: practice/index.md
-      - v1.0 最小 Agent 实现: practice/v1.0-minimal-agent.md
+      - v1.0 最小 Agent 实现: practice/v1.0/implementation.md
+      - v1.0 验收场景: practice/v1.0/scenarios.md
   - 使用与配置:
       - 快速开始: guide/quickstart.md
       - 使用与配置: guide/usage.md
-  - 项目路线: project/roadmap.md
 
-# specs/ 与 contracts/ 不在文档站内,正文以 GitHub 链接指向权威定义
+# specs/ 不在文档站内,正文以 GitHub 链接指向权威定义
 
 markdown_extensions:
   - admonition

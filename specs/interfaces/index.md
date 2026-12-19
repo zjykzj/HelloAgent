@@ -22,7 +22,7 @@
 ## Relationship to Other Layers
 
 - 对应实现：`tools/(spec.py、registry.py)`、`helloagent/(agent.py)`——内部结构见 `modules/`
-- 验收清单：`contracts/scenarios.md` 引用本层定义的语义
+- 验收清单：`docs/practice/v1.0/scenarios.md` 引用本层定义的语义
 - 独立于：具体前端（CLI 只消费本层 facade）
 
 ## Reading Order

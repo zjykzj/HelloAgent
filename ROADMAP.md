@@ -1,9 +1,9 @@
 # 项目路线与进度
 
 > 本页记录 v1.0 的范围、开发检查点与当前进度。验收场景清单见
-> [contracts/scenarios.md](https://github.com/zjykzj/HelloAgent/blob/main/contracts/scenarios.md)；
+> [docs/practice/v1.0/scenarios.md](https://github.com/zjykzj/HelloAgent/blob/main/docs/practice/v1.0/scenarios.md)；
 > 架构与契约见 [specs/architecture.md](https://github.com/zjykzj/HelloAgent/blob/main/specs/architecture.md)；
-> 实践文档见 [动手 Agent](../practice/index.md)。
+> 实践文档见 [动手 Agent](docs/practice/index.md)。
 
 - 定位：**用 Python 从零实现一个迷你 Claude Code CLI，按 Claude Code 的可观察行为学习基础 Agent 能力。**
 - 原则：每个大版本都是独立可运行的完整程序；先写 spec 再实现，再用假 LLM 测试；不预留未实现阶段的结构。
@@ -38,4 +38,4 @@
 | `v0.7.x` | 契约、文档与最终验收 | ✅ `v0.7.0`、`v0.7.1`、`v0.7.2`、`v0.7.3` |
 | `v1.0.0` | 正式发布（人工验收后） | ⏳ 待人工验收 |
 
-详见 [v1.0 最小 Agent 实现](../practice/v1.0-minimal-agent.md)。
+详见 [v1.0 最小 Agent 实现](docs/practice/v1.0/implementation.md)。

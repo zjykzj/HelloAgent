@@ -71,7 +71,7 @@ To add a tool, create `tools/mytool.py` (function + `TOOL = ToolSpec(name=..., d
 
 - ✅ v1.0: development checkpoints `v0.1.0`–`v0.7.0` complete; awaiting manual review before `v1.0.0` release
 
-See [docs/project/roadmap.md](docs/project/roadmap.md) for the v1.0 scope and checkpoints.
+See [ROADMAP.md](ROADMAP.md) for the v1.0 scope and checkpoints.
 
 ---
 
@@ -91,4 +91,4 @@ python -m pytest tests/ -v               # all tests (run from project root)
 - Learning Agent (Chinese): [docs/learn/index.md](docs/learn/index.md)
 - Hands-on Agent: [docs/practice/index.md](docs/practice/index.md)
 - Contracts and architecture: [specs/architecture.md](specs/architecture.md)
-- Acceptance scenarios: [contracts/scenarios.md](contracts/scenarios.md)
+- Acceptance scenarios: [docs/practice/v1.0/scenarios.md](docs/practice/v1.0/scenarios.md)

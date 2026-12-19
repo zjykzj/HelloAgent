@@ -5,7 +5,7 @@
 - **工程定位**:HelloAgent —— 用 Python 从零实现的迷你 Claude Code CLI,按 Claude Code 的可观察行为学习基础 Agent 能力
 - **架构红线**:依赖单向 `helloagent/cli/ → helloagent/ → tools/__init__.py(网关) → 各工具文件`,禁止反向;tools/ 零框架依赖;core 前端无关;不预留未实现阶段的目录或空壳
 - **契约权威**:`specs/`(WHAT:interfaces/、HOW:modules/、Why:architecture.md)——改动契约走 SDD(spec 先行,见 §Spec Maintenance)
-- **验收清单**:`contracts/scenarios.md`
+- **验收清单**:`docs/practice/v1.0/scenarios.md`
 - **测试**:`python -m pytest tests/ -v`(假 LLM,不调真实 API;必须在项目根目录执行)
 - **启动**:`python -m helloagent`(项目根目录;v1.0 无命令行参数)
 - **新增工具**:`tools/` 新文件(函数 + `TOOL = ToolSpec(name=..., description=..., parameters=...)` + `register(TOOL, fn)`),并在 `tools/__init__.py` 中 import
@@ -26,7 +26,7 @@ HelloAgent 是一个学习型 Agent 工程:LLM(DeepSeek,OpenAI 兼容协议)作�
 - 最小 CLI:`python -m helloagent`,输入循环、`exit` / `quit` / EOF、最终回复与错误恢复;
 - 假 LLM 单元测试。
 
-当前进度见 docs/project/roadmap.md;架构原理与决策记录见 specs/architecture.md;学习与使用文档见 docs/。
+当前进度见 ROADMAP.md;架构原理与决策记录见 specs/architecture.md;学习与使用文档见 docs/。
 
 ## Specifications
 
@@ -41,9 +41,9 @@ HelloAgent 是一个学习型 Agent 工程:LLM(DeepSeek,OpenAI 兼容协议)作�
 | 每次改动都要读:红线、命令、坑 | CLAUDE.md(本文件) |
 | 契约权威定义(签名 / 协议 / 语义) | specs/(interfaces/ WHAT、modules/ HOW) |
 | 为什么(架构原理、决策记录) | specs/architecture.md |
-| 什么时候做(版本范围、开发检查点) | docs/project/roadmap.md |
+| 什么时候做(版本范围、开发检查点) | ROADMAP.md |
 | 怎么学、怎么用 | docs/(learn/ 原理书、practice/ 动手书、guide/ 使用说明) |
-| 怎么验收(场景清单) | contracts/scenarios.md |
+| 怎么验收(场景清单) | docs/practice/v1.0/scenarios.md |
 
 CLAUDE.md 不重复定义契约,只引用;发现重复时以 specs/ 为准并删掉此处副本。
 
@@ -184,7 +184,7 @@ tests/
 └── test_cli.py      # 输入循环 / 退出 / 错误恢复 / 配置错误 / 集成
 ```
 
-契约场景清单:contracts/scenarios.md。
+契约场景清单:docs/practice/v1.0/scenarios.md。
 
 ## Spec Maintenance
 

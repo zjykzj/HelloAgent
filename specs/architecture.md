@@ -11,7 +11,7 @@
 | 跨层契约（WHAT：工具契约、Agent facade） | `specs/interfaces/` |
 | 模块契约与依赖方向（HOW） | `specs/modules/` |
 | 内置工具行为约定 | `specs/modules/spec_builtin_tools.md` |
-| 验收场景 | `contracts/scenarios.md` |
+| 验收场景 | `docs/practice/v1.0/scenarios.md` |
 | 学习与使用文档 | `docs/` |
 
 本文档不重复定义上述内容，只记录其背后的动机与权衡。
@@ -71,7 +71,7 @@ helloagent/cli/ → helloagent/ → tools/__init__.py（网关）→ 各工具�
 | 状态范围 | 进程内消息历史 | v1.0 不持久化会话，重启即清空 |
 | 配置方案 | `.env` + 环境变量 | Key 不入库；环境变量优先于 `.env`；配置集中在 `helloagent/config.py` |
 | 工具注册方式 | 显式登记：`tools/__init__.py` 导入即注册 | 工具数量少时显式最透明 |
-| 文档与契约分层 | `docs/` 学习与使用；`specs/` 契约与决策；`contracts/` 验收 | 单一事实源，避免教学文档随实现细节过时 |
+| 文档与契约分层 | `docs/` 学习、使用与实践验收；`specs/` 契约与决策 | 单一事实源，避免教学文档随实现细节过时 |
 | 契约变更流程 | SDD：先更新 spec，再实现，最后做一致性核对 | 契约是目标状态，代码向契约看齐 |
 
 ## 6. 错误处理原则

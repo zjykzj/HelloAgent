@@ -1,7 +1,7 @@
 # 验收场景契约（v1.0）
 
 验收标准：v1.0 实现必须满足以下可观察行为。当前由 `tests/` 的假 LLM 单测覆盖，
-测试不调用真实 API。v1.0 范围与开发检查点见 [docs/project/roadmap.md](../docs/project/roadmap.md)。
+测试不调用真实 API。v1.0 范围与开发检查点见 [ROADMAP.md](https://github.com/zjykzj/HelloAgent/blob/main/ROADMAP.md)。
 
 | # | 场景 | 输入 | 预期 | 状态 |
 |---|---|---|---|---|
