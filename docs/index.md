@@ -12,13 +12,14 @@
 
 ## 学习 Agent
 
-按五个层次组织,不绑定当前工程实现:
+以运行时导论 + 五个层次组织,不绑定当前工程实现:
 
+0. [00 Agent 基础与运行形态](learn/00-agent-and-runtime/index.md) —— Agent 组成、Run/Turn/Session、运行形态与职责归属、执行环境与沙箱
 1. [01 模型与上下文基础](learn/01-model-and-context/index.md) —— LLM 能力边界、Token/上下文、Prompt 与提示注入
-2. [02 工具与行动](learn/02-tools-and-action/index.md) —— Function Calling、工具设计、工具循环协议
+2. [02 工具与行动](learn/02-tools-and-action/index.md) —— 工具形态、Function Calling、工具设计、工具循环协议、工具规模化
 3. [03 控制模式](learn/03-control-patterns/index.md) —— ReAct、Plan-and-Execute、ReWOO、Reflection、Workflow、Multi-Agent、Tree Search 与选型
-4. [04 记忆与知识](learn/04-memory-and-knowledge/index.md) —— 上下文与会话、长期记忆、RAG
-5. [05 可靠性与评测](learn/05-reliability-and-eval/index.md) —— 错误与重试、护栏与权限、可观测性、评测
+4. [04 记忆与知识](learn/04-memory-and-knowledge/index.md) —— 上下文与会话状态续接、长期记忆、RAG
+5. [05 可靠性与评测](learn/05-reliability-and-eval/index.md) —— 错误与重试、暂停审批、护栏、可观测性、评测
 
 附录:[模式选型速查](learn/appendix/pattern-cheatsheet.md) ·
 [进阶地图](learn/appendix/advanced-map.md) ·

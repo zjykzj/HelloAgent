@@ -13,6 +13,24 @@ Multi-Agent 系统包含多个具备独立角色、上下文或工具集的 Agen
 | Debate / Ensemble | 多个 Agent 给出方案并互相评议 | 提高判断质量 |
 | Hierarchical | 多层管理者与执行者 | 大规模复杂任务(高阶) |
 
+## 两种基本协作模式:Handoff 与 Agent as Tool
+
+在真正引入多 Agent 前,先分清两种可控的协作方式:
+
+| 模式 | 控制权 / 最终回复所有权 | 工作方式 | 适用场景 |
+|---|---|---|---|
+| **Handoff(移交)** | 控制权转交给专家 Agent,由专家负责后续回复 | 路由 Agent 把任务/对话交给专家,后续由专家处理 | 不同分支确实需要不同的 instructions、工具或策略 |
+| **Agent as Tool(专家作为工具)** | 主 Agent 保持最终回复所有权 | 主 Agent 调用专家完成有界子任务(总结、分类、检索),拿回结果后自己整合 | 主流程稳定,专家只做受限子任务 |
+
+设计要点:
+
+- **先单 Agent**:只有出现不同的 instructions、工具面、审批策略或输出所有权时才拆分;
+  过早拆分只增加 prompts、工具面、追踪与审批成本;
+- **保持路由说明简短具体**:让路由 Agent 清楚什么时候该交给哪个专家;
+- **结构化路由**:把路由结果当作枚举/结构化字段,由代码校验后再选择下一个 Agent/工具,不要让模型自由输出任意路由;
+- **最小上下文**:只向专家 Agent 传完成子任务所需的字段与上下文,不要把全部对话或敏感数据顺手泄露过去;
+- **审批可恢复**:移交或嵌套专家调用中的审批暂停,也应保存状态并在决策后恢复同一个运行。
+
 ## 为什么使用
 
 - **专业化**:不同角色拥有不同提示词、工具与知识;
@@ -57,9 +75,16 @@ Multi-Agent 系统包含多个具备独立角色、上下文或工具集的 Agen
 
 - **Multi-Agent vs Workflow**:多 Agent 强调多个自主角色;Workflow 强调固定流程(也可调度多个 Agent 节点);
 - **Multi-Agent vs 角色化 Prompt**:单 Agent 内切换角色提示词不属于真正的多 Agent;
-- **Multi-Agent vs 并行工具调用**:同一 Agent 并行调用多个工具更简单,通常应优先考虑。
+- **Multi-Agent vs 并行工具调用**:同一 Agent 并行调用多个工具更简单,通常应优先考虑;
+- **Handoff vs Agent as Tool**:Handoff 转移控制权与后续回复所有权;Agent as Tool 由主 Agent 保留最终答复所有权,把专家当受限能力调用;
+- **Handoff vs 自由多 Agent 对话**:结构化 handoff/路由字段比让多个 Agent 自由互相聊天更可控、更易审计。
 
 > 多 Agent 框架、通信协议与群体行为属于进阶内容,见[进阶地图](../appendix/advanced-map.md),本课程不深入。
+
+## 延伸阅读
+
+- OpenAI Agents: [Orchestration and handoffs](https://developers.openai.com/api/docs/guides/agents/orchestration)
+- OpenAI Agents: [Agent definitions](https://developers.openai.com/api/docs/guides/agents/define-agents)
 
 ## FAQ
 
@@ -71,3 +96,7 @@ Multi-Agent 系统包含多个具备独立角色、上下文或工具集的 Agen
     - 单 Agent 并行工具调用是同一模型上下文一次请求多个工具,共享状态、实现简单;多 Agent 并行是多个独立角色/上下文协作,需要任务拆分、通信与结果合并,成本和协调复杂度更高。
 4. 设计一个多 Agent 评审流程时,如何避免冲突结论无法处理?
     - 明确角色与通信契约、使用结构化结果、设置唯一调度者与共享状态管理、定义冲突仲裁规则(规则/投票/人工)、记录每个子 Agent 输入输出并设置超时与权限边界。
+5. Handoff 与 Agent as Tool 的核心区别是什么?
+    - Handoff 把控制权和后续回复所有权交给出色的专家 Agent;Agent as Tool 由主 Agent 保持最终答复所有权,只把专家当受限能力调用来完成有界任务。
+6. 为什么不应该一开始就拆分多个 Agent?
+    - 每个 Agent 都增加 instructions、工具面、权限策略、状态和追踪成本;只有当指令、工具、策略或答复所有权确实需要隔离时才拆分,否则单 Agent 更简单可靠。

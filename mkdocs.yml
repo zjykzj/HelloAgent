@@ -32,6 +32,12 @@ nav:
   - 首页: index.md
   - 学习 Agent:
       - 课程总览: learn/index.md
+      - 00 Agent 基础与运行形态:
+          - 章节导读: learn/00-agent-and-runtime/index.md
+          - Agent 的组成: learn/00-agent-and-runtime/agent-components.md
+          - 运行语义: learn/00-agent-and-runtime/run-turn-session.md
+          - 运行形态与职责归属: learn/00-agent-and-runtime/runtime-ownership.md
+          - 执行环境与沙箱: learn/00-agent-and-runtime/environment-and-sandbox.md
       - 01 模型与上下文基础:
           - 章节导读: learn/01-model-and-context/index.md
           - LLM 的能力边界: learn/01-model-and-context/llm-and-boundaries.md
@@ -39,9 +45,11 @@ nav:
           - Prompt 与指令层次: learn/01-model-and-context/prompts-and-instructions.md
       - 02 工具与行动:
           - 章节导读: learn/02-tools-and-action/index.md
+          - 工具的形态与来源: learn/02-tools-and-action/tool-surfaces.md
           - Function Calling: learn/02-tools-and-action/function-calling.md
           - 工具设计: learn/02-tools-and-action/tool-design.md
           - 工具循环协议: learn/02-tools-and-action/tool-loop-protocol.md
+          - 工具规模化: learn/02-tools-and-action/tool-scaling.md
       - 03 控制模式:
           - 章节导读: learn/03-control-patterns/index.md
           - ReAct: learn/03-control-patterns/react.md
@@ -60,7 +68,7 @@ nav:
       - 05 可靠性与评测:
           - 章节导读: learn/05-reliability-and-eval/index.md
           - 错误与重试: learn/05-reliability-and-eval/errors-and-retries.md
-          - 护栏与权限: learn/05-reliability-and-eval/guardrails-and-permissions.md
+          - 护栏、权限与人工审批: learn/05-reliability-and-eval/guardrails-and-permissions.md
           - 可观测性: learn/05-reliability-and-eval/observability.md
           - 评测: learn/05-reliability-and-eval/evaluation.md
       - 附录:

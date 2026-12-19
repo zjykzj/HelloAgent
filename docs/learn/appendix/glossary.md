@@ -40,6 +40,39 @@
 | 应用层(工具层) | 具体执行任务的工具代码,对 LLM 无感知。 |
 | 只读工具(Read-only Tool) | `read_only=True` 的工具,无副作用,执行前无需确认。 |
 
+## 工具生态与规模化
+
+| 术语 | 含义 |
+|---|---|
+| Hosted / Built-in Tool | 平台或运行时提供并执行的工具,如 Web search、File search、Shell、Computer use 等;有独立计费、数据策略与权限限制。 |
+| Custom / Freeform Tool | 模型返回自由文本(可带语法约束)而非 JSON Schema 参数的工具,适合代码/文本类输出。 |
+| MCP(Model Context Protocol) | 让 Agent 通过统一协议连接外部工具服务的标准;需关注工具过滤、审批、信任与数据安全。 |
+| Skills | 可复用的指令/流程/脚本能力包,按版本加载到运行环境中;不同于单次函数工具。 |
+| Namespace | 把一组相关工具分组的命名空间,配合简短描述与按需加载减少上下文占用。 |
+| Tool Search / Deferred Loading | 将部分工具延迟加载,模型需要时再搜索并注入 Schema,以降低 token 与初始工具数量。 |
+| Programmatic Tool Calling | 模型生成代码(如 JavaScript)在隔离运行时中编排工具调用(循环/并行/条件)。 |
+| Strict Mode | 要求函数调用严格符合 JSON Schema 的模式(如 `additionalProperties: false`、所有字段 required)。 |
+| `allowed_tools` | 限制模型可调用工具子集的配置(可用于 `tool_choice` 或 MCP 工具过滤)。 |
+| `parallel_tool_calls` | 控制一次模型回复是否允许并行请求多个工具调用的开关。 |
+
+## 运行时与执行
+
+| 术语 | 含义 |
+|---|---|
+| Instructions | Agent 的角色、任务、约束、风格与输出要求等指令;可静态或按上下文动态构造。 |
+| Run(运行) | Agent 循环的一次执行实例,可流式消费、暂停与恢复。 |
+| Turn(回合) | 一次应用层输入触发的工作单元;一个回合内可包含多次模型与工具调用。 |
+| Environment(执行环境) | Agent 执行命令、代码、读写文件的运行环境;可为本地、容器/沙箱或远程环境。 |
+| Sandbox(沙箱) | 限制执行环境破坏范围与资源的隔离边界;不能替代权限审批。 |
+| Event / Item | Event 是运行中的增量通知;Item 是会话/运行中记录的输入、输出、工具调用与结果等条目。 |
+| Approval / Paused Run | 副作用操作前暂停运行等待人工批准/拒绝;应保存可恢复 state,审批后恢复同一个 run。 |
+| Interruption / Resumable State | 暂停运行返回的待处理项与可序列化状态,用于延迟审批或中断后续接。 |
+| Handoff | 把控制权与后续回复所有权移交专家 Agent 的协作方式。 |
+| Agent as Tool | 主 Agent 保留最终答复所有权,把专家 Agent 当受限能力调用的协作方式。 |
+| 状态续接策略 | 多轮状态携带方式:本地历史重放、会话对象、服务端会话 ID、服务端响应链 ID;同一对话应只选一种。 |
+| 本地上下文(Local Context) | 应用持有、不发送给模型的上下文(认证用户、数据库连接、密钥等),工具执行时按需注入。 |
+| Input / Output / Tool Guardrail | 分别在输入进入、最终输出前、具体工具调用前后自动校验并可拦截的护栏类型。 |
+
 ## Agent 模式与知识增强
 
 | 术语 | 含义 |
@@ -66,12 +99,12 @@
 |---|---|
 | 斜杠命令(Slash Command) | 以 `/` 开头的本地命令,由 CLI 直接处理,不发送给模型。 |
 | 权限确认(Permission) | 执行有副作用的工具前询问用户;支持允许一次、总是允许、拒绝。 |
-| 护栏(Guardrail) | 防止失控的硬性限制,例如单请求最大工具调用轮数 `MAX_TOOL_ROUNDS`。 |
+| 护栏(Guardrail) | 自动校验输入/输出/工具行为并阻止越界的机制;也包含最大轮数、预算、超时等硬性限制。 |
 | 回滚(Rollback) | 出错或中断时删除本轮已追加的消息,保证历史完整、没有悬挂的 `tool_call`。 |
 | 悬挂 `tool_call` | 历史中有带 `tool_calls` 的 assistant 消息,却缺少对应的 tool 结果消息;下一次模型调用会报错。 |
 | `LLMError` | 统一的模型调用错误,带有面向用户的 message、错误类型 kind 与调试 detail。 |
 | 事件(Event) | 编排层发给交互层的通知:`TextDelta`、`ToolStart`、`ToolEnd`。 |
-| 会话(Session) | 持久化的对话记录,本工程保存为 `.helloagent/sessions/<id>.jsonl`。 |
+| 会话(Session) | 跨多个回合持久的对话与运行状态;本工程保存为 `.helloagent/sessions/<id>.jsonl`。 |
 | 压缩(Compact) | 把较长历史交给模型总结为摘要,替换旧消息以节省上下文。 |
 | 思考模式(Thinking) | 模型在给出最终答复前输出显式推理过程。本工程默认关闭,以保证工具调用以结构化形式输出。 |
 | 假 LLM(Fake LLM) | 测试中按脚本回放回复的替身,用来在不调用真实 API 的情况下验证编排逻辑。 |
