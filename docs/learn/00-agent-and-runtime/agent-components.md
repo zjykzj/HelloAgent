@@ -1,6 +1,6 @@
 # Agent 的组成
 
-> 一句话：一个 Agent 把模型、instructions、工具、护栏/审批以及可选的 handoff 与结构化输出打包成一个可运行单元。
+> 一句话：一个 Agent 将模型、instructions、工具、护栏/审批以及可选的 handoff 与结构化输出封装为一个可运行单元。
 
 ## Agent 是什么
 

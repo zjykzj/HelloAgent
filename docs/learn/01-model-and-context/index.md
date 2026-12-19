@@ -1,17 +1,17 @@
 # 01 模型与上下文基础
 
-> 本章回答：LLM 的能力边界在哪里？一次调用真正能“看到”多少内容？prompt 如何影响 Agent 的行为？
+> 本章讨论模型的能力边界、Token 与上下文预算，以及 Prompt 与指令层次如何共同影响 Agent 的行为。
 
 Agent 的一切决策最终都落在模型调用上。理解模型的边界、token 与上下文预算、prompt 与指令层次，
 是理解后续工具、控制模式与可靠性的前提。
 
 ## 本章内容
 
-| 小节 | 主题 | 核心问题 |
+| 小节 | 主题 | 关注重点 |
 |---|---|---|
-| [LLM 的能力边界](llm-and-boundaries.md) | 模型的基本性质 | 模型能做什么、不能做什么？为什么不能完全信任它的输出？ |
-| [Token 与上下文窗口](tokens-and-context.md) | 上下文预算 | 上下文窗口包含什么？历史变长后成本、延迟和质量如何变化？ |
-| [Prompt 与指令层次](prompts-and-instructions.md) | 指令设计 | system / user / tool 消息如何组织？提示注入是什么？ |
+| [LLM 的能力边界](llm-and-boundaries.md) | 模型的基本性质 | LLM 的能力边界、概率性与幻觉、对 Agent 设计的约束 |
+| [Token 与上下文窗口](tokens-and-context.md) | 上下文预算 | 上下文组成、Token 成本与延迟、上下文管理策略 |
+| [Prompt 与指令层次](prompts-and-instructions.md) | 指令设计 | 消息角色与指令层次、系统提示词设计、提示注入防护 |
 
 ## FAQ
 
@@ -27,7 +27,7 @@ Agent 的一切决策最终都落在模型调用上。理解模型的边界、to
 ## 与其他层次的关系
 
 - 模型层的产出（文本 / 结构化调用）是 [02 工具与行动](../02-tools-and-action/index.md) 的输入；
-- 模型层决定上下文怎么填，与 [04 记忆与知识](../04-memory-and-knowledge/index.md) 直接相关；
+- 模型层决定上下文的组织方式，与 [04 记忆与知识](../04-memory-and-knowledge/index.md) 直接相关；
 - 模型的不确定性是 [05 可靠性与评测](../05-reliability-and-eval/index.md) 需要工程兜底的根本原因。
 
 **对应动手实践**：[v1.0 最小 Agent 实现](../../practice/v1.0-minimal-agent.md) 中的配置、LLM 客户端与系统提示词。

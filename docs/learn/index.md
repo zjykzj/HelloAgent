@@ -21,14 +21,14 @@ flowchart TB
     R -.包裹.-> K
 ```
 
-| 章节 | 层次 | 关注的问题 |
+| 章节 | 层次 | 关注重点 |
 |---|---|---|
-| [00 Agent 基础与运行形态](00-agent-and-runtime/index.md) | 运行时导论 | Agent 由什么组成？循环在哪里跑？状态、工具、环境归谁？Run/Turn/Session 如何流转？ |
-| [01 模型与上下文基础](01-model-and-context/index.md) | 模型层 | LLM 能做什么、不能做什么？token、上下文窗口与 prompt 如何影响行为？ |
-| [02 工具与行动](02-tools-and-action/index.md) | 行动层 | 工具有哪些形态？Function Calling 如何工作？工具如何设计、规模化与回传结果？ |
-| [03 控制模式](03-control-patterns/index.md) | 控制层 | ReAct、Plan-and-Execute、ReWOO、Reflection、Workflow、Multi-Agent 等如何选择与组合？ |
-| [04 记忆与知识](04-memory-and-knowledge/index.md) | 知识层 | 上下文、会话状态、长期记忆与 RAG 有什么区别、各自怎么工作？ |
-| [05 可靠性与评测](05-reliability-and-eval/index.md) | 保障层 | 错误、暂停审批、护栏、可观测性与评测如何设计？ |
+| [00 Agent 基础与运行形态](00-agent-and-runtime/index.md) | 运行时导论 | Agent 组成、Run/Turn/Session 语义、运行形态与职责归属、执行环境与沙箱 |
+| [01 模型与上下文基础](01-model-and-context/index.md) | 模型层 | LLM 能力边界、Token 与上下文预算、Prompt 与指令层次 |
+| [02 工具与行动](02-tools-and-action/index.md) | 行动层 | 工具形态、Function Calling 协议、工具设计、调用协议与规模化 |
+| [03 控制模式](03-control-patterns/index.md) | 控制层 | ReAct、Plan-and-Execute、ReWOO、Reflection、Workflow、Multi-Agent、树搜索与选型组合 |
+| [04 记忆与知识](04-memory-and-knowledge/index.md) | 知识层 | 上下文与会话状态、长期记忆、RAG 检索增强生成 |
+| [05 可靠性与评测](05-reliability-and-eval/index.md) | 保障层 | 错误与重试、护栏与人工审批、可观测性、评测 |
 | [附录](appendix/pattern-cheatsheet.md) | 参考 | 模式选型速查、进阶地图与术语表 |
 
 ## 深度边界

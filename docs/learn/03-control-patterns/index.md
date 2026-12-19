@@ -1,6 +1,6 @@
 # 03 控制模式
 
-> 本章回答：Agent 怎样安排“决策—行动—观察”的流程？不同控制模式适合什么场景、代价是什么、如何组合？
+> 本章比较常见控制模式的工作机制、适用场景与代价，并给出选型与组合方法。
 
 控制模式（Agent 架构模式）决定了：
 
@@ -21,13 +21,13 @@
 | [Workflow](workflow.md) | Workflow | 固定流程/DAG，模型只在部分节点参与 |
 | [Multi-Agent](multi-agent.md) | Multi-Agent | 多角色分工协作 |
 | [Tree Search / LATS](tree-search.md) | 树搜索 | 多路径探索、评估与回溯 |
-| [模式选型与组合](selection.md) | 选型 | 如何按任务特征选择并组合模式 |
+| [模式选型与组合](selection.md) | 选型 | 模式选型与组合方法 |
 
-## 先记住三件事
+## 三个核心原则
 
-1. **模式在控制层**，工具/Function Calling 在行动层（见 [02 工具与行动](../02-tools-and-action/index.md)），RAG/Memory 在知识层（见 [04 记忆与知识](../04-memory-and-knowledge/index.md)），它们可以自由组合；
-2. **没有万能模式**：模式是在灵活性、可审计性、成本、延迟和质量之间做权衡；
-3. **从最简单开始**：能用固定 Workflow 或基础 ReAct 解决的，不要先上多 Agent 或树搜索。
+1. **模式位于控制层**，工具与 Function Calling 位于行动层（见 [02 工具与行动](../02-tools-and-action/index.md)），RAG 与 Memory 位于知识层（见 [04 记忆与知识](../04-memory-and-knowledge/index.md)），各层能力可以自由组合；
+2. **不存在万能模式**：控制模式是在灵活性、可审计性、成本、延迟与质量之间进行权衡；
+3. **从最简单的模式开始**：能用固定 Workflow 或基础 ReAct 解决的问题，在缺乏明确收益时不应优先采用 Multi-Agent 或树搜索。
 
 ## FAQ
 
