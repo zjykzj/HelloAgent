@@ -314,15 +314,24 @@
             // 亮/暗切换时需要据此重绘（渲染后 SVG 会覆盖源码，无法再取回原文）
             function collectBlocks() {
                 document.querySelectorAll('.language-mermaid, .mermaid').forEach(function (block) {
-                    var parent = block.parentElement;
-                    if (parent && parent.tagName === 'PRE') {
-                        var code = block.textContent || block.innerText;
-                        var div = document.createElement('div');
-                        div.className = 'mermaid';
-                        div.setAttribute('data-mermaid-src', code);
-                        div.textContent = code;
-                        parent.parentNode.replaceChild(div, parent);
+                    // Markdown 渲染可能是 <pre><code class="language-mermaid">，
+                    // 也可能是 <pre class="mermaid"><code>；两种情况都找到外层 PRE。
+                    var pre = null;
+                    if (block.tagName === 'PRE') {
+                        pre = block;
+                    } else if (block.parentElement && block.parentElement.tagName === 'PRE') {
+                        pre = block.parentElement;
                     }
+                    if (!pre || !pre.parentNode) return;
+                    if (pre.getAttribute('data-mermaid-collected') === '1') return;
+
+                    var code = block.textContent || block.innerText;
+                    var div = document.createElement('div');
+                    div.className = 'mermaid';
+                    div.setAttribute('data-mermaid-src', code);
+                    div.textContent = code;
+                    pre.setAttribute('data-mermaid-collected', '1');
+                    pre.parentNode.replaceChild(div, pre);
                 });
 
                 // 兼容正文里手写的 <div class="mermaid">
