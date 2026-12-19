@@ -1,6 +1,6 @@
 # Module Spec：CLI 交互层（helloagent/cli/）
 
-> **Version:** v1.1 | **Last Updated:** 2026-12-19
+> **Version:** v1.2 | **Last Updated:** 2026-12-19
 
 ## 1. 职责
 
@@ -22,6 +22,11 @@ CLI 只依赖 `interfaces/spec_agent_facade.md` 暴露的 Agent 接口，不直�
 ### 3.1 输入
 
 - 在标准输出显示提示符 `你> ` 后读取一行输入；
+- 如果运行环境提供 GNU `readline`，CLI 启动时加载它，使方向键移动光标、退格等基础终端行编辑生效；
+  如果环境不提供 `readline`，退化为普通 `input()`，不影响启动与输入；
+- 未注入 `input_fn` 且未传入自定义 `output` 时，将提示符 `你> ` 交给内置 `input()`，让行编辑库
+  获知提示符；注入 `input_fn` 或传入自定义 `output` 时，由 `run_chat()` 将提示符写入指定输出流后
+  读取，不依赖终端行编辑；
 - 如果终端以 `surrogateescape` 方式解码非法字节而产生代理字符，CLI 在调用 Agent 前先尝试按
   `surrogateescape` 还原原始字节并以 UTF-8 替换解码；仍无法处理时用替换字符替代，
   避免正常输入被编码校验直接拒绝；
@@ -64,6 +69,7 @@ def main() -> int: ...
 ## 4. 不包含
 
 - 命令行参数、非交互打印模式、斜杠命令体系；
+- 多行编辑、自定义补全与语法高亮；
 - 流式输出、工具过程渲染；
 - 权限确认；
 - 会话持久化、恢复、压缩与项目记忆。

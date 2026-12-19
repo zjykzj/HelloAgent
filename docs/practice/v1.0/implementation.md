@@ -110,7 +110,8 @@ tools/read.py / glob.py / grep.py
 ### 步骤 6：最小 CLI（`helloagent/cli/main.py`）
 
 - `main()` 加载配置、创建 `LLMClient` 与 `Agent`；
-- `run_chat()` 显示 `你> ` 提示符：
+- `run_chat()` 显示 `你> ` 提示符，并在支持的环境中启用 GNU `readline` 基础行编辑：
+  - 方向键、退格等终端行编辑生效，不把转义序列写入消息；
   - 空行忽略；
   - `exit` / `quit`（忽略大小写）以及 EOF / Ctrl+C 退出，退出码 0；
   - 调用 `agent.chat()`，输出最终文本；

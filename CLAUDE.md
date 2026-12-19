@@ -86,7 +86,9 @@ helloagent/cli/ → helloagent/ → tools/__init__.py(网关) → 各工具文�
 7. **系统提示词**(helloagent/agent.py `build_system_prompt`):角色 + cwd + 平台 + 三个只读工具规则;
    不读取 `CLAUDE.md` 或项目记忆文件。
 8. **CLI**(helloagent/cli/main.py):`main()` 加载配置并创建 `LLMClient` 与 `Agent`;
-   `run_chat()` 负责提示符 `你> `、空行忽略、`exit`/`quit`/EOF 退出、输出最终回复;
+   CLI 启动时条件导入 GNU `readline` 启用终端行编辑(不可用时降级);默认路径将提示符 `你> ` 交给
+   `input()` 以保留提示符宽度,注入 `input_fn` 或自定义输出时由 `run_chat()` 写入指定流;
+   `run_chat()` 负责空行忽略、`exit`/`quit`/EOF 退出、输出最终回复;
    捕获 `LLMError` / `AgentError` / `ValueError` 输出 `错误: ...` 后继续;配置错误输出 `配置错误: ...` 并返回 1。
 9. **内置工具**:`tools/__init__.py` 显式 import `glob`、`grep`、`read` 完成导入即注册;
    工具集合为 `Read`、`Glob`、`Grep`。

@@ -24,5 +24,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **CLI terminal line editing**: load GNU readline in interactive mode and pass the prompt through input so arrow keys move the cursor instead of inserting raw escape sequences into messages.
 - **CLI terminal input decoding**: recover UTF-8 input decoded with surrogateescape (and replace unrecoverable bytes) before calling the Agent instead of rejecting it with an encoding error.
 - **Documentation Mermaid rendering**: handle both `<pre class="mermaid">` and `<pre><code class="language-mermaid">` fences in the book theme override so flowchart and sequence diagrams render.

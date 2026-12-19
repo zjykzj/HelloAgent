@@ -4,9 +4,16 @@ from __future__ import annotations
 import sys
 from typing import Callable, TextIO
 
+try:
+    import readline as _readline
+except ImportError:  # pragma: no cover - platform-dependent
+    _readline = None
+
 from helloagent.agent import Agent, AgentError
 from helloagent.config import ConfigError, load_settings
 from helloagent.llm import LLMClient, LLMError
+
+_PROMPT = "你> "
 
 
 def _normalize_input(line: str) -> str:
@@ -34,13 +41,19 @@ def run_chat(
     reader = input if input_fn is None else input_fn
     out = sys.stdout if output is None else output
     err = sys.stderr if error is None else error
+    terminal_input = input_fn is None and output is None
+
+    def read_line() -> str:
+        if terminal_input:
+            return input(_PROMPT)
+        out.write(_PROMPT)
+        out.flush()
+        return reader()
 
     try:
         while True:
-            out.write("你> ")
-            out.flush()
             try:
-                line = reader()
+                line = read_line()
             except (EOFError, KeyboardInterrupt):
                 out.write("\n")
                 out.flush()
