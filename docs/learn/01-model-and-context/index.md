@@ -29,5 +29,3 @@ Agent 的一切决策最终都落在模型调用上。理解模型的边界、to
 - 模型层的产出（文本 / 结构化调用）是 [02 工具与行动](../02-tools-and-action/index.md) 的输入；
 - 模型层决定上下文的组织方式，与 [04 记忆与知识](../04-memory-and-knowledge/index.md) 直接相关；
 - 模型的不确定性是 [05 可靠性与评测](../05-reliability-and-eval/index.md) 需要工程兜底的根本原因。
-
-**对应动手实践**：[v1.0 最小 Agent 实现](../../practice/v1.0-minimal-agent.md) 中的配置、LLM 客户端与系统提示词。

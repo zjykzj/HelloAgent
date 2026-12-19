@@ -39,6 +39,3 @@
     - 适合放在最终答复前、工具失败后、关键高风险决策/提交前以及长任务阶段结束时；风险包括成本与延迟增加、自我偏见、反复振荡和上下文膨胀，应结合外部验证信号与停止条件。
 4. 给定一个任务，如何判断该用 Workflow、ReAct、Plan-and-Execute 还是多 Agent？
     - 先看步骤是否固定（是→Workflow）；长任务/需审计→Plan-and-Execute；路径不确定的短交互→ReAct；质量要求高且有验证信号→叠加 Reflection；复杂多路径探索且预算允许→Tree Search/LATS；确实需要多个独立角色→Multi-Agent。原则是从最简单的模式开始。
-
-**对应动手实践**：[v1.0 最小 Agent 实现](../../practice/v1.0-minimal-agent.md) 使用 ReAct 风格的 Function Calling 循环作为基线；
-[动手 Agent 总览](../../practice/index.md) 中后续版本在此基础上扩展交互与上下文。

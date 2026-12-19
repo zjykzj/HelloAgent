@@ -36,8 +36,3 @@
     - 历史中存在带 `tool_calls` 的 assistant 消息却缺少对应 `tool_call_id` 的 tool 结果；产生于执行前异常/中断或只保存半截消息；避免方式包括执行-回传原子性、失败/中断回滚本轮、会话保存/恢复检查配对。
 5. 工具定义很多时怎么办？
     - 工具 Schema 占用上下文并影响选择准确性；可通过减少初始工具数量、精简描述、命名空间分组、按需加载（tool search/deferred loading）以及程序化调用来控制。
-
-## 对应动手实践
-
-[v1.0 最小 Agent 实现](../../practice/v1.0-minimal-agent.md) 建立工具契约与网关；
-[v2.0 安全可用的编码助手](../../practice/v2.0-coding-assistant.md) 扩展基础工具集、权限与事件流。
