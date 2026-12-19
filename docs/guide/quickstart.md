@@ -2,10 +2,7 @@
 
 从零开始，把 HelloAgent 跑起来，并完成第一次对话与文件操作。
 
-## 环境要求
-
-- Python 3.12+
-- 一个 DeepSeek API Key（在 [platform.deepseek.com](https://platform.deepseek.com/) 获取）
+***当前运行环境：Python 3.12***
 
 ## 1. 安装依赖
 
@@ -35,10 +32,6 @@ cp .env.example .env
 DEEPSEEK_API_KEY=sk-xxxxxxxx
 ```
 
-`.env` 已在 `.gitignore` 中，不会被提交。其余配置项都有默认值，通常只需要填 Key；
-完整配置项见 [使用与配置](usage.md#config)。
-
-<a id="api-key"></a>
 ## 3. 验证安装
 
 在**项目根目录**运行单元测试。测试使用脚本化假 LLM，不调用真实 API，也不需要 Key：
@@ -100,8 +93,3 @@ python -m helloagent -p "解释这个仓库"        # 非交互模式,输出答�
 python -m helloagent -p "创建文件 a.txt" --yes  # 非交互模式自动允许副作用工具
 ```
 
-## 接下来
-
-- 命令、权限、配置与排错 → [使用与配置](usage.md)
-- 想理解背后的原理 → [学习 Agent](../learn/index.md)
-- 想看本工程如何一步步实现 → [动手 Agent](../practice/index.md)

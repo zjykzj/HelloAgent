@@ -120,7 +120,7 @@ DEEPSEEK_API_KEY=sk-xxxxxxxx
 
 | 现象 | 原因与处理 |
 |---|---|
-| `错误: 未配置 DEEPSEEK_API_KEY...` | `.env` 不存在或 Key 为空。按 [快速开始](quickstart.md#api-key) 配置后重启。 |
+| `错误: 未配置 DEEPSEEK_API_KEY...` | `.env` 不存在或 Key 为空。按 [快速开始](quickstart.md#2-api-key) 配置后重启。 |
 | `ModuleNotFoundError: No module named 'helloagent'` | 没在项目根目录运行。`cd` 到仓库根目录再执行 `python -m helloagent`。 |
 | `错误: 鉴权失败/无法连接模型服务/请求超时...` | 检查 Key、网络、`DEEPSEEK_BASE_URL` 与额度；本轮历史已回滚，可直接重试。 |
 | `错误: 输入包含无法编码的字符...` | 终端编码异常或粘贴内容损坏，重新输入或检查终端编码。 |
@@ -137,5 +137,3 @@ DEEPSEEK_API_KEY=sk-xxxxxxxx
 - 权限只支持“一次 / 总是 / 拒绝”，尚无多种权限模式与持久化白名单；
 - `/compact` 为手动触发，尚无自动压缩与精确 token 计数；
 - 尚未实现子代理、hooks、MCP、技能、IDE 集成与高级沙箱。
-
-版本计划见 [项目路线](../project/roadmap.md)。原理与实现导读见 [学习 Agent](../learn/index.md) 与 [动手 Agent](../practice/index.md)。
