@@ -72,16 +72,13 @@ Answer: 已将 notes.txt 中的 hello 替换为 world
 - **ReAct vs Plan-and-Execute**:ReAct 不显式产出计划,Plan-and-Execute 先规划再执行;
 - **ReAct vs Reflection**:Reflection 是对生成结果或路径做检查修订,可作为 ReAct 的增强节点。
 
-## 自测
+## FAQ
 
 1. 画出 ReAct 的基本循环,并说明每一步的输入输出。
+    - 基本循环是 Thought(分析当前情况、决定下一步)→ Action(调用工具)→ Observation(读取工具结果)→ 再回到 Thought。输入是当前问题、历史与观察结果,输出是下一步决策、工具调用或最终答案。
 2. 文本式 ReAct 与现代 Function Calling 式 ReAct 的主要区别是什么?
+    - 文本式 ReAct 让模型输出 Thought/Action/Observation 文本再由程序解析,容易格式出错;Function Calling 式由模型返回结构化 `tool_calls`,结果作为 tool 消息回传,协议稳定、参数结构化。两者控制循环相同,只是实现协议不同。
 3. 为什么 ReAct 需要最大轮数护栏?
+    - 模型可能反复调用工具或绕路而不终止,无限消耗 token 和时间;最大轮数护栏可中止失控请求并报错,把控制权交回用户。
 4. 给"先读文件、再修改、再运行测试"的任务,判断 ReAct 是否合适并说明理由。
-
-### 参考答案
-
-1. 基本循环是 Thought(分析当前情况、决定下一步)→ Action(调用工具)→ Observation(读取工具结果)→ 再回到 Thought。输入是当前问题、历史与观察结果,输出是下一步决策、工具调用或最终答案。
-2. 文本式 ReAct 让模型输出 Thought/Action/Observation 文本再由程序解析,容易格式出错;Function Calling 式由模型返回结构化 `tool_calls`,结果作为 tool 消息回传,协议稳定、参数结构化。两者控制循环相同,只是实现协议不同。
-3. 模型可能反复调用工具或绕路而不终止,无限消耗 token 和时间;最大轮数护栏可中止失控请求并报错,把控制权交回用户。
-4. 基本合适:通常需要根据读取结果决定修改内容,再根据测试结果决定下一步,属于步骤依赖观察的中等任务;但应加最大轮数护栏,并在测试失败等关键节点考虑结合 Reflection;如果流程完全固定也可改为 Workflow/Plan-and-Execute。
+    - 基本合适:通常需要根据读取结果决定修改内容,再根据测试结果决定下一步,属于步骤依赖观察的中等任务;但应加最大轮数护栏,并在测试失败等关键节点考虑结合 Reflection;如果流程完全固定也可改为 Workflow/Plan-and-Execute。
