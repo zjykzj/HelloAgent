@@ -2,6 +2,7 @@
 import importlib.util
 import io
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -57,7 +58,7 @@ def test_blank_lines_ignored_and_exit():
     assert code == 0
     assert agent.messages == ["hi"]
     assert "你好\n" in out
-    assert out.count("你> ") == 4
+    assert out.count("› ") == 4
     assert err == ""
 
 
@@ -123,8 +124,59 @@ def test_empty_reply_prints_nothing():
     code, out, err = run(agent, ["hi", "exit"])
     assert code == 0
     assert "你好" not in out
-    assert out.replace("你> ", "").strip() == ""
+    assert out.replace("› ", "").strip() == ""
     assert err == ""
+
+
+def test_reply_is_followed_by_blank_line():
+    agent = FakeAgent([AgentResponse("你好")])
+    code, out, err = run(agent, ["hi", "exit"])
+
+    assert code == 0
+    assert "你好\n\n›" in out
+    assert err == ""
+
+
+class FakeTTY(io.StringIO):
+    def isatty(self):
+        return True
+
+
+def test_tty_prompt_uses_color_and_clears_blank_input(monkeypatch):
+    tty_out = FakeTTY()
+    monkeypatch.setattr(sys, "stdout", tty_out)
+    monkeypatch.setenv("TERM", "xterm")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    prompts = []
+    values = iter(["", "exit"])
+
+    def fake_input(prompt=""):
+        prompts.append(prompt)
+        return next(values)
+
+    monkeypatch.setattr("builtins.input", fake_input)
+
+    assert cli_main.run_chat(FakeAgent([])) == 0
+    assert prompts[0].startswith("\033[")
+    assert "› " in prompts[0]
+    assert "\x1b[1A\r\x1b[2K" in tty_out.getvalue()
+
+
+def test_no_color_keeps_plain_prompt(monkeypatch):
+    tty_out = FakeTTY()
+    monkeypatch.setattr(sys, "stdout", tty_out)
+    monkeypatch.setenv("TERM", "xterm")
+    monkeypatch.setenv("NO_COLOR", "1")
+    prompts = []
+
+    def fake_input(prompt=""):
+        prompts.append(prompt)
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", fake_input)
+
+    assert cli_main.run_chat(FakeAgent([])) == 0
+    assert prompts == ["› "]
 
 
 def test_default_terminal_input_passes_prompt_to_input(monkeypatch, capsys):
@@ -139,7 +191,7 @@ def test_default_terminal_input_passes_prompt_to_input(monkeypatch, capsys):
     code = cli_main.run_chat(FakeAgent([]))
 
     assert code == 0
-    assert prompts == ["你> "]
+    assert prompts == ["› "]
     assert capsys.readouterr().out.endswith("\n")
 
 
@@ -206,7 +258,7 @@ raise SystemExit(run_chat(FakeAgent()))
         return marker in output
 
     try:
-        assert read_until("你> ".encode("utf-8"))
+        assert read_until("› ".encode("utf-8"))
         os.write(master, b"abc\x1b[D\x1b[DX\n")
         assert read_until(b"MESSAGE='aXbc'")
         os.write(master, b"exit\n")
@@ -232,6 +284,19 @@ def test_keyboard_interrupt_on_input_exits():
     )
     assert code == 0
     assert out.getvalue().endswith("\n")
+
+
+def test_main_prints_startup_header(monkeypatch, capsys):
+    settings = Settings(api_key="k")
+    monkeypatch.setattr(cli_main, "load_settings", lambda: settings)
+    monkeypatch.setattr(cli_main, "LLMClient", lambda passed: None)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "exit")
+
+    assert cli_main.main() == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith(
+        f"HelloAgent · {settings.model} · {Path.cwd()}\n\n"
+    )
 
 
 def test_main_config_error(monkeypatch, capsys):

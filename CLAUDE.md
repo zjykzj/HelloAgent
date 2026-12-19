@@ -86,10 +86,11 @@ helloagent/cli/ → helloagent/ → tools/__init__.py(网关) → 各工具文�
 6. **工具结果序列化**(helloagent/agent.py `_serialize`):成功 → JSON(失败退化为 str);失败 → `"错误: {error}"`。
 7. **系统提示词**(helloagent/agent.py `build_system_prompt`):角色 + cwd + 平台 + 三个只读工具规则;
    不读取 `CLAUDE.md` 或项目记忆文件。
-8. **CLI**(helloagent/cli/main.py):`main()` 加载配置并创建 `LLMClient` 与 `Agent`;
-   CLI 启动时条件导入 GNU `readline` 启用终端行编辑(不可用时降级);默认路径将提示符 `你> ` 交给
-   `input()` 以保留提示符宽度,注入 `input_fn` 或自定义输出时由 `run_chat()` 写入指定流;
-   `run_chat()` 负责空行忽略、`exit`/`quit`/EOF 退出、输出最终回复;
+8. **CLI**(helloagent/cli/main.py):`main()` 加载配置、创建 `LLMClient` 与 `Agent`,并输出
+   `HelloAgent · <model> · <cwd>` 启动信息;CLI 启动时条件导入 GNU `readline` 启用终端行编辑(不可用时降级);
+   默认路径将提示符 `› ` 交给 `input()` 以保留提示符宽度,TTY 下使用 ANSI 提示符样式并清理空输入的提示符行;
+   注入 `input_fn` 或自定义输出时由 `run_chat()` 写入指定流并保持纯文本;`run_chat()` 负责空行忽略、
+   `exit`/`quit`/EOF 退出、输出最终回复(回复后追加空行);
    捕获 `LLMError` / `AgentError` / `ValueError` 输出 `错误: ...` 后继续;配置错误输出 `配置错误: ...` 并返回 1。
 9. **内置工具**:`tools/__init__.py` 显式 import `glob`、`grep`、`read` 完成导入即注册;
    工具集合为 `Read`、`Glob`、`Grep`。

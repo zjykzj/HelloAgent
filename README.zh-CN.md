@@ -43,10 +43,10 @@ python -m helloagent
 示例会话：
 
 ```text
-你> 看一下 README.md 的前 5 行
+› 看一下 README.md 的前 5 行
 README.md 的前 5 行主要介绍了项目定位、最小 Agent 循环和快速开始方式……
 
-你> exit
+› exit
 ```
 
 Agent 会在内部调用 `Read`、`Glob` 或 `Grep`，CLI 只输出最终回答。

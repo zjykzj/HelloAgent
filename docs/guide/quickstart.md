@@ -51,11 +51,13 @@ python -m pytest tests/ -v
 python -m helloagent
 ```
 
-启动后会显示提示符 `你> `。输入问题即可开始对话：
+启动后会先显示一行启动信息，再显示提示符 `› `。输入问题即可开始对话：
 
 ```text
-你> 看一下 README.md 的前 5 行
-你好，README.md 的前 5 行主要内容是……
+HelloAgent · deepseek-flash · /path/to/HelloAgent
+
+› 看一下 README.md 的前 5 行
+README.md 的前 5 行主要介绍了项目定位、最小 Agent 循环和快速开始方式……
 ```
 
 Agent 会根据需要调用内置只读工具 `Read`、`Glob`、`Grep` 查看当前工作目录中的文件，

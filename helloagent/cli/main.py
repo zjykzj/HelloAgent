@@ -1,7 +1,9 @@
 """v1.0 最小交互式 CLI。"""
 from __future__ import annotations
 
+import os
 import sys
+from pathlib import Path
 from typing import Callable, TextIO
 
 try:
@@ -10,10 +12,39 @@ except ImportError:  # pragma: no cover - platform-dependent
     _readline = None
 
 from helloagent.agent import Agent, AgentError
-from helloagent.config import ConfigError, load_settings
+from helloagent.config import ConfigError, Settings, load_settings
 from helloagent.llm import LLMClient, LLMError
 
-_PROMPT = "你> "
+_PROMPT = "› "
+_COLOR_PROMPT = f"\033[1;36m{_PROMPT}\033[0m"
+_CLEAR_LINE = "\x1b[1A\r\x1b[2K"
+
+
+def _is_tty(stream: TextIO) -> bool:
+    isatty = getattr(stream, "isatty", None)
+    if not callable(isatty) or not isatty():
+        return False
+    return os.environ.get("TERM", "") != "dumb"
+
+
+def _supports_color(stream: TextIO) -> bool:
+    return _is_tty(stream) and "NO_COLOR" not in os.environ
+
+
+def _prompt_for(out: TextIO, terminal_input: bool) -> str:
+    if terminal_input and _readline is not None and _supports_color(out):
+        return _COLOR_PROMPT
+    return _PROMPT
+
+
+def _print_startup_header(settings: Settings) -> None:
+    out = sys.stdout
+    cwd = Path.cwd()
+    if _supports_color(out):
+        out.write(f"\033[1mHelloAgent\033[0m · {settings.model} · {cwd}\n\n")
+    else:
+        out.write(f"HelloAgent · {settings.model} · {cwd}\n\n")
+    out.flush()
 
 
 def _normalize_input(line: str) -> str:
@@ -42,10 +73,12 @@ def run_chat(
     out = sys.stdout if output is None else output
     err = sys.stderr if error is None else error
     terminal_input = input_fn is None and output is None
+    tty_terminal = terminal_input and _is_tty(out)
+    prompt = _prompt_for(out, terminal_input)
 
     def read_line() -> str:
         if terminal_input:
-            return input(_PROMPT)
+            return input(prompt)
         out.write(_PROMPT)
         out.flush()
         return reader()
@@ -61,6 +94,9 @@ def run_chat(
 
             message = _normalize_input(line).strip()
             if not message:
+                if tty_terminal:
+                    out.write(_CLEAR_LINE)
+                    out.flush()
                 continue
             if message.lower() in {"exit", "quit"}:
                 out.write("\n")
@@ -75,7 +111,7 @@ def run_chat(
                 continue
 
             if response.text:
-                out.write(response.text + "\n")
+                out.write(response.text + "\n\n")
                 out.flush()
     except KeyboardInterrupt:
         out.write("\n")
@@ -93,4 +129,5 @@ def main() -> int:
 
     llm = LLMClient(settings)
     agent = Agent(llm, max_tool_rounds=settings.max_tool_rounds)
+    _print_startup_header(settings)
     return run_chat(agent)
