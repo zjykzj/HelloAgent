@@ -29,6 +29,8 @@
 2. **不存在万能模式**：控制模式是在灵活性、可审计性、成本、延迟与质量之间进行权衡；
 3. **从最简单的模式开始**：能用固定 Workflow 或基础 ReAct 解决的问题，在缺乏明确收益时不应优先采用 Multi-Agent 或树搜索。
 
+**主线与选学**：实现最小 Agent 时以 ReAct、Workflow 和模式选型为主线；Plan-and-Execute、ReWOO、Reflection、Multi-Agent、Tree Search / LATS 属于按需扩展，用于特定质量、成本或任务结构需求，不是最小实现的必需项。
+
 ## FAQ
 
 1. ReAct 与 Plan-and-Execute 的核心区别是什么？

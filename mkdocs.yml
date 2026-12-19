@@ -20,11 +20,11 @@ nav:
   - 首页: index.md
   - 学习 Agent:
       - 课程总览: learn/index.md
-      - 00 Agent 基础与运行形态:
+      - 00 Agent 与 Runtime:
           - 章节导读: learn/00-agent-and-runtime/index.md
-          - Agent 的组成: learn/00-agent-and-runtime/agent-components.md
+          - Agent 的组成与能力范围: learn/00-agent-and-runtime/agent-components.md
           - 运行语义: learn/00-agent-and-runtime/run-turn-session.md
-          - 运行形态与职责归属: learn/00-agent-and-runtime/runtime-ownership.md
+          - Runtime 形态与职责归属: learn/00-agent-and-runtime/runtime-ownership.md
           - 执行环境与沙箱: learn/00-agent-and-runtime/environment-and-sandbox.md
       - 01 模型与上下文基础:
           - 章节导读: learn/01-model-and-context/index.md
@@ -59,6 +59,11 @@ nav:
           - 护栏、权限与人工审批: learn/05-reliability-and-eval/guardrails-and-permissions.md
           - 可观测性: learn/05-reliability-and-eval/observability.md
           - 评测: learn/05-reliability-and-eval/evaluation.md
+      - 06 从原理到实现:
+          - 章节导读: learn/06-from-principles-to-implementation/index.md
+          - 参考架构与模块边界: learn/06-from-principles-to-implementation/minimal-agent-architecture.md
+          - 循环、状态与不变量: learn/06-from-principles-to-implementation/agent-loop-and-state.md
+          - 实现顺序、测试与检查清单: learn/06-from-principles-to-implementation/testing-and-development-checklist.md
       - 附录:
           - 模式选型速查: learn/appendix/pattern-cheatsheet.md
           - 进阶地图: learn/appendix/advanced-map.md
