@@ -61,7 +61,7 @@ python -m helloagent
 启动后会显示版本、模型、会话 ID 与当前工作目录:
 
 ```text
-HelloAgent 0.3.0 | 模型: deepseek-flash | 会话: 20261219-103000-a1b2c3
+HelloAgent 3.0.0 | 模型: deepseek-flash | 会话: 20261219-103000-a1b2c3
 工作目录: /path/to/your/project
 输入消息开始对话;输入 /help 查看命令,/exit 或 Ctrl+D 退出。
 
@@ -103,4 +103,5 @@ python -m helloagent -p "创建文件 a.txt" --yes  # 非交互模式自动允�
 ## 接下来
 
 - 命令、权限、配置与排错 → [使用与配置](usage.md)
-- 理解这背后发生了什么 → [什么是 Agent](../learn/01-what-is-an-agent.md)
+- 想理解背后的原理 → [学习 Agent](../learn/index.md)
+- 想看本工程如何一步步实现 → [动手 Agent](../practice/index.md)

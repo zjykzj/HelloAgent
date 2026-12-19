@@ -2,58 +2,49 @@
 
 > 用 Python 从零实现一个迷你 Claude Code CLI,按 Claude Code 的可观察行为逐个复刻基础 Agent 能力。
 
-HelloAgent 是一个**学习型 Agent 工程**:保留清晰的分层结构与契约,围绕 Claude Code 的基础行为
-逐块实现交互、循环、工具、权限、流式、会话与上下文。
+文档分为两本书,再加一份当前版本的使用说明:
 
-当前具备的基础能力:
-
-- **Claude Code 风格 CLI**:本地斜杠命令、流式输出、中断、权限确认;
-- **基础 coding 工具**:`Bash`、`Read`、`Write`、`Edit`、`Glob`、`Grep`;
-- **权限系统**:只读工具自动允许,副作用工具执行前确认(允许一次 / 总是允许 / 拒绝);
-- **会话与上下文**:JSONL 会话持久化、`--continue` / `--resume`、`/compact` 摘要压缩、`CLAUDE.md` 项目记忆。
-
-## 从这里开始
-
-| 我想…… | 入口 |
-|---|---|
-| 先跑起来,和 Agent 聊两句 | [快速开始](guide/quickstart.md) |
-| 查看命令、权限、配置与排错 | [使用与配置](guide/usage.md) |
-| 理解 Agent 是怎么工作的 | [学习路径](#learning-path) |
-| 查某个术语是什么意思 | [术语表](glossary.md) |
-| 看工程契约、架构与设计决策 | [specs/architecture.md](https://github.com/zjykzj/HelloAgent/blob/main/specs/architecture.md) |
-| 看版本计划与当前进度 | [项目路线](project/roadmap.md) |
-
-<a id="learning-path"></a>
-## 学习路径
-
-按顺序阅读效果最好,预计 50～70 分钟。每一课都包含自测题或练习。
-
-| # | 课程 | 你会弄明白 |
+| 文档 | 定位 | 更新节奏 |
 |---|---|---|
-| 01 | [什么是 Agent](learn/01-what-is-an-agent.md) | LLM + 工具 + 循环;ReAct 与 Function Calling 的关系 |
-| 02 | [Agent 的常见模式与基础概念](learn/02-agent-patterns.md) | ReAct / Plan-and-Execute / ReWOO / Reflection / Workflow / Multi-Agent;RAG、Memory 与评测 |
-| 03 | [Function Calling](learn/03-function-calling.md) | 模型如何提出工具调用,参数 Schema 有什么用 |
-| 04 | [编排循环](learn/04-agent-loop.md) | 一次请求内如何多步执行,循环如何结束 |
-| 05 | [消息与记忆](learn/05-messages-and-memory.md) | 消息角色、会话历史、上下文窗口与回滚 |
-| 06 | [工具与错误](learn/06-tools-and-errors.md) | 工具契约、网关边界、只读标记与权限 |
-| 07 | [护栏与可靠性](learn/07-guardrails-and-reliability.md) | 失败模式与对应的防护措施 |
-| 08 | [动手:添加与破坏](learn/08-build-and-break.md) | 亲手加一个工具,再故意弄坏它看会发生什么 |
+| **[学习 Agent](learn/index.md)** | 原理书:按层次系统讲解 Agent 的核心概念、模式与工程保障 | 一次写完整,只做概念维护 |
+| **[动手 Agent](practice/index.md)** | 实践书:基于本工程,按大版本记录已完成能力、实现步骤与验收 | 每个大版本完成后更新 |
+| **[使用与配置](guide/usage.md)** | 当前版本的安装、CLI、权限、配置与排错 | 跟随当前版本 |
 
-## 仓库地图
+## 学习 Agent
 
-| 位置 | 内容 |
+按五个层次组织,不绑定当前工程实现:
+
+1. [01 模型与上下文基础](learn/01-model-and-context/index.md) —— LLM 能力边界、Token/上下文、Prompt 与提示注入
+2. [02 工具与行动](learn/02-tools-and-action/index.md) —— Function Calling、工具设计、工具循环协议
+3. [03 控制模式](learn/03-control-patterns/index.md) —— ReAct、Plan-and-Execute、ReWOO、Reflection、Workflow、Multi-Agent、Tree Search 与选型
+4. [04 记忆与知识](learn/04-memory-and-knowledge/index.md) —— 上下文与会话、长期记忆、RAG
+5. [05 可靠性与评测](learn/05-reliability-and-eval/index.md) —— 错误与重试、护栏与权限、可观测性、评测
+
+附录:[模式选型速查](learn/appendix/pattern-cheatsheet.md) ·
+[进阶地图](learn/appendix/advanced-map.md) ·
+[术语表](learn/appendix/glossary.md)
+
+## 动手 Agent
+
+基于本工程的版本化实践(当前已完成 v1.0～v3.0):
+
+| 版本 | 主题 |
 |---|---|
-| `docs/guide/` | 如何使用本工程(快速开始、命令、配置、排错) |
-| `docs/learn/` | 如何学习 Agent(概念课与练习) |
-| `docs/project/` | 版本规划与当前进度 |
-| `specs/` | 契约与实现架构:`interfaces/`(WHAT)、`modules/`(HOW)、`architecture.md`(Why) |
-| `contracts/` | 验收场景清单 |
-| `helloagent/` | 编排层与 CLI:`agent.py`、`llm.py`、`session.py`、`cli/` |
-| `tools/` | 工具网关与内置工具(Bash / Read / Write / Edit / Glob / Grep) |
-| `tests/` | 假 LLM 驱动的单元测试,不调用真实 API |
-| `CLAUDE.md` | 给 AI 助手与贡献者的工程约定 |
+| [v1.0 最小 Agent 实现](practice/v1.0-minimal-agent.md) | 配置、LLM 客户端、工具契约与网关、ReAct 循环、护栏与回滚 |
+| [v2.0 安全可用的编码助手](practice/v2.0-coding-assistant.md) | 流式与中断、6 个基础工具、权限确认、本地命令与错误分类 |
+| [v3.0 会话与上下文](practice/v3.0-sessions-and-context.md) | JSONL 会话、恢复、`/compact` 压缩、`CLAUDE.md` 项目记忆 |
 
-## 当前进度
+后续版本只记录在 [项目路线](project/roadmap.md),功能完成后才会写入《动手 Agent》。
 
-V0.3 基础闭环已完成:CLI 本地命令、流式与中断、基础工具与权限、会话持久化、上下文压缩与项目记忆。
-详见 [项目路线](project/roadmap.md)。
+## 快速入口
+
+- 先跑起来 → [快速开始](guide/quickstart.md)
+- 命令、权限、配置与排错 → [使用与配置](guide/usage.md)
+- 工程契约与设计决策 → [specs/architecture.md](https://github.com/zjykzj/HelloAgent/blob/main/specs/architecture.md)
+- 验收场景 → [contracts/scenarios.md](https://github.com/zjykzj/HelloAgent/blob/main/contracts/scenarios.md)
+- 版本计划与当前进度 → [项目路线](project/roadmap.md)
+
+## 当前状态
+
+当前实现覆盖 v1.0～v3.0:CLI 本地命令、流式输出与中断、基础 coding 工具与权限、
+会话持久化与恢复、上下文压缩与项目记忆。详见 [项目路线](project/roadmap.md)。

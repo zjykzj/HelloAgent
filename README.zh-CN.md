@@ -88,7 +88,7 @@ python -m helloagent -p "总结 README.md"  # 非交互模式
 
 ### 🗺️ 当前进度
 
-- ✅ V0.3 基础闭环:CLI 本地命令、流式与中断、基础工具与权限、会话持久化、上下文压缩、项目记忆
+- ✅ v1.0～v3.0:最小 Agent 闭环、流式 CLI 与权限、基础工具、会话与上下文管理
 
 版本规划见 [docs/project/roadmap.md](docs/project/roadmap.md)。
 
@@ -107,6 +107,7 @@ python -m pytest tests/ -v               # 全量单测(项目根目录执行)
 ### 📚 文档
 
 - 使用文档:[docs/guide/quickstart.md](docs/guide/quickstart.md)、[docs/guide/usage.md](docs/guide/usage.md)
-- 学习 Agent:[docs/learn/01-what-is-an-agent.md](docs/learn/01-what-is-an-agent.md)
+- 学习 Agent:[docs/learn/index.md](docs/learn/index.md)
+- 动手 Agent:[docs/practice/index.md](docs/practice/index.md)
 - 契约与架构:[specs/architecture.md](specs/architecture.md)
 - 验收场景:[contracts/scenarios.md](contracts/scenarios.md)

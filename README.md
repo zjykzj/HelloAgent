@@ -88,7 +88,7 @@ To add a tool, create `tools/mytool.py` (function + `TOOL = ToolSpec(..., read_o
 
 ### 🗺️ Current Status
 
-- ✅ V0.3 Foundation loop: CLI commands, streaming & interrupt, tools & permissions, sessions, context compaction, project memory
+- ✅ v1.0–v3.0: minimal agent loop, streaming CLI with tools & permissions, sessions and context management
 
 See [docs/project/roadmap.md](docs/project/roadmap.md) for the roadmap and future versions.
 
@@ -107,6 +107,7 @@ python -m pytest tests/ -v               # all tests (run from project root)
 ### 📚 Documentation
 
 - Usage guide: [docs/guide/quickstart.md](docs/guide/quickstart.md), [docs/guide/usage.md](docs/guide/usage.md)
-- Learning Agent (Chinese): [docs/learn/01-what-is-an-agent.md](docs/learn/01-what-is-an-agent.md)
+- Learning Agent (Chinese): [docs/learn/index.md](docs/learn/index.md)
+- Hands-on Agent: [docs/practice/index.md](docs/practice/index.md)
 - Contracts and architecture: [specs/architecture.md](specs/architecture.md)
 - Acceptance scenarios: [contracts/scenarios.md](contracts/scenarios.md)

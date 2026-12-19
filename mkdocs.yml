@@ -30,19 +30,51 @@ theme:
 
 nav:
   - 首页: index.md
-  - 使用:
+  - 学习 Agent:
+      - 课程总览: learn/index.md
+      - 01 模型与上下文基础:
+          - 章节导读: learn/01-model-and-context/index.md
+          - LLM 的能力边界: learn/01-model-and-context/llm-and-boundaries.md
+          - Token 与上下文窗口: learn/01-model-and-context/tokens-and-context.md
+          - Prompt 与指令层次: learn/01-model-and-context/prompts-and-instructions.md
+      - 02 工具与行动:
+          - 章节导读: learn/02-tools-and-action/index.md
+          - Function Calling: learn/02-tools-and-action/function-calling.md
+          - 工具设计: learn/02-tools-and-action/tool-design.md
+          - 工具循环协议: learn/02-tools-and-action/tool-loop-protocol.md
+      - 03 控制模式:
+          - 章节导读: learn/03-control-patterns/index.md
+          - ReAct: learn/03-control-patterns/react.md
+          - Plan-and-Execute: learn/03-control-patterns/plan-and-execute.md
+          - ReWOO: learn/03-control-patterns/rewoo.md
+          - Reflection / Reflexion: learn/03-control-patterns/reflection.md
+          - Workflow: learn/03-control-patterns/workflow.md
+          - Multi-Agent: learn/03-control-patterns/multi-agent.md
+          - Tree Search / LATS: learn/03-control-patterns/tree-search.md
+          - 模式选型与组合: learn/03-control-patterns/selection.md
+      - 04 记忆与知识:
+          - 章节导读: learn/04-memory-and-knowledge/index.md
+          - 上下文与会话: learn/04-memory-and-knowledge/context-and-session.md
+          - 长期记忆: learn/04-memory-and-knowledge/long-term-memory.md
+          - RAG 检索增强生成: learn/04-memory-and-knowledge/rag.md
+      - 05 可靠性与评测:
+          - 章节导读: learn/05-reliability-and-eval/index.md
+          - 错误与重试: learn/05-reliability-and-eval/errors-and-retries.md
+          - 护栏与权限: learn/05-reliability-and-eval/guardrails-and-permissions.md
+          - 可观测性: learn/05-reliability-and-eval/observability.md
+          - 评测: learn/05-reliability-and-eval/evaluation.md
+      - 附录:
+          - 模式选型速查: learn/appendix/pattern-cheatsheet.md
+          - 进阶地图: learn/appendix/advanced-map.md
+          - 术语表: learn/appendix/glossary.md
+  - 动手 Agent:
+      - 版本总览: practice/index.md
+      - v1.0 最小 Agent 实现: practice/v1.0-minimal-agent.md
+      - v2.0 安全可用的编码助手: practice/v2.0-coding-assistant.md
+      - v3.0 会话与上下文: practice/v3.0-sessions-and-context.md
+  - 使用与配置:
       - 快速开始: guide/quickstart.md
       - 使用与配置: guide/usage.md
-  - 学习 Agent:
-      - 01 什么是 Agent: learn/01-what-is-an-agent.md
-      - 02 Agent 常见模式与基础概念: learn/02-agent-patterns.md
-      - 03 Function Calling: learn/03-function-calling.md
-      - 04 编排循环: learn/04-agent-loop.md
-      - 05 消息与记忆: learn/05-messages-and-memory.md
-      - 06 工具与错误: learn/06-tools-and-errors.md
-      - 07 护栏与可靠性: learn/07-guardrails-and-reliability.md
-      - 08 动手:添加与破坏: learn/08-build-and-break.md
-  - 术语表: glossary.md
   - 项目路线: project/roadmap.md
 
 # specs/ 与 contracts/ 不在文档站内,正文以 GitHub 链接指向权威定义

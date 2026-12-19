@@ -138,4 +138,4 @@ DEEPSEEK_API_KEY=sk-xxxxxxxx
 - `/compact` 为手动触发,尚无自动压缩与精确 token 计数;
 - 尚未实现子代理、hooks、MCP、技能、IDE 集成与高级沙箱。
 
-版本计划见 [项目路线](../project/roadmap.md)。
+版本计划见 [项目路线](../project/roadmap.md)。原理与实现导读见 [学习 Agent](../learn/index.md) 与 [动手 Agent](../practice/index.md)。

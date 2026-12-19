@@ -16,7 +16,7 @@
 HelloAgent 是一个学习型 Agent 工程:LLM(DeepSeek,OpenAI 兼容协议)作为编排层,
 通过 Function Calling 调用应用层工具;按 Claude Code 的基础行为复刻 CLI 交互、工具、权限、流式、会话与上下文管理。
 
-当前能力(V0.3 基础闭环):
+当前能力(v1.0～v3.0 基础闭环):
 
 - CLI 本地斜杠命令 `/help /clear /status /compact /exit`,非交互 `-p`,流式输出与中断;
 - 基础工具 `Bash / Read / Write / Edit / Glob / Grep`,只读与副作用工具权限确认;
@@ -39,7 +39,7 @@ HelloAgent 是一个学习型 Agent 工程:LLM(DeepSeek,OpenAI 兼容协议)作�
 | 契约权威定义(签名 / 协议 / 语义) | specs/(interfaces/ WHAT、modules/ HOW) |
 | 为什么(架构原理、决策记录) | specs/architecture.md |
 | 什么时候做(版本规划、验收节点) | docs/project/roadmap.md |
-| 怎么学、怎么用 | docs/(learn/、guide/) |
+| 怎么学、怎么用 | docs/(learn/ 原理书、practice/ 动手书、guide/ 使用说明) |
 | 怎么验收(场景清单) | contracts/scenarios.md |
 
 CLAUDE.md 不重复定义契约,只引用;发现重复时以 specs/ 为准并删掉此处副本。
@@ -61,7 +61,7 @@ helloagent/cli/ → helloagent/ → tools/__init__.py(网关) → 各工具文�
 5. **权限策略在编排层/CLI**:工具只通过 `read_only` 声明元数据,不内部询问权限
 
 数据流:用户消息入历史 → 循环(LLM 流式决策 → 事件转发 → 权限判断 → 网关调度工具 → 结果回传)
-→ 最终文本答复;详见 docs/learn/04-agent-loop.md 与 specs/modules/spec_agent_loop.md。
+→ 最终文本答复;详见 docs/learn/03-control-patterns/react.md 与 specs/modules/spec_agent_loop.md。
 
 ## Critical Implementation Details
 
