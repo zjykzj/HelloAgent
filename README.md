@@ -2,7 +2,7 @@
 
 > 🧭 **A mini Claude Code CLI built from scratch in Python.**
 >
-> Recreate foundational agent capabilities by following Claude Code's observable behavior — streaming, tools, permissions, sessions, and context management.
+> Recreate foundational agent capabilities by following Claude Code's observable behavior — minimal loops, tool calling, and clear architecture.
 
 <p align="center">
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.12+-blue.svg" alt="Python 3.12+"></a>
@@ -14,12 +14,14 @@
   <img src="https://img.shields.io/badge/specs-SDD-orange" alt="SDD">
 </p>
 
-HelloAgent is a learning-oriented agent project: it keeps a clean layered architecture and explicit contracts while replicating the basic behavior of Claude Code:
+HelloAgent is a learning-oriented agent project: it keeps a clean layered architecture and explicit contracts while implementing the minimal runnable agent loop:
 
-- **Claude Code-style CLI**: local slash commands, streaming output, interrupt, permission prompts;
-- **Basic coding tools**: `Bash`, `Read`, `Write`, `Edit`, `Glob`, `Grep`;
-- **Permissions**: read-only tools run automatically; side-effect tools require confirmation (allow once / always / deny);
-- **Sessions & context**: JSONL session persistence, `--continue` / `--resume`, `/compact` summarization, `CLAUDE.md` project memory.
+- **Minimal agent loop**: user input → model decision → tool execution → result returned → final answer;
+- **Configuration & LLM client**: `.env` / environment configuration, non-streaming DeepSeek client with Function Calling parsing;
+- **Tool contract & gateway**: `ToolSpec` / `ToolResult`, registration, schema aggregation, dispatch and uniform failure results;
+- **Read-only tools**: `Read`, `Glob`, `Grep`;
+- **Guardrails**: maximum tool rounds and rollback of the current turn on model failure;
+- **Interactive CLI**: `python -m helloagent` with final reply output and readable error recovery.
 
 ---
 
@@ -40,57 +42,36 @@ The API key is required — the CLI reports a configuration error if it is missi
 Run from the project root (`python -m` relies on it):
 
 ```bash
-python -m helloagent              # interactive REPL
-python -m helloagent --verbose    # show full tool arguments/results/timing
-python -m helloagent -p "summarize README.md"  # non-interactive mode
+python -m helloagent
 ```
 
 Example session:
 
 ```text
 你> 看一下 README.md 的前 5 行
-⏺ Read(file_path="README.md", offset=1, limit=5)
-  ⎿ ✓ {"file_path": "...", "total_lines": ..., ...}
-...
+你好，README.md 的前 5 行主要内容是……
 
-你> 在 notes.txt 写入 hello
-需要执行工具: Write
-参数: {"file_path": "notes.txt", "content": "hello"}
-允许执行? [y] 一次 / [a] 总是 / [n] 拒绝 (默认 n): y
-⏺ Write(file_path="notes.txt", content="hello")
-  ⎿ ✓ {"file_path": "...", "bytes_written": 5}
+你> exit
 ```
 
-Local slash commands (handled by the CLI, never sent to the model):
-
-| Command | Description |
-|---|---|
-| `/help` | Show commands and shortcuts |
-| `/clear` | Clear current conversation history |
-| `/status` | Show model, cwd, session ID, message count, estimated tokens |
-| `/compact` | Summarize current context |
-| `/exit` / `/quit` | Exit |
-
-More options: `--continue` (resume latest session), `--resume <id>`, `--yes` (auto-allow side-effect tools), `--version`.
+The agent may call `Read`, `Glob`, or `Grep` internally, then prints the final answer.
+Type `exit` or `quit` (or press `Ctrl+D`) to leave.
 
 ### 🛠️ Built-in Tools
 
-| Tool | Read-only | Purpose |
-|---|---|---|
-| `Bash` | No | Execute shell commands in the current working directory |
-| `Read` | Yes | Read files with line numbers and offset/limit |
-| `Write` | No | Create or overwrite files |
-| `Edit` | No | Replace exact strings in a file |
-| `Glob` | Yes | Find files by glob pattern |
-| `Grep` | Yes | Search file contents by regex |
+| Tool | Purpose |
+|---|---|
+| `Read` | Read files with line numbers and offset/limit |
+| `Glob` | Find files by glob pattern |
+| `Grep` | Search file contents by regex |
 
-To add a tool, create `tools/mytool.py` (function + `TOOL = ToolSpec(..., read_only=...)` + `register(TOOL, fn)`) and import it in `tools/__init__.py`.
+To add a tool, create `tools/mytool.py` (function + `TOOL = ToolSpec(name=..., description=..., parameters=...)` + `register(TOOL, fn)`) and import it in `tools/__init__.py`.
 
 ### 🗺️ Current Status
 
-- ✅ v1.0–v3.0: minimal agent loop, streaming CLI with tools & permissions, sessions and context management
+- ✅ v1.0: development checkpoints `v0.1.0`–`v0.7.0` complete; awaiting manual review before `v1.0.0` release
 
-See [docs/project/roadmap.md](docs/project/roadmap.md) for the roadmap and future versions.
+See [docs/project/roadmap.md](docs/project/roadmap.md) for the v1.0 scope and checkpoints.
 
 ---
 

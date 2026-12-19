@@ -17,7 +17,7 @@
 | 流式输出（Streaming） | 模型边生成边返回文本增量，交互层可实时显示。 |
 | 多轮 | 会话跨多次请求保留历史，后续问题可以指代前文。 |
 | 多步 | 单次请求内连续执行多次工具调用。 |
-| 项目记忆（Memory File） | 启动时注入系统提示词的项目约定文件，本工程默认为 `CLAUDE.md`。 |
+| 项目记忆（Memory File） | 启动时注入系统提示词的项目约定文件（如 `CLAUDE.md`）。 |
 
 ## Agent 与工具调用
 
@@ -27,18 +27,18 @@
 | ReAct | Reasoning + Acting 的概念框架：模型交替进行 Thought（思考）、Action（行动）、Observation（观察）。 |
 | Function Calling（FC） | 模型以结构化形式返回函数调用请求（函数名 + 参数）的协议；狭义指调用自定义函数，广义常与 Tool Calling 混用。 |
 | Tool Calling / Tool Use | 模型调用外部工具的统称，包括自定义函数、内置工具与远程/MCP 工具；多数语境下与 Function Calling 同义，字段名因厂商而异（如 `tool_calls` / `tool_use`）。 |
-| 工具（Tool） | Agent 可以调用的外部能力，本工程中是纯 Python 函数加一份元数据。 |
+| 工具（Tool） | Agent 可以调用的外部能力；通常由名称、描述、参数 Schema 与执行实现组成。 |
 | 工具 Schema | 描述工具的 `name`、`description` 与参数 `parameters`（JSON Schema），供模型判断何时调用、如何填参。 |
 | `tool_choice` | 控制模型是否/必须调用工具的策略（如 auto / none / required 或指定工具）。 |
 | 并行工具调用 | 一次模型回复中请求多个工具调用，运行时分别执行并回传结果。 |
 | `tool_calls` | 模型回复中请求调用工具的字段，包含每个调用的 `id`、工具名与参数。 |
 | `tool_call_id` | 工具调用请求的标识；回传工具结果的消息用它与请求配对。 |
-| `ToolSpec` | 工具元数据契约：名字、描述、参数 JSON Schema 与 `read_only` 标记。 |
+| `ToolSpec` | 工具元数据契约：名字、描述与参数 JSON Schema。 |
 | `ToolResult` | 工具结果契约：成功标志、结果数据或错误消息。 |
 | 工具网关（Gateway） | 负责工具注册、schema 汇总、元数据查询与按名调度的组件；编排层与应用层之间唯一的耦合点。 |
 | 任务编排层（Agent 层） | 维护会话历史、驱动循环、决定何时调用 LLM 与工具的层。 |
 | 应用层（工具层） | 具体执行任务的工具代码，对 LLM 无感知。 |
-| 只读工具（Read-only Tool） | `read_only=True` 的工具，无副作用，执行前无需确认。 |
+| 只读工具（Read-only Tool） | 无副作用的工具，通常可自动执行而无需确认。 |
 
 ## 工具生态与规模化
 
@@ -102,10 +102,10 @@
 | 护栏（Guardrail） | 自动校验输入/输出/工具行为并阻止越界的机制；也包含最大轮数、预算、超时等硬性限制。 |
 | 回滚（Rollback） | 出错或中断时删除本轮已追加的消息，保证历史完整、没有悬挂的 `tool_call`。 |
 | 悬挂 `tool_call` | 历史中有带 `tool_calls` 的 assistant 消息，却缺少对应的 tool 结果消息；下一次模型调用会报错。 |
-| `LLMError` | 统一的模型调用错误，带有面向用户的 message、错误类型 kind 与调试 detail。 |
-| 事件（Event） | 编排层发给交互层的通知：`TextDelta`、`ToolStart`、`ToolEnd`。 |
-| 会话（Session） | 跨多个回合持久的对话与运行状态；本工程保存为 `.helloagent/sessions/<id>.jsonl`。 |
+| `LLMError` | 统一的模型调用错误，带有面向用户的 message 与调试 detail（不同实现可能还包含错误分类）。 |
+| 事件（Event） | 编排层发给交互层的通知，例如文本增量、工具开始/结束、审批请求等。 |
+| 会话（Session） | 跨多个回合持久的对话与运行状态；可保存在本地文件或服务端。 |
 | 压缩（Compact） | 把较长历史交给模型总结为摘要，替换旧消息以节省上下文。 |
-| 思考模式（Thinking） | 模型在给出最终答复前输出显式推理过程。本工程默认关闭，以保证工具调用以结构化形式输出。 |
+| 思考模式（Thinking） | 模型在给出最终答复前输出显式推理过程；部分服务商可通过请求参数控制。 |
 | 假 LLM（Fake LLM） | 测试中按脚本回放回复的替身，用来在不调用真实 API 的情况下验证编排逻辑。 |
-| 契约（Specification） | 系统的权威约定，定义接口、行为与边界；本工程位于 `specs/` 与 `contracts/`。 |
+| 契约（Specification） | 系统的权威约定，定义接口、行为与边界；通常集中维护为规格文档。 |

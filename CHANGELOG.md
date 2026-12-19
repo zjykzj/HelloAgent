@@ -9,17 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Claude Code-style CLI foundation**: local slash commands (`/help`, `/clear`, `/status`, `/compact`, `/exit`), streaming output, Ctrl+C interrupt, `-p/--print` mode, `--verbose`, `--yes`, `--continue`, and `--resume`.
-- **Basic coding tools with permissions**: `Bash`, `Read`, `Write`, `Edit`, `Glob`, and `Grep`; read-only tools run automatically while side-effect tools prompt for allow once / always / deny.
-- **Session persistence and context management**: JSONL sessions, `CLAUDE.md` project memory injection, and `/compact` summarization.
+- **v1.0 minimal agent**: configuration loading, non-streaming Function Calling client, tool contract and gateway, Read/Glob/Grep read-only tools, guarded Agent loop with rollback, and interactive CLI.
+- **v1.0 development checkpoints**: `v0.1.0`–`v0.7.0` tags document the staged build-up to the first standalone release.
 
 ### Changed
 
-- **Docs split into Learning Agent and Hands-on Agent**: the theory book covers five concept layers with self-test answers, the practice book only documents completed v1.0–v3.0 milestones, and the CLI version is now 3.0.0.
-- **Documentation site theme**: replaced MkDocs Material with the book-style `mkdocs-smzhbook-theme`, adding warm paper styling, per-book navigation, a cover-style homepage, search, dark mode, and Mermaid support.
-- **Project structure and positioning** (breaking): reframed as a mini Claude Code CLI learning project; moved core code to the `helloagent/` package, tests to `tests/`, and consolidated architecture/decisions in `specs/architecture.md`.
-- **LLM client**: switched to streaming responses and unified `LLMError` classification with friendly messages.
+- **Clean v1.0 rebuild** (breaking): rebuilt as an independently runnable minimal Agent program with in-memory history and explicit v1.0 specs/contracts.
 
 ### Removed
 
-- **Arithmetic placeholder tools and dual-track scaffolding** (breaking): removed add/subtract/multiply/divide tools, the `scratch/` package, and the empty `framework/` and `web/` placeholder directories.
+- **Former v1–v3 prototype features** (breaking): removed streaming/events, permission prompts, Bash/Write/Edit tools, session persistence, context compaction, and project memory injection.

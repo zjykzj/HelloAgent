@@ -62,9 +62,8 @@
 5. 可以在一个对话里同时使用本地历史重放和服务端会话状态吗？
     - 不建议。两者会同时维护上下文，容易重复上下文或出现轮次不一致；每个对话应选一种续接策略。
 
-**对应动手实践**：HelloAgent 当前采用“应用自管循环 + 本地 JSONL 会话”的形态，见
-[v1.0 最小 Agent 实现](../../practice/v1.0-minimal-agent.md) 与
-[v3.0 会话与上下文](../../practice/v3.0-sessions-and-context.md)。
+**对应动手实践**：HelloAgent v1.0 采用“应用自管循环 + 进程内消息历史”的形态，见
+[v1.0 最小 Agent 实现](../../practice/v1.0-minimal-agent.md)。
 
 ## 延伸阅读
 

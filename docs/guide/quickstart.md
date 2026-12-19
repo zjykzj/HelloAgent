@@ -1,6 +1,6 @@
 # 快速开始
 
-从零开始，把 HelloAgent 跑起来，并完成第一次对话与文件操作。
+从零开始，把 HelloAgent 跑起来，并完成第一次对话。
 
 ***当前运行环境：Python 3.12***
 
@@ -16,7 +16,7 @@ pip install -r requirements.txt
 
 | 依赖 | 用途 |
 |---|---|
-| `openai` | 以 OpenAI 兼容协议调用 DeepSeek（含流式输出） |
+| `openai` | 以 OpenAI 兼容协议调用 DeepSeek |
 | `python-dotenv` | 从 `.env` 加载配置 |
 | `pytest` | 运行单元测试 |
 
@@ -51,45 +51,14 @@ python -m pytest tests/ -v
 python -m helloagent
 ```
 
-启动后会显示版本、模型、会话 ID 与当前工作目录：
+启动后会显示提示符 `你> `。输入问题即可开始对话：
 
 ```text
-HelloAgent 3.0.0 | 模型: deepseek-flash | 会话: 20261219-103000-a1b2c3
-工作目录: /path/to/your/project
-输入消息开始对话;输入 /help 查看命令,/exit 或 Ctrl+D 退出。
-
 你> 看一下 README.md 的前 5 行
+你好，README.md 的前 5 行主要内容是……
 ```
 
-Agent 会调用 `Read` 工具读取文件，再把结果总结给你：
+Agent 会根据需要调用内置只读工具 `Read`、`Glob`、`Grep` 查看当前工作目录中的文件，
+然后输出最终回答。示例中的回答由模型生成，实际措辞可能不同。
 
-```text
-⏺ Read(file_path="README.md", offset=1, limit=5)
-  ⎿ ✓ {"file_path": "...", "total_lines": ..., "content": "...", "truncated": false}
-...
-```
-
-> 示例中的文本由模型生成，实际措辞与工具参数可能不同。
-
-尝试让 Agent 修改文件。副作用工具会先请求确认：
-
-```text
-你> 在 notes.txt 写入 hello
-需要执行工具: Write
-参数: {"file_path": "notes.txt", "content": "hello"}
-允许执行? [y] 一次 / [a] 总是 / [n] 拒绝 (默认 n): y
-⏺ Write(file_path="notes.txt", content="hello")
-  ⎿ ✓ {"file_path": "...", "bytes_written": 5}
-```
-
-## 5. 常用选项
-
-```bash
-python -m helloagent --help                  # 查看全部参数
-python -m helloagent --verbose               # 显示完整工具参数/结果/耗时
-python -m helloagent --continue              # 继续最近一次会话
-python -m helloagent --resume <SESSION_ID>   # 恢复指定会话
-python -m helloagent -p "解释这个仓库"        # 非交互模式,输出答复后退出
-python -m helloagent -p "创建文件 a.txt" --yes  # 非交互模式自动允许副作用工具
-```
-
+输入 `exit`、`quit`，或按 `Ctrl+D` 退出程序。

@@ -45,16 +45,16 @@ CLI 只依赖 `interfaces/spec_agent_facade.md` 暴露的 Agent 接口，不直�
 def run_chat(
     agent: Agent,
     *,
-    input_fn: Callable[[], str] = input,
-    output: TextIO = sys.stdout,
-    error: TextIO = sys.stderr,
+    input_fn: Callable[[], str] | None = None,
+    output: TextIO | None = None,
+    error: TextIO | None = None,
 ) -> int: ...
 
 
 def main() -> int: ...
 ```
 
-- `run_chat` 负责提示符、输入循环、回复输出与错误处理，便于测试注入输入输出流；
+- `run_chat` 传入 `None` 时使用当前的 `input`、`sys.stdout`、`sys.stderr`；
 - `main` 负责加载配置、构建客户端与 Agent，然后调用 `run_chat`；
 - `helloagent/__main__.py` 调用 `main()` 并将返回值作为进程退出码。
 
