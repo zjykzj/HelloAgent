@@ -1,0 +1,23 @@
+"""编排层与交互层共享的数据类型。"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from tools.spec import ToolResult
+
+
+@dataclass
+class ToolCallRecord:
+    """一次工具调用的过程记录。"""
+
+    name: str
+    arguments: dict
+    result: ToolResult
+
+
+@dataclass
+class AgentResponse:
+    """Agent 一轮对话的最终回复。"""
+
+    text: str
+    steps: list[ToolCallRecord] = field(default_factory=list)
