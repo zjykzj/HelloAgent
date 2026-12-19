@@ -21,7 +21,7 @@ HelloAgent 是一个入门级对话 Agent 工程:LLM(DeepSeek)作为编排层,�
 通过同一批验收契约,产出对照报告。
 
 当前进度:V0.1 地基 ✅、V0.2 对话闭环 ✅、V0.3 会话工程化进行中。
-版本规划与每版验收节点见 docs/roadmap.md;架构原理与决策记录见 docs/design.md。
+版本规划与当前进度见 docs/project/roadmap.md;架构原理与决策记录见 specs/architecture.md;学习与使用文档见 docs/。
 
 ## Specifications
 
@@ -29,13 +29,15 @@ HelloAgent 是一个入门级对话 Agent 工程:LLM(DeepSeek)作为编排层,�
 
 - interfaces/(WHAT):工具契约 + 网关协议、Agent facade——两阶段实现共同满足
 - modules/(HOW):LLM 客户端、Agent 循环的模块契约与依赖方向红线
+- architecture.md(Why):总体定位、架构原则与关键设计决策
 
 | 内容 | 位置 |
 |---|---|
 | 每次改动都要读:红线、命令、坑 | CLAUDE.md(本文件) |
-| 契约权威定义(签名 / 协议 / 语义) | specs/ |
-| 为什么(架构原理、决策记录) | docs/design.md |
-| 什么时候做(版本规划、验收节点) | docs/roadmap.md |
+| 契约权威定义(签名 / 协议 / 语义) | specs/(interfaces/ WHAT、modules/ HOW) |
+| 为什么(架构原理、决策记录) | specs/architecture.md |
+| 什么时候做(版本规划、验收节点) | docs/project/roadmap.md |
+| 怎么学、怎么用 | docs/(learn/、guide/) |
 | 怎么验收(场景清单) | contracts/scenarios.md |
 
 CLAUDE.md 不重复定义契约,只引用;发现重复时以 specs/ 为准并删掉此处副本。
@@ -55,7 +57,7 @@ scratch/cli/ → scratch/core/ → tools/__init__.py(网关) → 各工具文件
 3. **core 前端无关**:CLI / Web 都是它的皮肤,只消费 Agent facade(interfaces/spec_agent_facade.md)
 4. **换框架 = 整层替换编排层 + 网关级适配(一次)**:验收 = tools/ 零改动、CLI 零改动、契约双跑全绿
 
-数据流:用户消息入历史 → 循环(LLM 决策 → 网关调度工具 → 结果回传)→ 最终文本答复;详见 docs/design.md §6。
+数据流:用户消息入历史 → 循环(LLM 决策 → 网关调度工具 → 结果回传)→ 最终文本答复;详见 docs/learn/03-agent-loop.md 与 specs/modules/spec_agent_loop.md。
 
 ## Critical Implementation Details
 

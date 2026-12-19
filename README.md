@@ -67,7 +67,7 @@ Any other tool follows exactly the same steps — no orchestration-layer changes
 
 - ✅ V0.1 Foundation: layers, contracts, gateway, unit tests
 - ✅ V0.2 Chat loop: FC, multi-turn, multi-step, error handling
-- ⏳ V0.3 Sessions: multi-session, persistence, schema validation (see [roadmap.md](docs/roadmap.md))
+- ⏳ V0.3 Sessions: multi-session, persistence, schema validation (see [roadmap.md](docs/project/roadmap.md))
 
 ---
 
@@ -75,7 +75,7 @@ Any other tool follows exactly the same steps — no orchestration-layer changes
 
 ### 🧪 Testing
 
-**20 unit tests driven by a scripted fake LLM — no real API calls.**
+Unit tests are driven by a scripted fake LLM — no real API calls.
 
 ```bash
 python -m pytest scratch/tests/ -v               # all tests (run from project root)

@@ -30,9 +30,9 @@ scratch/cli/ → scratch/core/ → tools/__init__.py(网关) → 各工具文件
 
 - interfaces/(WHAT)定义跨层契约;modules/(HOW)定义各模块如何满足
 - 阶段二 framework/ 替换本层的 core 部分,同样受 interfaces/ 约束
-- 架构原理与决策记录见 docs/design.md
+- 架构原理与决策记录见 [architecture.md](../architecture.md)
 
 ## Reading Order
 
-- 新人 → 先读 interfaces/,再读本层
+- 新人 → 先读 [architecture.md](../architecture.md) 与 interfaces/,再读本层
 - 改核心 → 对应模块 spec

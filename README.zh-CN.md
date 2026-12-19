@@ -68,7 +68,7 @@ Agent> 3 + 5 = 8
 
 - ✅ V0.1 地基:三层结构、契约、网关、单测
 - ✅ V0.2 对话闭环:FC、多轮、多步、错误兜底
-- ⏳ V0.3 会话工程化:多会话、持久化、参数校验(见 [roadmap.md](docs/roadmap.md))
+- ⏳ V0.3 会话工程化:多会话、持久化、参数校验(见 [roadmap.md](docs/project/roadmap.md))
 
 ---
 
@@ -76,7 +76,7 @@ Agent> 3 + 5 = 8
 
 ### 🧪 测试
 
-**20 个由脚本化假 LLM 驱动的单测 —— 不调真实 API。**
+单测由脚本化假 LLM 驱动 —— 不调用真实 API。
 
 ```bash
 python -m pytest scratch/tests/ -v               # 全量单测(项目根目录执行)

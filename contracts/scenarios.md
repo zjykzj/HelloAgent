@@ -3,7 +3,7 @@
 跨阶段验收标准:scratch(从零手写)与 framework(Pi Agent)两个实现必须通过同一批场景。
 当前由 `scratch/tests/` 的假 LLM 单测覆盖;framework/ 建成后双跑。
 
-后续版本的新增验收节点见 [docs/roadmap.md](../docs/roadmap.md),实现通过后在本文档固化。
+后续版本的新增验收节点见 [docs/project/roadmap.md](../docs/project/roadmap.md),实现通过后在本文档固化。
 
 | # | 场景 | 输入 | 预期 | 状态 |
 |---|---|---|---|---|

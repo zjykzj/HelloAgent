@@ -30,23 +30,21 @@ theme:
 
 nav:
   - 首页: index.md
-  - 使用指南:
-      - 安装与配置: guide/install.md
+  - 使用:
       - 快速开始: guide/quickstart.md
-      - 命令行使用: guide/cli.md
-      - 配置参考: guide/config.md
+      - 使用与配置: guide/usage.md
   - 学习 Agent:
-      - 什么是 Agent: learn/what-is-agent.md
-      - 一次对话的完整流程: learn/request-flow.md
-      - 编排循环: learn/agent-loop.md
-      - 工具契约与网关: learn/tool-contract.md
-      - LLM 客户端: learn/llm-client.md
-  - 项目进度: progress.md
+      - 01 什么是 Agent: learn/01-what-is-an-agent.md
+      - 02 Function Calling: learn/02-function-calling.md
+      - 03 编排循环: learn/03-agent-loop.md
+      - 04 消息与记忆: learn/04-messages-and-memory.md
+      - 05 工具与错误: learn/05-tools-and-errors.md
+      - 06 护栏与可靠性: learn/06-guardrails-and-reliability.md
+      - 07 动手:添加与破坏: learn/07-build-and-break.md
+  - 术语表: glossary.md
+  - 项目路线: project/roadmap.md
 
-# design.md / roadmap.md 保留在仓库中,不纳入文档站
-exclude_docs: |
-  design.md
-  roadmap.md
+# specs/ 与 contracts/ 不在文档站内,正文以 GitHub 链接指向权威定义
 
 markdown_extensions:
   - admonition
