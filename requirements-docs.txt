@@ -1,2 +1,3 @@
-mkdocs-material>=9.0
+mkdocs>=1.5
+mkdocs-smzhbook-theme>=1.5
 jieba

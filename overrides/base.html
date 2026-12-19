@@ -1,0 +1,372 @@
+{#- 右侧目录递归渲染宏：items 为 TOC 节点列表，max_level 为最大显示层级（h1=1、h2=2、h3=3），top 标记是否为最外层 -#}
+{%- macro render_outline(items, max_level, top) -%}
+<ul class="{% if top %}vp-outline-root{% else %}vp-outline-children{% endif %}">
+    {%- for toc_item in items %}
+    {%- if toc_item.level <= max_level %}
+    <li class="vp-outline-item">
+        <a href="{{ toc_item.url }}" class="vp-outline-link{% if top and loop.first %} active{% endif %}">{{ toc_item.title }}</a>
+        {%- if toc_item.children and toc_item.level < max_level %}
+        {{ render_outline(toc_item.children, max_level, false) }}
+        {%- endif %}
+    </li>
+    {%- endif %}
+    {%- endfor %}
+</ul>
+{%- endmacro -%}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="x-ua-compatible" content="ie=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <meta name="HandheldFriendly" content="true">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+
+    <!-- 页面标题 -->
+    <title>{% if page and page.title %}{{ page.title }} - {% endif %}{{ config.site_name }}</title>
+
+    <!-- 站点描述 -->
+    {% if config.site_description %}
+    <meta name="description" content="{{ config.site_description }}">
+    {% endif %}
+
+    <!-- 作者信息 -->
+    {% if config.site_author %}
+    <meta name="author" content="{{ config.site_author }}">
+    {% endif %}
+
+    <!-- 生成器信息 -->
+    <meta name="generator" content="mkdocs-{{ mkdocs_version }}, mkdocs-smzhbook-{{ config.theme.version }}">
+
+    <!-- 主题（亮/暗）预置：同步执行于首屏渲染前，避免暗色用户看到白闪 -->
+    <script>
+        (function () {
+            try {
+                var saved = localStorage.getItem('smzh-theme');
+                if (saved !== 'light' && saved !== 'dark') {
+                    saved = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+                        ? 'dark' : 'light';
+                }
+                if (saved === 'dark') {
+                    document.documentElement.classList.add('dark');
+                }
+            } catch (e) { /* localStorage 不可用（隐私模式等）时忽略 */ }
+        })();
+    </script>
+
+    <!-- Favicon -->
+    <link rel="icon" type="image/svg+xml" href="{{ "img/favicon.svg"|url }}">
+
+    <!-- 主题 CSS -->
+    <link rel="stylesheet" href="{{ "css/theme.css"|url }}">
+
+    <!-- 用户自定义 CSS -->
+    {% for path in config.extra_css %}
+    <link href="{{ path|url }}" rel="stylesheet">
+    {% endfor %}
+
+    {% block extrahead %}
+    {% endblock %}
+
+</head>
+
+<body class="{% if page and page.is_homepage %}is-home{% endif %}">
+    <div id="app">
+        <!-- 顶部导航栏 -->
+        <header class="vp-nav">
+            <div class="vp-nav-bar">
+                <!-- 移动端菜单按钮 -->
+                <button class="vp-menu-toggle" aria-label="切换导航菜单">
+                    <span class="vp-menu-icon"></span>
+                </button>
+
+                <!-- Logo/站点名称 -->
+                <div class="vp-nav-bar-title">
+                    <a href="{{ nav.homepage.url|url }}" class="vp-nav-bar-logo">
+                        {% if config.extra.logo %}
+                        <img src="{{ config.extra.logo|url }}" alt="{{ config.site_name }}" class="vp-logo">
+                        {% endif %}
+                        <span class="vp-site-name">{{ config.site_name }}</span>
+                    </a>
+                </div>
+
+                <!-- 顶部导航菜单 -->
+                <div class="vp-nav-bar-content">
+                    {% if nav %}
+                    <nav class="vp-nav-bar-menu">
+                        {% for nav_item in nav %}
+                        <div class="vp-nav-bar-menu-item{% if nav_item.children %} has-dropdown{% endif %}{% if nav_item.active %} active{% endif %}">
+                            {% if nav_item.children %}
+                            <button class="vp-nav-bar-menu-link">
+                                {{ nav_item.title }}
+                                <span class="vp-dropdown-icon"></span>
+                            </button>
+                            <div class="vp-nav-bar-dropdown">
+                                {% for child in nav_item.children %}
+                                {% set child_url = child.url or (child.children[0].url if child.children else '#') %}
+                                <a href="{{ child_url|url }}" class="vp-nav-bar-dropdown-link">
+                                    {{ child.title }}
+                                </a>
+                                {% endfor %}
+                            </div>
+                            {% else %}
+                            <a href="{{ nav_item.url|url }}" class="vp-nav-bar-menu-link">
+                                {{ nav_item.title }}
+                            </a>
+                            {% endif %}
+                        </div>
+                        {% endfor %}
+                    </nav>
+                    {% endif %}
+
+                    <!-- 搜索按钮 -->
+                    {% if 'search' in config['plugins'] %}
+                    <button type="button" class="vp-search-button" aria-label="搜索" aria-keyshortcuts="Control+k">
+                        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" class="vp-search-icon">
+                            <circle cx="11" cy="11" r="8" stroke="currentColor" fill="none" stroke-width="2"></circle>
+                            <path d="m21 21-4.3-4.3" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"></path>
+                        </svg>
+                        <span class="vp-search-placeholder">搜索</span>
+                        <span class="vp-search-keys">
+                            <kbd class="vp-search-key">Ctrl</kbd>
+                            <kbd class="vp-search-key">K</kbd>
+                        </span>
+                    </button>
+                    {% endif %}
+
+                    <!-- 仓库链接 -->
+                    {% if config.repo_url %}
+                    <a href="{{ config.repo_url }}" class="vp-repo-link" target="_blank" rel="noopener">GitHub</a>
+                    {% endif %}
+
+                    <!-- 亮/暗主题切换按钮（点击逻辑见 js/theme.js 的 initThemeToggle） -->
+                    <button type="button" class="vp-theme-toggle" title="切换主题" aria-label="切换主题">
+                        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                        </svg>
+                        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="5"/>
+                            <line x1="12" y1="1" x2="12" y2="3"/>
+                            <line x1="12" y1="21" x2="12" y2="23"/>
+                            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+                            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+                            <line x1="1" y1="12" x2="3" y2="12"/>
+                            <line x1="21" y1="12" x2="23" y2="12"/>
+                            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+                            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- 主体布局 -->
+        <div class="vp-layout">
+            <!-- 左侧侧边栏：仅显示当前所属书籍的目录 -->
+            {% if not (page and page.is_homepage) %}
+            <aside class="vp-sidebar" id="vp-sidebar">
+                <div class="vp-sidebar-backdrop"></div>
+                <div class="vp-sidebar-container">
+                    <nav class="vp-sidebar-nav" role="navigation">
+                        <div class="vp-sidebar-group">
+                            <ul class="vp-sidebar-links">
+                                {% for nav_item in nav %}
+                                    {% if nav_item.active %}
+                                    {% set level = 1 %}
+                                    {% include "nav.html" %}
+                                    {% endif %}
+                                {% endfor %}
+                            </ul>
+                        </div>
+                    </nav>
+                </div>
+            </aside>
+            {% endif %}
+
+            <!-- 主内容区域 -->
+            <main class="vp-content" id="VPContent">
+                <div class="vp-content-container">
+                    <!-- 页面内容 -->
+                    <div class="vp-doc">
+                        {% block content %}
+                            {{ page.content }}
+                        {% endblock %}
+
+                        <!-- 上一页/下一页导航 -->
+                        {% if page.next_page or page.previous_page %}
+                        <div class="vp-doc-footer">
+                            <div class="vp-pagination">
+                                {% if page.previous_page %}
+                                <a href="{{ page.previous_page.url|url }}" class="vp-pagination-link prev">
+                                    <span class="vp-pagination-label">上一页</span>
+                                    <span class="vp-pagination-title">{{ page.previous_page.title }}</span>
+                                </a>
+                                {% else %}
+                                <div></div>
+                                {% endif %}
+
+                                {% if page.next_page %}
+                                <a href="{{ page.next_page.url|url }}" class="vp-pagination-link next">
+                                    <span class="vp-pagination-label">下一页</span>
+                                    <span class="vp-pagination-title">{{ page.next_page.title }}</span>
+                                </a>
+                                {% else %}
+                                <div></div>
+                                {% endif %}
+                            </div>
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    <!-- 右侧目录 -->
+                    {% if page.toc and page.toc|length > 0 %}
+                    <div class="vp-doc-aside">
+                        <div class="vp-doc-aside-container">
+                            <div class="vp-doc-aside-outline">
+                                <div class="vp-doc-aside-outline-title">目录</div>
+                                <nav class="vp-doc-aside-outline-content">
+                                    {#- 目录显示到 h3：修改最后的数字即可（3 = h3，2 = 只到 h2） -#}
+                                    {{ render_outline(page.toc, 3, true) }}
+                                </nav>
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <!-- 搜索弹窗 -->
+    {% if 'search' in config['plugins'] %}
+    <script>
+        var base_url = '{{ base_url }}';
+    </script>
+    <div id="mkdocs-search-modal" class="vp-search-modal" role="dialog" aria-modal="true" aria-labelledby="search-modal-title">
+        <div class="vp-search-modal-backdrop"></div>
+        <div class="vp-search-modal-container">
+            <div class="vp-search-modal-header">
+                <div class="vp-search-modal-input-wrapper">
+                    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" class="vp-search-modal-icon">
+                        <circle cx="11" cy="11" r="8" stroke="currentColor" fill="none" stroke-width="2"></circle>
+                        <path d="m21 21-4.3-4.3" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"></path>
+                    </svg>
+                    <input type="search" id="mkdocs-search-query" class="vp-search-modal-input" placeholder="搜索文档..." autocomplete="off" spellcheck="false">
+                    <button type="button" class="vp-search-modal-close" aria-label="关闭搜索">
+                        <kbd>ESC</kbd>
+                    </button>
+                </div>
+            </div>
+            <div class="vp-search-modal-body">
+                <div class="vp-search-modal-results">
+                    <div class="vp-search-modal-results-empty">
+                        <p>输入关键词开始搜索</p>
+                    </div>
+                    <div class="vp-search-modal-results-list" style="display: none;">
+                        <div class="vp-search-modal-results-count"></div>
+                        <ul class="vp-search-results-list"></ul>
+                    </div>
+                    <div id="mkdocs-search-results">
+                        <p>请输入关键词进行搜索。</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- jQuery (搜索插件依赖 - 必须在 search/main.js 之前加载) -->
+    <script src="{{ "js/jquery.min.js"|url }}"></script>
+
+    <!-- 用户自定义 JavaScript -->
+    {% for script in config.extra_javascript %}
+    {{ script | script_tag }}
+    {% endfor %}
+
+
+    <!-- 主题 JavaScript -->
+    <script src="{{ "js/theme.js"|url }}"></script>
+
+    <!-- Mermaid.js (本地) -->
+    <script src="{{ "js/mermaid.min.js"|url }}"></script>
+    <script>
+        (function () {
+            // 除主题外的公共配置
+            var BASE_CONFIG = {
+                startOnLoad: false,
+                securityLevel: 'loose',
+                flowchart: {
+                    useMaxWidth: true,
+                    htmlLabels: true
+                },
+                sequence: {
+                    useMaxWidth: true,
+                    diagramMarginX: 50
+                }
+            };
+
+            function isDark() {
+                return document.documentElement.classList.contains('dark');
+            }
+
+            // 把 ```mermaid 代码块替换为 div.mermaid，并把图源留在 data-mermaid-src 上：
+            // 亮/暗切换时需要据此重绘（渲染后 SVG 会覆盖源码，无法再取回原文）
+            function collectBlocks() {
+                document.querySelectorAll('.language-mermaid, .mermaid').forEach(function (block) {
+                    var parent = block.parentElement;
+                    if (parent && parent.tagName === 'PRE') {
+                        var code = block.textContent || block.innerText;
+                        var div = document.createElement('div');
+                        div.className = 'mermaid';
+                        div.setAttribute('data-mermaid-src', code);
+                        div.textContent = code;
+                        parent.parentNode.replaceChild(div, parent);
+                    }
+                });
+
+                // 兼容正文里手写的 <div class="mermaid">
+                document.querySelectorAll('div.mermaid').forEach(function (el) {
+                    if (el.getAttribute('data-mermaid-src') === null) {
+                        el.setAttribute('data-mermaid-src', el.textContent || '');
+                    }
+                });
+            }
+
+            // 按当前主题渲染全部图表：初始化时调用一次，切换亮/暗时再调用
+            // （mermaid 的 default / dark 主题色不同，必须重绘而非改 CSS）
+            window.smzhRenderMermaid = function () {
+                if (typeof mermaid === 'undefined') return;
+
+                var config = Object.assign({ theme: isDark() ? 'dark' : 'default' }, BASE_CONFIG);
+                mermaid.initialize(config);
+
+                document.querySelectorAll('.mermaid').forEach(function (el) {
+                    var src = el.getAttribute('data-mermaid-src');
+                    if (src === null) return;
+                    el.removeAttribute('data-processed');
+                    el.innerHTML = '';
+                    el.textContent = src;
+                });
+
+                try {
+                    var result = mermaid.run();
+                    if (result && result.catch) result.catch(function () { /* 图内语法错误交给 mermaid 自身提示 */ });
+                } catch (e) { /* 忽略：让浏览器控制台保留 mermaid 的原始报错 */ }
+            };
+
+            document.addEventListener('DOMContentLoaded', function () {
+                collectBlocks();
+                window.smzhRenderMermaid();
+            });
+        })();
+    </script>
+
+
+    <!-- MkDocs 版本和构建时间 -->
+    <!--
+    MkDocs version: {{ mkdocs_version }}
+    Docs Build Date UTC: {{ build_date_utc }}
+    -->
+</body>
+</html>

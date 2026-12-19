@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Docs split into Learning Agent and Hands-on Agent**: the theory book covers five concept layers with self-test answers, the practice book only documents completed v1.0–v3.0 milestones, and the CLI version is now 3.0.0.
+- **Documentation site theme**: replaced MkDocs Material with the book-style `mkdocs-smzhbook-theme`, adding warm paper styling, per-book navigation, a cover-style homepage, search, dark mode, and Mermaid support.
 - **Project structure and positioning** (breaking): reframed as a mini Claude Code CLI learning project; moved core code to the `helloagent/` package, tests to `tests/`, and consolidated architecture/decisions in `specs/architecture.md`.
 - **LLM client**: switched to streaming responses and unified `LLMError` classification with friendly messages.
 

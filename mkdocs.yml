@@ -6,27 +6,12 @@ repo_name: zjykzj/HelloAgent
 edit_uri: edit/main/docs/
 
 theme:
-  name: material
-  language: zh
-  palette:
-    - scheme: default
-      primary: indigo
-      accent: indigo
-      toggle:
-        icon: material/weather-night
-        name: 切换到深色模式
-    - scheme: slate
-      primary: indigo
-      accent: indigo
-      toggle:
-        icon: material/weather-sunny
-        name: 切换到浅色模式
-  features:
-    - navigation.top
-    - navigation.sections
-    - content.code.copy
-    - search.suggest
-    - search.highlight
+  name: smzhbook
+  custom_dir: overrides
+  include_search_page: false
+
+extra_css:
+  - stylesheets/book.css
 
 nav:
   - 首页: index.md
