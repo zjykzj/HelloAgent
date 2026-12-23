@@ -93,3 +93,12 @@
    先看对循环、状态与数据驻留的控制要求，再看长时任务、上下文管理、沙箱等基础设施需求与平台锁定风险。
 5. 自研循环最难的部分是什么？
    保持状态一致性、失败回滚、消息配对与安全边界；这些不变量比“能调用一次模型”更重要。
+
+## 参考来源
+
+- [Building Effective Agents — Anthropic](https://www.anthropic.com/research/building-effective-agents)
+- [Building agents with the Claude Agent SDK — Anthropic](https://claude.com/resources/articles/building-agents-with-the-claude-agent-sdk)
+- [Agent SDK overview — Anthropic](https://code.claude.com/docs/en/agent-sdk/overview)
+- [A Practical Guide to Building Agents — OpenAI](https://cdn.openai.com/business-guides-and-resources/a-practical-guide-to-building-agents.pdf)
+- [Running agents — OpenAI Agents SDK](https://openai.github.io/openai-agents-python/running_agents/)
+- [Sessions — OpenAI Agents SDK](https://openai.github.io/openai-agents-python/sessions/)

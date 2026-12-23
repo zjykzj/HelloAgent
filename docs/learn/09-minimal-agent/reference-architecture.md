@@ -100,3 +100,13 @@
    前端不接触内部历史和模型客户端，避免循环、回滚与状态规则在多个前端重复实现；不同前端可以共享同一核心。
 4. 配置为什么要在启动时集中校验？
    缺失或非法配置应尽早失败并给出可读错误；集中处理密钥也便于避免散落或写入日志。
+
+## 参考来源
+
+- [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/)
+- [OpenAI Agents SDK — Agents](https://openai.github.io/openai-agents-python/agents/)
+- [OpenAI Agents SDK — Tools](https://openai.github.io/openai-agents-python/tools/)
+- [OpenAI Agents SDK — Guardrails](https://openai.github.io/openai-agents-python/guardrails/)
+- [A Practical Guide to Building Agents — OpenAI](https://cdn.openai.com/business-guides-and-resources/a-practical-guide-to-building-agents.pdf)
+- [Agent SDK overview — Anthropic](https://code.claude.com/docs/en/agent-sdk/overview)
+- [Building Effective Agents — Anthropic](https://www.anthropic.com/research/building-effective-agents)

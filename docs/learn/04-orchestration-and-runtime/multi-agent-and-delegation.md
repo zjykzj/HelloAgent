@@ -1,71 +1,79 @@
-# 多 Agent 与委派
+# 多 Agent 与任务委派
 
-> 一句话：多 Agent 通过拆分职责与工具面来分工协作，但每个 Agent 都增加指令、状态、权限与追踪成本；只有确实需要不同职责、工具或策略隔离时才应拆分。
+> 一句话：多 Agent 通过 Manager（agents-as-tools）或 Handoffs 协作；它能提升并行与专业分工，但会显著增加协调、成本与追踪复杂度。
 
 ## 为什么需要
 
-单个 Agent 在指令越来越复杂、工具越来越多时，可能出现：
+单个 Agent 的工具、指令与职责过多时，可能出现复杂条件分支或工具选择困难。多 Agent 可以把不同职责、工具面或安全策略隔离到独立 Agent 中，并通过委派或交接协作。
 
-- 提示词中充满 if-then-else 分支，职责混杂；
-- 工具选择困难、工具面过大；
-- 不同任务需要不同权限、安全策略或输出所有权；
-- 某个子任务需要独立上下文窗口，避免污染主对话。
-
-此时可以把职责拆给多个 Agent，由 Manager 调派或通过 Handoff 转移控制权。但多 Agent 也会带来协调成本、上下文传递、权限扩散与调试难度，因此必须谨慎评估。
+但多 Agent 也会增加 prompts、工具面、状态、权限与追踪成本，因此官方资料都建议先验证单 Agent，只有确实需要隔离时再拆分。
 
 ## 核心概念与工作机制
 
-### 两种典型协作方式
+### 两种主要协作方式
 
-| 模式 | 机制 | 控制权与回复所有权 | 典型场景 |
-|---|---|---|---|
-| **Manager / Agents-as-Tools** | 一个主 Agent 把专家 Agent 当受限工具调用，专家完成后返回结果 | 主 Agent 保留控制权与最终答复 | 任务需要集中协调、结果需要统一汇总 |
-| **Handoffs（移交）** | 当前 Agent 把控制权与会话移交给专家 Agent | 专家接手后续回复与控制 | 路由到专长 Agent、对话需要连续交接 |
+| 方式 | 机制 | 控制权 |
+|---|---|---|
+| **Manager / Agents-as-Tools** | 中央 Manager 把专家 Agent 当工具调用，汇总结果并负责最终答复 | Manager 保留最终输出所有权 |
+| **Handoffs（移交）** | 当前 Agent 把控制权与对话转交给专家 Agent | 专家接管后续处理与回复 |
 
-### 其他相关模式
+OpenAI Agents SDK 同时提供 handoffs 与 multi-agent patterns 支持；选择时需明确谁负责最终结果、状态如何传递以及如何避免循环交接。
 
-- **Subagents**：在独立上下文中处理聚焦子任务并返回摘要，主 Agent 只看到摘要，减少上下文污染；
-- **Orchestrator-Workers**：属于 [Workflow 模式](workflows-vs-agents.md)，中央模型在预定义框架内分派子任务；
-- **Peer/去中心化协作**：多个 Agent 之间对等通信，控制结构更开放，协调与一致性难度更高。
+### Anthropic 的多 Agent 研究系统
 
-### 上下文与状态传递
+Anthropic 的多 Agent 研究系统采用 **orchestrator-worker** 结构：
 
-多 Agent 之间的关键难点是上下文传递：
+- lead agent 负责分析任务、制定策略并分派子任务；
+- 多个 subagent 并行探索不同方向，拥有独立上下文；
+- subagent 返回摘要，lead agent 综合结果；
+- 适合需要广泛并行探索的研究类任务。
 
-- 传递完整历史会放大上下文与泄露风险；只传必要字段与摘要更可控；
-- Handoff 往往需要转移对话历史或状态，必须定义清晰的状态协议；
-- Subagent 使用隔离上下文时，返回结果应结构化、有界，避免摘要丢失关键信息。
+代价包括：token 消耗显著增加、协调与同步开销、重复工作与错误传播；对强依赖共享上下文或紧密协作的任务，单 Agent 往往更合适。
+
+### 何时拆分 Agent
+
+适合拆分的信号：
+
+- 需要不同的 instructions 或角色职责；
+- 需要不同的工具面（某些工具不应暴露给其他 Agent）；
+- 需要不同的权限/审批策略；
+- 需要不同的输出所有权；
+- 单个 Agent 出现复杂 if-then-else 逻辑或工具过载。
 
 ## 设计与实现要点
 
-- **先验证单 Agent**：先尝试改进单 Agent 的提示词、工具命名与描述、工具分组；确认无法合理解决后再拆分。
-- **拆分依据**：不同 instructions/角色职责、不同工具面、不同安全/审批策略、不同输出所有权或需要独立上下文窗口。
-- **明确委托契约**：每个 Agent 的输入、输出、可用工具、权限与失败语义要清晰；把 Agent 当工具调用时，返回值应统一、可校验。
-- **权限最小化**：每个 Agent 只暴露完成任务所需的工具与数据；不要把主 Agent 的全部高权限传递给子 Agent。
-- **有界委派**：限制委派深度、总轮数、总成本与递归调用；避免 Agent 互相调用形成环。
-- **可观测**：追踪每个 Agent 的调用、工具使用、耗时与状态转换；为跨 Agent 流程建立关联 ID。
-- **测试**：分别测试子 Agent 的能力边界与组合流程的协作行为；用假模型/假工具保证可重复。
+- 明确每个 Agent 的职责、工具面、权限与输出所有权；
+- 选择 Manager 还是 Handoffs：需要统一答复时优先 Manager；需要专门角色接管时用 Handoffs；
+- 控制交接输入与过滤，避免循环移交与上下文无限增长；
+- 为子任务设置预算、超时与最大轮数；
+- 子 Agent 返回简洁摘要而不是完整轨迹；
+- 全链路追踪与评测：记录委派、交接、成本与失败。
 
 ## 边界与常见误区
 
-| 常见误区 | 问题 | 正确做法 |
+| 误区 | 问题 | 正确做法 |
 |---|---|---|
-| 一上来就做多 Agent | 增加 prompt、工具面、权限与调试成本 | 先用单 Agent 验证任务与收益 |
-| 把所有工具都给所有 Agent | 选择困难、权限扩散 | 按职责划分工具面与权限 |
-| 完整转发所有历史 | 上下文膨胀与信息泄露 | 传递必要字段与结构化摘要 |
-| Handoff 后状态丢失或不一致 | 后续对话断裂、重复操作 | 定义可序列化状态协议并校验 |
-| 子 Agent 无限递归委派 | 成本失控、死循环 | 限制深度、轮数、预算与幂等 |
-| 缺少统一追踪 | 难以定位失败环节 | 关联 ID、轨迹记录与审计 |
+| 简单任务也拆多 Agent | 协调与成本高于收益 | 先用单 Agent 验证 |
+| 职责与所有权不清 | 互相推诿或重复工作 | 明确角色、工具与最终负责者 |
+| 不做工具治理就拆 Agent | 工具选择问题被放大 | 先合并/改描述，再考虑拆分 |
+| 子 Agent 返回全部中间结果 | 编排者上下文膨胀 | 返回摘要与必要证据 |
+| 缺少追踪与预算 | 成本与失败难定位 | 全链路 trace 与预算护栏 |
 
 ## FAQ
 
-1. 什么时候应该把 Agent 拆成多个？
-   - 当任务确实需要不同的 instructions、不同工具面、不同安全/审批策略或不同输出所有权，且单 Agent 无法通过改进提示词与工具设计合理解决时。
-2. Manager/Agents-as-Tools 与 Handoffs 的区别是什么？
-   - 前者由主 Agent 保留控制权并调用专家作为工具，最终答复由主 Agent 负责；后者把控制权与回复所有权转交给专家 Agent。
-3. 为什么不应该过早使用多 Agent？
-   - 每增加一个 Agent 就增加一份指令、工具面、状态、权限与追踪成本；很多问题可以通过改进工具命名、描述、分类或单 Agent 提示词解决。
-4. 多 Agent 如何共享上下文？
-   - 使用明确的状态/消息契约传递必要信息；优先传递结构化摘要而非完整历史；恢复或交接时校验状态一致性。
-5. 多 Agent 失败时如何排查？
-   - 记录跨 Agent 的调用链与关联 ID，捕获每个 Agent 的输入摘要、工具调用、状态变化和错误；为每个子 Agent 单独测试，再测试组合路径。
+1. Manager 和 Handoffs 有什么区别？
+   Manager 把专家 Agent 当工具调用并保留最终答复所有权；Handoffs 把控制权与后续回复转交给专家 Agent。
+2. Anthropic 的多 Agent 研究系统适合什么任务？
+   需要广泛并行探索、子任务可拆分且结果可汇总的研究类任务。
+3. 为什么不应过早拆分多 Agent？
+   多 Agent 会增加 prompts、工具面、状态、权限与追踪成本，且协调开销可能超过收益。
+4. 什么情况下应该拆分？
+   需要不同 instructions、工具面、安全策略或输出所有权，且单 Agent 已难以可靠处理时。
+
+## 参考来源
+
+- [A Practical Guide to Building Agents — OpenAI](https://cdn.openai.com/business-guides-and-resources/a-practical-guide-to-building-agents.pdf)
+- [Handoffs — OpenAI Agents SDK](https://openai.github.io/openai-agents-python/handoffs/)
+- [Multi-agent patterns — OpenAI Agents SDK](https://openai.github.io/openai-agents-python/multi_agent/)
+- [How we built our multi-agent research system — Anthropic](https://www.anthropic.com/research/multi-agent-research-system)
+- [Building Effective Agents — Anthropic](https://www.anthropic.com/research/building-effective-agents)

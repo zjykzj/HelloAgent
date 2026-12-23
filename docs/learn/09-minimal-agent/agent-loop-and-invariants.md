@@ -130,3 +130,11 @@ def run_turn(user_input):
    审批是主动暂停；保存 state 与待处理项后恢复同一个 run，才能保持轮次、历史和后续工具调用的连续性。
 5. 怎样避免历史状态被各处随意修改？
    把历史变更集中到循环内部的状态转换，前端通过 Agent 公开入口交互，工具只接收参数并返回结果。
+
+## 参考来源
+
+- [Building Effective Agents — Anthropic](https://www.anthropic.com/research/building-effective-agents)
+- [Running agents — OpenAI Agents SDK](https://openai.github.io/openai-agents-python/running_agents/)
+- [Tools — OpenAI Agents SDK](https://openai.github.io/openai-agents-python/tools/)
+- [Guardrails — OpenAI Agents SDK](https://openai.github.io/openai-agents-python/guardrails/)
+- [A Practical Guide to Building Agents — OpenAI](https://cdn.openai.com/business-guides-and-resources/a-practical-guide-to-building-agents.pdf)

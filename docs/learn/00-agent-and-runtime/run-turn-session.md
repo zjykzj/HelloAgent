@@ -96,3 +96,11 @@ Agent 循环不是单次请求-响应。一次用户输入可能触发多次模�
    直到模型给出无待处理工具的最终答复，或达到轮数/预算限制、被 guardrail 拦截、需要审批暂停、出错或被用户取消。
 5. 流式输出需要注意什么？
    流式使用同一循环与状态模型；必须等流真正结束才认为运行完成；暂停或取消后若继续同一回合，应通过保存的 state 恢复。
+
+## 参考来源
+
+- [Running agents — OpenAI Agents SDK](https://openai.github.io/openai-agents-python/running_agents/)
+- [Sessions — OpenAI Agents SDK](https://openai.github.io/openai-agents-python/sessions/)
+- [Agent SDK overview — Anthropic](https://code.claude.com/docs/en/agent-sdk/overview)
+- [Session event stream — Anthropic](https://platform.claude.com/docs/en/managed-agents/events-and-streaming)
+- [Inspect and track usage — Anthropic](https://platform.claude.com/docs/en/managed-agents/session-observability)

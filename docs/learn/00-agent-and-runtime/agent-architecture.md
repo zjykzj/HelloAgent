@@ -107,3 +107,10 @@
    认证凭据、密钥、数据库连接、内部服务句柄、日志器等；工具执行时只传完成动作所必需的字段。
 5. 什么时候应该把一个 Agent 拆成多个？
    当任务确实需要不同的 instructions、工具面、安全策略或输出所有权时；否则先用单 Agent。
+
+## 参考来源
+
+- [A Practical Guide to Building Agents — OpenAI](https://cdn.openai.com/business-guides-and-resources/a-practical-guide-to-building-agents.pdf)
+- [Agents — OpenAI Agents SDK](https://openai.github.io/openai-agents-python/agents/)
+- [Building Effective Agents — Anthropic](https://www.anthropic.com/research/building-effective-agents)
+- [Agent SDK overview — Anthropic](https://code.claude.com/docs/en/agent-sdk/overview)

@@ -4,6 +4,8 @@
 
 本课程不绑定 HelloAgent 当前版本的类名、文件路径或命令行参数，也不以某个框架或厂商 API 为唯一蓝本；概念与术语对齐当前主流 Agent 工程实践（如 Anthropic《Building Effective Agents》与 Context Engineering、OpenAI《A Practical Guide to Building Agents》、Model Context Protocol 等），便于迁移到不同实现。
 
+核心单元章节内容基于 OpenAI 与 Anthropic 官方文档、指南与工程文章整理与改写，各章末尾列出对应参考来源；本课程只做简化与重组，不替代官方原文。
+
 ## 整体视角：Agent 的组件架构
 
 主流的 Agent 不是“模型 + 提示词”的一次性调用，而是一个由 Runtime 驱动的闭环系统：
@@ -58,7 +60,7 @@ flowchart TB
 | 核心单元 | [01 模型](01-model/index.md) | LLM 的能力边界与概率性；Token 与上下文窗口；模型设置与选型；模型为什么只提议、不执行 |
 | 核心单元 | [02 指令与上下文](02-instructions-and-context/index.md) | 系统提示词与指令层次；上下文组成（指令、历史、工具 Schema、检索结果）；上下文预算与上下文工程 |
 | 核心单元 | [03 工具与动作](03-tools-and-actions/index.md) | Function Calling；工具形态（函数 / 宿主 / MCP / Skills）；工具契约与描述；参数校验、结果回传与 `tool_call` 配对；工具规模化 |
-| 核心单元 | [04 编排与运行时](04-orchestration-and-runtime/index.md) | Agent 循环；Workflow 与 Agent 的区别；ReAct、Plan-and-Execute、Reflection、Multi-Agent 等控制模式；停止条件与预算 |
+| 核心单元 | [04 编排与运行时](04-orchestration-and-runtime/index.md) | Workflow 与 Agent 的区别；Prompt Chaining、Routing、Parallelization、Orchestrator-Workers、Evaluator-Optimizer；Agent 循环、停止条件与预算；Multi-Agent 与任务委派 |
 | 核心单元 | [05 执行环境](05-execution-environment/index.md) | 文件系统、进程与网络；容器与沙箱隔离；资源限制、环境生命周期与工具执行位置 |
 | 核心单元 | [06 状态与记忆](06-state-and-memory/index.md) | 上下文窗口/工作记忆；会话状态、检查点与回滚；长期记忆；RAG 与外部知识 |
 | 核心单元 | [07 护栏与安全](07-guardrails-and-safety/index.md) | 输入/输出校验；权限、人工审批与 HITL；提示注入与数据保护；轮数/预算/超时限制 |
@@ -81,7 +83,11 @@ flowchart TB
 
 - [Anthropic — Building effective agents](https://www.anthropic.com/research/building-effective-agents)
 - [Anthropic — Effective context engineering for AI agents](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents)
+- [Anthropic — Writing effective tools for agents](https://www.anthropic.com/engineering/writing-tools-for-agents)
+- [Anthropic — Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview)
+- [Anthropic — Building agents with the Claude Agent SDK](https://claude.com/resources/articles/building-agents-with-the-claude-agent-sdk)
+- [Anthropic — Claude Code sandboxing](https://www.anthropic.com/research/claude-code-sandboxing)
+- [OpenAI — A Practical Guide to Building Agents](https://cdn.openai.com/business-guides-and-resources/a-practical-guide-to-building-agents.pdf)
 - [OpenAI — Building agents](https://developers.openai.com/tracks/building-agents)
 - [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/)
 - [Model Context Protocol](https://modelcontextprotocol.io/)
-- [AI Agent Systems: Architectures, Applications, and Evaluation (arXiv)](https://browse-export.arxiv.org/abs/2601.01743)

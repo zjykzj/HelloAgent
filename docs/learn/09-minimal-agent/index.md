@@ -12,7 +12,7 @@
 - 按什么顺序实现、用什么方式测试；
 - 怎样判断一个最小 Agent 已经可用。
 
-本章讨论通用实现逻辑，不绑定具体语言、框架或类名；精确接口以具体工程的契约为准。
+本章讨论通用实现逻辑，不绑定具体语言、框架或类名；精确接口以具体工程的契约为准。本章的参考架构与检查清单是**综合 OpenAI 与 Anthropic 官方指南及 SDK 实践的教学整理**，不是某一家官方规定的唯一结构。
 
 ## 核心问题
 
@@ -64,3 +64,14 @@
    原理书要长期稳定；类名与签名会随版本调整。把契约放在具体工程中，可以避免文档重复和过期。
 4. 最小 Agent 可以省掉哪些东西？
    可以按范围省掉多 Agent、长期记忆、RAG、复杂规划、流式与持久化；但不能省掉输入校验、工具契约、明确停止条件、失败状态一致性与可重复测试。
+
+## 参考来源
+
+本章内容为基于 OpenAI / Anthropic 官方资料的整理与改写；如与官方最新文档不一致，以官方为准。
+
+- [A Practical Guide to Building Agents — OpenAI](https://cdn.openai.com/business-guides-and-resources/a-practical-guide-to-building-agents.pdf)
+- [OpenAI Agents SDK — Quickstart](https://openai.github.io/openai-agents-python/quickstart/)
+- [OpenAI Agents SDK — Agents](https://openai.github.io/openai-agents-python/agents/)
+- [Building Effective Agents — Anthropic](https://www.anthropic.com/research/building-effective-agents)
+- [Building agents with the Claude Agent SDK — Anthropic](https://claude.com/resources/articles/building-agents-with-the-claude-agent-sdk)
+- [Agent SDK overview — Anthropic](https://code.claude.com/docs/en/agent-sdk/overview)

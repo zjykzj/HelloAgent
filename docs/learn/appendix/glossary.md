@@ -96,10 +96,10 @@
 | Orchestrator-Workers | 中央模型动态分解任务、委派给 worker 并综合结果。 |
 | Evaluator-Optimizer | 生成者与评估者循环协作，直到满足质量标准。 |
 | ReAct | Reasoning + Acting：推理与行动交替，根据观察结果决定下一步。 |
-| Plan-and-Execute | 先生成显式计划，再逐步执行并按结果重规划。 |
-| ReWOO | 先规划带占位符的工具调用，再执行并填充结果，减少模型调用。 |
-| Reflection / Reflexion | 生成后自检、批评并修订；Reflexion 进一步保存失败经验供后续参考。 |
-| Tree Search / LATS | 把推理视为树搜索，多路径探索、评估与回溯。 |
+| Plan-and-Execute | 先生成显式计划，再逐步执行并按结果重规划（研究性模式，见进阶地图）。 |
+| ReWOO | 先规划带占位符的工具调用，再执行并填充结果，减少模型调用（研究性模式，见进阶地图）。 |
+| Reflection / Reflexion | 生成后自检、批评并修订；基础课通过 Evaluator-Optimizer 介绍迭代改进。 |
+| Tree Search / LATS | 把推理视为树搜索，多路径探索、评估与回溯（研究性模式，见进阶地图）。 |
 | Multi-Agent | 多个 Agent 通过 Manager（agents-as-tools）或 Handoff 协作。 |
 | Handoff | 把控制权与后续回复所有权转交专家 Agent。 |
 | Agent as Tool | 主 Agent 保留最终答复所有权，把专家 Agent 当作受限能力调用。 |

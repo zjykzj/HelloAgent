@@ -98,3 +98,11 @@ Agent 的行为依赖非确定性的模型输出，但测试必须快速、可�
    先检查契约与核心不变量是否受影响：依赖方向是否被破坏、工具结果是否仍统一、失败是否仍保持消息配对与状态一致、测试是否覆盖新分支。
 5. 确定性测试的局限是什么？
    它不能替代真实模型行为评测；真实模型仍需人工 smoke test 与评测集，但确定性测试是回归与契约验证的基础。
+
+## 参考来源
+
+- [Testing — OpenAI Agents SDK](https://openai.github.io/openai-agents-python/testing/)
+- [OpenAI Agents SDK — Quickstart](https://openai.github.io/openai-agents-python/quickstart/)
+- [OpenAI Evals guide](https://developers.openai.com/api/docs/guides/evals)
+- [Define success and build evaluations — Anthropic](https://platform.claude.com/docs/en/test-and-evaluate/develop-tests)
+- [Writing effective tools for agents — Anthropic](https://www.anthropic.com/engineering/writing-tools-for-agents)

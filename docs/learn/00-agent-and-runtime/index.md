@@ -66,3 +66,14 @@
    由模型能力、instructions、工具集合、权限/审批、执行环境和上下文预算共同划定的交集决定。
 5. 为什么不应该一上来就做多 Agent？
    每增加一个 Agent 都会增加 instructions、工具面、状态、权限策略与追踪成本；应先用单 Agent 验证任务，只有确实需要职责隔离时再拆分。
+
+## 参考来源
+
+本章内容为基于 OpenAI / Anthropic 官方资料的整理与改写；如与官方最新文档不一致，以官方为准。
+
+- [Building Effective Agents — Anthropic](https://www.anthropic.com/research/building-effective-agents)
+- [Building agents with the Claude Agent SDK — Anthropic](https://claude.com/resources/articles/building-agents-with-the-claude-agent-sdk)
+- [Agent SDK overview — Anthropic](https://code.claude.com/docs/en/agent-sdk/overview)
+- [A Practical Guide to Building Agents — OpenAI](https://cdn.openai.com/business-guides-and-resources/a-practical-guide-to-building-agents.pdf)
+- [Building agents — OpenAI](https://developers.openai.com/tracks/building-agents)
+- [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/)
