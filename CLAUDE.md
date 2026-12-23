@@ -9,6 +9,7 @@
 - **测试**:`python -m pytest tests/ -v`(假 LLM,不调真实 API;必须在项目根目录执行)
 - **启动**:`python -m helloagent`(项目根目录;v1.0 无命令行参数)
 - **新增工具**:`tools/` 新文件(函数 + `TOOL = ToolSpec(name=..., description=..., parameters=...)` + `register(TOOL, fn)`),并在 `tools/__init__.py` 中 import
+- **文档修改先对齐**:修改任何文档(`docs/`、`README*`、`CLAUDE.md`、`specs/` 等)前,必须先与用户对齐修改思路,等用户确认后再实施
 - **提交语言**:git commit message 与 CHANGELOG.md 一律使用英文;详见 `/maestro:commit`
 - **标签与发布**:功能/修复检查点完成后创建 annotated tag(阶段初始检查点 `v0.N.0`,阶段内补丁 `v0.7.x`),推送代码和 tag(不创建 GitHub Release)并更新 ROADMAP issue #1;仅 `v1.0.0` 在人工确认后发布 GitHub Release;详见 §Tagging & Release Workflow
 

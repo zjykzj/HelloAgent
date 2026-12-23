@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **CLI presentation polish**: show a startup header with model and working directory, use a concise `› ` prompt, add spacing between replies and prompts, style the prompt on color-capable TTYs, and clear redundant prompt lines on empty input.
 - **README refresh**: clarified the Claude Code-inspired minimal agent CLI positioning, refreshed badges and v1.0 tool boundaries, and expanded setup, status, and documentation guidance in both English and Chinese READMEs.
-- **Learning guide runtime and implementation framing**: chapter 00 now defines Agent composition, capability scope, and Runtime responsibilities; added chapter 06 with minimal Agent architecture, loop invariants, testing checklists, and main-versus-optional reading paths.
+- **Learning guide overview and chapter framing**: the course overview now maps every chapter to its core concepts and implementation purpose, and chapter 00 defines Agent composition, capability scope, Runtime responsibilities, and why Agent and Runtime are distinguished; chapter 06 covers minimal Agent architecture, loop invariants, and testing checklists.
 - **Clean v1.0 rebuild** (breaking): rebuilt as an independently runnable minimal Agent program with in-memory history and explicit v1.0 specs/contracts.
 
 ### Removed
