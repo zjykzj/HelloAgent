@@ -137,11 +137,12 @@ tools/read.py / glob.py / grep.py
 
 ## 6. 对应原理课
 
-- 模型边界与上下文：[01 模型与上下文基础](../../learn/01-model-and-context/index.md)
-- Function Calling、工具设计与消息协议：[02 工具与行动](../../learn/02-tools-and-action/index.md)
-- ReAct 控制模式：[03 控制模式 · ReAct](../../learn/03-control-patterns/react.md)
-- 会话历史与状态一致性：[04 上下文与会话](../../learn/04-memory-and-knowledge/context-and-session.md)
-- 错误分类与回滚：[05 错误与重试](../../learn/05-reliability-and-eval/errors-and-retries.md)
+- 模型能力边界与上下文：[01 模型](../../learn/01-model/index.md)、[02 指令与上下文](../../learn/02-instructions-and-context/index.md)
+- Function Calling、工具设计与消息协议：[03 工具与动作](../../learn/03-tools-and-actions/index.md)
+- Agent 循环与控制模式：[04 编排与运行时](../../learn/04-orchestration-and-runtime/index.md)
+- 会话历史与状态一致性：[06 状态与记忆](../../learn/06-state-and-memory/index.md)
+- 错误处理与循环不变量：[09 最小 Agent 工程 · 循环、状态与不变量](../../learn/09-minimal-agent/agent-loop-and-invariants.md)
+- 护栏、权限与安全：[07 护栏与安全](../../learn/07-guardrails-and-safety/index.md)
 
 ## 7. 代码与契约位置
 
