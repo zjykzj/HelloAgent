@@ -1,13 +1,16 @@
-"""任务编排层：Agent 循环、消息历史、确认步骤、护栏与失败回滚。"""
+"""任务编排层：Agent 循环、完整历史、上下文视图、确认步骤、护栏与失败回滚。"""
 from __future__ import annotations
 
+import copy
 import json
 import platform
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, Sequence
 
 from helloagent.approval import Approver, request_approval
+from helloagent.context import ContextManager, DEFAULT_CONTEXT_CHARS
 from helloagent.llm import ModelReply
+from helloagent.session import validate_messages
 from helloagent.types import AgentResponse, ToolCallRecord
 from tools.registry import call, requires_approval, schemas
 from tools.spec import TRUNCATE_MARKER, ToolResult
@@ -50,7 +53,7 @@ def build_system_prompt(workspace_root: Path | None = None) -> str:
 
 
 class Agent:
-    """维护消息历史并驱动模型、确认与工具的循环。"""
+    """维护完整历史并驱动模型、确认与工具的循环。"""
 
     def __init__(
         self,
@@ -60,6 +63,8 @@ class Agent:
         workspace_root: Path | None = None,
         system_prompt: str | None = None,
         approver: Approver | None = None,
+        initial_history: Sequence[dict] | None = None,
+        context_manager: ContextManager | None = None,
     ) -> None:
         if max_rounds <= 0:
             raise ValueError("max_rounds 必须是正整数")
@@ -76,8 +81,19 @@ class Agent:
             if system_prompt is not None
             else build_system_prompt(self._workspace_root)
         )
+        validated_initial = (
+            validate_messages(initial_history)
+            if initial_history is not None
+            else []
+        )
+        self._context_manager = (
+            context_manager
+            if context_manager is not None
+            else ContextManager(char_budget=DEFAULT_CONTEXT_CHARS)
+        )
         self._history: list[dict] = [
-            {"role": "system", "content": self._system_prompt}
+            {"role": "system", "content": self._system_prompt},
+            *validated_initial,
         ]
 
     def chat(self, message: str) -> AgentResponse:
@@ -95,7 +111,13 @@ class Agent:
 
         try:
             for _ in range(self._max_rounds):
-                reply = self._llm.complete(self._history, schemas())
+                tool_schemas = schemas()
+                context_messages = self._context_manager.build(
+                    system_prompt=self._system_prompt,
+                    messages=self._history[1:],
+                    tools=tool_schemas,
+                )
+                reply = self._llm.complete(context_messages, tool_schemas)
                 self._history.append(reply.raw)
 
                 if not reply.tool_calls:
@@ -142,8 +164,12 @@ class Agent:
         raise AgentError(f"达到最大轮数({self._max_rounds})，已中止")
 
     def history(self) -> list[dict]:
-        """返回当前消息历史副本（测试与调试用）。"""
-        return list(self._history)
+        """返回当前完整消息历史副本（含系统指令，测试与调试用）。"""
+        return copy.deepcopy(self._history)
+
+    def conversation_messages(self) -> list[dict]:
+        """返回不含系统指令的完整对话消息副本，供会话保存与测试使用。"""
+        return copy.deepcopy(self._history[1:])
 
 
 def _serialize(result: ToolResult) -> str:

@@ -6,6 +6,7 @@ import pytest
 
 from helloagent.agent import Agent, AgentError, build_system_prompt
 from helloagent.approval import ApprovalDecision, ApprovalRequest
+from helloagent.context import SUMMARY_HEADER, ContextManager
 from helloagent.llm import LLMError, ModelReply, ToolCall
 from tools.registry import register
 from tools.spec import ToolResult, ToolSpec
@@ -560,3 +561,151 @@ class TestRollbackAndGuard:
             for tc in m.get("tool_calls", [])
         }
         assert tool_ids == call_ids
+
+
+class FakeSummarizer:
+    def __init__(self, result="summary"):
+        self.result = result
+        self.calls = []
+
+    def summarize(self, messages):
+        self.calls.append(messages)
+        return self.result
+
+
+class RecordingContextManager:
+    def __init__(self, output):
+        self.output = output
+        self.calls = []
+
+    def build(self, *, system_prompt, messages, tools=None):
+        self.calls.append((system_prompt, list(messages), tools))
+        return self.output
+
+
+class BrokenContextManager:
+    def build(self, *, system_prompt, messages, tools=None):
+        raise RuntimeError("context failure")
+
+
+class TestSessionIntegration:
+    def test_initial_history_loaded_and_conversation_snapshot_excludes_system(self):
+        initial = [
+            {"role": "user", "content": "上一轮"},
+            {"role": "assistant", "content": "上一轮回答"},
+        ]
+        llm = ScriptedLLM([final_reply("本轮")])
+        agent = Agent(llm, initial_history=initial)
+
+        response = agent.chat("新问题")
+
+        assert response.text == "本轮"
+        assert [m["role"] for m in agent.history()] == [
+            "system",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+        ]
+        assert llm.calls[0][0][0]["role"] == "system"
+        assert llm.calls[0][0][1:] == [
+            *initial,
+            {"role": "user", "content": "新问题"},
+        ]
+        messages = agent.conversation_messages()
+        assert messages == [
+            *initial,
+            {"role": "user", "content": "新问题"},
+            {"role": "assistant", "content": "本轮"},
+        ]
+        messages[0]["content"] = "changed"
+        assert agent.history()[1]["content"] == "上一轮"
+
+    @pytest.mark.parametrize(
+        "initial",
+        [
+            [{"role": "system", "content": "x"}],
+            [{"role": "user", "content": "q"}, tool_reply([("count_words", {})]).raw],
+        ],
+    )
+    def test_invalid_initial_history_raises_value_error(self, initial):
+        with pytest.raises(ValueError):
+            Agent(ScriptedLLM([]), initial_history=initial)
+
+    def test_context_manager_view_is_used_without_mutating_full_history(self):
+        view = [
+            {"role": "system", "content": "summary view"},
+            {"role": "user", "content": "新问题"},
+        ]
+        context = RecordingContextManager(view)
+        llm = ScriptedLLM([final_reply("回答")])
+        agent = Agent(llm, context_manager=context)
+
+        agent.chat("新问题")
+
+        assert len(context.calls) == 1
+        system_prompt, messages, tools = context.calls[0]
+        assert system_prompt == agent.history()[0]["content"]
+        assert messages == [{"role": "user", "content": "新问题"}]
+        assert {t["function"]["name"] for t in tools} == {"count_words"}
+        assert llm.calls[0][0] == view
+        assert agent.conversation_messages() == [
+            {"role": "user", "content": "新问题"},
+            {"role": "assistant", "content": "回答"},
+        ]
+
+    def test_context_manager_exception_rolls_back_current_turn(self):
+        initial = [
+            {"role": "user", "content": "旧问题"},
+            {"role": "assistant", "content": "旧回答"},
+        ]
+        agent = Agent(
+            ScriptedLLM([]),
+            initial_history=initial,
+            context_manager=BrokenContextManager(),
+        )
+
+        with pytest.raises(RuntimeError, match="context failure"):
+            agent.chat("新问题")
+
+        assert agent.conversation_messages() == initial
+
+    def test_llm_failure_rollback_keeps_initial_history(self):
+        initial = [
+            {"role": "user", "content": "旧问题"},
+            {"role": "assistant", "content": "旧回答"},
+        ]
+        agent = Agent(
+            FailingLLM(LLMError("模型服务调用失败。")),
+            initial_history=initial,
+        )
+
+        with pytest.raises(LLMError):
+            agent.chat("新问题")
+
+        assert agent.conversation_messages() == initial
+
+    def test_summarizer_compacts_model_view_but_preserves_full_history(self):
+        summarizer = FakeSummarizer("S")
+        context = ContextManager(char_budget=200, summarizer=summarizer)
+        initial = [
+            {"role": "user", "content": "旧问题"},
+            {"role": "assistant", "content": "x" * 200},
+        ]
+        llm = ScriptedLLM([final_reply("回答")])
+        agent = Agent(
+            llm,
+            initial_history=initial,
+            context_manager=context,
+        )
+
+        response = agent.chat("新问题")
+
+        assert response.text == "回答"
+        assert summarizer.calls
+        assert SUMMARY_HEADER in llm.calls[0][0][0]["content"]
+        assert agent.conversation_messages() == [
+            *initial,
+            {"role": "user", "content": "新问题"},
+            {"role": "assistant", "content": "回答"},
+        ]
