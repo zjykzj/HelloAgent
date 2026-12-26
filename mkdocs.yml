@@ -1,91 +1,22 @@
-site_name: HelloAgent
-site_description: 用 Python 从零实现的迷你 Claude Code CLI —— 按 Claude Code 的可观察行为学习基础 Agent 能力
-site_url: https://zjykzj.github.io/HelloAgent/
-repo_url: https://github.com/zjykzj/HelloAgent
-repo_name: zjykzj/HelloAgent
-edit_uri: edit/main/docs/
+site_name: 构建 Agent
+site_description: 以可运行实现为主线的 Agent 入门课程
 
 theme:
   name: smzhbook
-  custom_dir: docs/html/overrides
   include_search_page: false
 
-extra_css:
-  - html/stylesheets/book.css
-
-exclude_docs: |
-  html/overrides/
-
 nav:
-  - 首页: index.md
-  - 学习 Agent:
-      - 课程总览: learn/index.md
-      - 00 Agent 与 Runtime:
-          - 章节导读: learn/00-agent-and-runtime/index.md
-          - Agent 的组件架构: learn/00-agent-and-runtime/agent-architecture.md
-          - Runtime 循环与职责归属: learn/00-agent-and-runtime/runtime-loop-and-ownership.md
-          - 运行语义：Run / Turn / Session: learn/00-agent-and-runtime/run-turn-session.md
-      - 01 模型:
-          - 章节导读: learn/01-model/index.md
-          - LLM 的能力边界: learn/01-model/llm-capabilities-and-limits.md
-          - Token、上下文与成本: learn/01-model/tokens-context-and-cost.md
-          - 模型设置与选型: learn/01-model/model-settings-and-selection.md
-      - 02 指令与上下文:
-          - 章节导读: learn/02-instructions-and-context/index.md
-          - Prompt 与指令层次: learn/02-instructions-and-context/prompts-and-instructions.md
-          - 上下文组成: learn/02-instructions-and-context/context-composition.md
-          - 上下文工程: learn/02-instructions-and-context/context-engineering.md
-      - 03 工具与动作:
-          - 章节导读: learn/03-tools-and-actions/index.md
-          - 工具形态与 Function Calling: learn/03-tools-and-actions/tool-surfaces-and-function-calling.md
-          - 工具设计: learn/03-tools-and-actions/tool-design.md
-          - 工具循环与状态一致性: learn/03-tools-and-actions/tool-loop-and-state-consistency.md
-          - 工具规模化: learn/03-tools-and-actions/tool-scaling.md
-      - 04 编排与运行时:
-          - 章节导读: learn/04-orchestration-and-runtime/index.md
-          - Agent 循环与停止条件: learn/04-orchestration-and-runtime/agent-loop-and-stop-conditions.md
-          - Workflow 与 Agent: learn/04-orchestration-and-runtime/workflows-vs-agents.md
-          - 控制模式: learn/04-orchestration-and-runtime/agent-control-patterns.md
-          - 多 Agent 与任务委派: learn/04-orchestration-and-runtime/multi-agent-and-delegation.md
-          - 模式选型与组合: learn/04-orchestration-and-runtime/pattern-selection.md
-      - 05 执行环境:
-          - 章节导读: learn/05-execution-environment/index.md
-          - 环境形态: learn/05-execution-environment/environment-forms.md
-          - 沙箱与隔离: learn/05-execution-environment/sandboxing-and-isolation.md
-          - 工具执行与环境: learn/05-execution-environment/tool-execution-and-environment.md
-      - 06 状态与记忆:
-          - 章节导读: learn/06-state-and-memory/index.md
-          - 上下文与会话状态: learn/06-state-and-memory/context-and-session-state.md
-          - 长期记忆: learn/06-state-and-memory/long-term-memory.md
-          - RAG 检索增强生成: learn/06-state-and-memory/rag.md
-      - 07 护栏与安全:
-          - 章节导读: learn/07-guardrails-and-safety/index.md
-          - 护栏与策略: learn/07-guardrails-and-safety/guardrails-and-policies.md
-          - 权限、审批与 HITL: learn/07-guardrails-and-safety/permissions-approvals-hitl.md
-          - 提示注入与数据安全: learn/07-guardrails-and-safety/prompt-injection-and-data-safety.md
-      - 08 观测与评测:
-          - 章节导读: learn/08-observability-and-evaluation/index.md
-          - 可观测性: learn/08-observability-and-evaluation/observability.md
-          - 评测: learn/08-observability-and-evaluation/evaluation.md
-          - 确定性测试: learn/08-observability-and-evaluation/deterministic-testing.md
-      - 09 最小 Agent 工程:
-          - 章节导读: learn/09-minimal-agent/index.md
-          - 参考架构与模块边界: learn/09-minimal-agent/reference-architecture.md
-          - 循环、状态与不变量: learn/09-minimal-agent/agent-loop-and-invariants.md
-          - 实现顺序与测试策略: learn/09-minimal-agent/implementation-and-testing.md
-      - 附录:
-          - 模式选型速查: learn/appendix/pattern-cheatsheet.md
-          - 进阶地图: learn/appendix/advanced-map.md
-          - 术语表: learn/appendix/glossary.md
-  - 动手 Agent:
-      - 版本总览: practice/index.md
-      - v1.0 最小 Agent 实现: practice/v1.0/implementation.md
-      - v1.0 验收场景: practice/v1.0/scenarios.md
-  - 使用与配置:
-      - 快速开始: guide/quickstart.md
-      - 使用与配置: guide/usage.md
-
-# specs/ 不在文档站内,正文以 GitHub 链接指向权威定义
+  - 课程总览: index.md
+  - 01 最小 Agent 实现:
+      - 主题导读: 01-minimal-agent/index.md
+      - 能力与边界: 01-minimal-agent/01-capabilities.md
+      - 架构与单元: 01-minimal-agent/02-architecture.md
+      - 单元一 模型客户端: 01-minimal-agent/03-model-client.md
+      - 单元二 工具契约与网关: 01-minimal-agent/04-tools-and-gateway.md
+      - 单元三 Agent 核心: 01-minimal-agent/05-agent-core.md
+      - 单元四 配置与启动装配: 01-minimal-agent/06-config-and-startup.md
+      - 单元五 交互入口: 01-minimal-agent/07-interactive-entry.md
+      - 组装、测试与边界: 01-minimal-agent/08-assembly-and-testing.md
 
 markdown_extensions:
   - admonition
