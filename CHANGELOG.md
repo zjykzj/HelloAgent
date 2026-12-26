@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Session persistence foundation**: versioned JSON session files with session name validation, workspace binding, message validation, and atomic save/load (`SessionError`); CLI wiring follows in later checkpoints.
 - **Session and context configuration**: `HELLOAGENT_SESSION_DIR` and `HELLOAGENT_CONTEXT_CHARS` settings with validation and defaults.
+- **Context compression unit**: `ContextManager` estimates character budgets, summarizes older complete turns while preserving tool-call pairing, batches long summary inputs, caches summaries, and falls back to deterministic trimming when summary generation fails.
 
 ## [2.0.0] - 2026-12-26
 
