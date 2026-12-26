@@ -1,11 +1,13 @@
 # Module Spec: 配置（config）
 
-> **Version:** v2.0 | **Last Updated:** 2026-12-26
+> **Version:** v3.0 | **Last Updated:** 2026-12-26
 
 ## 1. 职责
 
-`helloagent/config.py` 负责从 `.env` 与环境变量读取运行配置、应用默认值并校验必填项。
+`helloagent/config.py` 负责从 `.env`、环境变量与启动时显式参数读取运行配置、应用默认值并校验必填项与格式。
 配置只在启动时读取一次；其他模块通过 `Settings` 实例接收配置，不直接读取环境变量。
+
+工作区根目录在本模块确定并解析为固定绝对路径；运行时工具不得重新读取当前目录作为工作区。
 
 ## 2. 公开接口
 
@@ -20,32 +22,45 @@ class Settings:
     base_url: str = "https://api.deepseek.com"
     model: str = "deepseek-flash"
     max_rounds: int = 10
+    workspace_root: Path = field(default_factory=lambda: Path.cwd().resolve())
 
 
-def load_settings(env: Mapping[str, str] | None = None) -> Settings: ...
+def load_settings(
+    env: Mapping[str, str] | None = None,
+    *,
+    workspace: str | Path | None = None,
+) -> Settings: ...
 ```
 
-- `load_settings()` 无参数调用时先加载项目根目录的 `.env`（不覆盖已有环境变量），再从 `os.environ` 读取。
-- 传入 `env` 映射时只从该映射读取，便于测试和显式注入。
-- 所有字段缺失时使用默认值；`DEEPSEEK_API_KEY` 为空时抛出 `ConfigError`。
-- 数值格式非法时抛出 `ConfigError`，错误消息包含字段名。
+- `load_settings()` 无参数调用时先加载项目根目录的 `.env`（不覆盖已有环境变量），再从 `os.environ` 读取；
+- 传入 `env` 映射时只从该映射读取，便于测试和显式注入；
+- `workspace` 参数用于启动时显式指定工作区（例如命令行参数）；它优先于环境变量与默认值；
+- 所有可选字段缺失或空白时使用默认值；`DEEPSEEK_API_KEY` 为空时抛出 `ConfigError`；
+- 数值格式非法时抛出 `ConfigError`，错误消息包含字段名；
+- 工作区路径不存在、不是目录或无法解析时抛出 `ConfigError`，错误消息包含工作区路径但不包含密钥。
 
 ## 3. 环境变量与默认值
 
-| 环境变量 | Settings 字段 | 默认值 | 校验 |
+| 来源 / 环境变量 | Settings 字段 | 默认值 | 校验 |
 |---|---|---|---|
 | `DEEPSEEK_API_KEY` | `api_key` | 无（必填） | 去除首尾空白后不能为空 |
 | `DEEPSEEK_BASE_URL` | `base_url` | `https://api.deepseek.com` | 非空字符串 |
 | `DEEPSEEK_MODEL` | `model` | `deepseek-flash` | 非空字符串 |
 | `MAX_ROUNDS` | `max_rounds` | `10` | 可解析为正整数 |
+| `HELLOAGENT_WORKSPACE` | `workspace_root` | 当前目录（解析为绝对路径） | 必须存在且为目录；去除首尾空白；空白视为未指定 |
+| `load_settings(..., workspace=...)` 显式参数 | `workspace_root` | — | 优先于 `HELLOAGENT_WORKSPACE`；同样必须存在且为目录 |
+
+优先级：显式 `workspace` 参数 > `HELLOAGENT_WORKSPACE` > 默认当前目录；其余配置沿用环境变量 > `.env` > 默认值。
 
 ## 4. 错误行为
 
-- 缺少 API Key：`ConfigError("缺少 DEEPSEEK_API_KEY...")`。
-- 整数字段无法解析或非正数：`ConfigError`，消息包含环境变量名。
+- 缺少 API Key：`ConfigError("缺少 DEEPSEEK_API_KEY...")`；
+- 整数字段无法解析或非正数：`ConfigError`，消息包含环境变量名；
+- 工作区目录不存在 / 不是目录 / 无法解析：`ConfigError`，消息包含工作区路径；
 - 以上错误在 CLI 启动阶段捕获并输出，退出码为 `1`。
 
 ## 5. 约束
 
-- 不包含会话目录、项目记忆文件等当前版本不使用的配置项。
+- 不包含会话目录、项目记忆文件等当前版本不使用的配置项；
+- 工作区根目录在 `load_settings` 中解析为 `Path.resolve()` 的绝对路径并固定；
 - 模块不依赖其他 `helloagent` 模块或 `tools`。

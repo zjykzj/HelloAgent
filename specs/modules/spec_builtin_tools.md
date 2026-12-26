@@ -1,24 +1,138 @@
-# Module Spec: 内置工具契约（v1.0 工具集）
+# Module Spec: 内置工具契约（v2.0 工具集）
 
-> **Version:** v2.0 | **Last Updated:** 2026-12-26
+> **Version:** v3.0 | **Last Updated:** 2026-12-26
 
 ## 1. 范围
 
-v1.0 的内置工具位于 `tools/`，只有一个程序内的纯计算工具：
+v2.0 的内置工具位于 `tools/`，包括工作区文件工具与保留的纯计算工具：
 
-| 工具 | 用途 |
-|---|---|
-| `count_words` | 统计给定文本中的单词数量 |
+| 工具 | 用途 | `requires_approval` |
+|---|---|---|
+| `list_files` | 列出工作区内目录内容 | `False` |
+| `read_file` | 按行范围读取工作区文件 | `False` |
+| `search_text` | 在工作区文件内搜索文本 | `False` |
+| `write_file` | 在工作区内创建或覆盖文件 | `True` |
+| `edit_file` | 按精确原文替换工作区文件中的文本 | `True` |
+| `count_words` | 统计给定文本中的单词数量 | `False` |
 
 通用约定：
 
-- 工具函数不读写文件、不访问网络、不启动进程；
-- 所有失败（参数缺失、类型不符等）以 `ToolResult.failure(...)` 返回，不抛异常；
+- 工具函数不执行系统命令、不访问网络、不删除文件；
+- 所有失败（参数缺失、类型不符、路径越界、文件错误等）以 `ToolResult.failure(...)` 返回，不抛异常；
 - 工具结果过长时由工具网关按 `specs/interfaces/spec_tool_contract.md` 统一截断并标记；
 - 工具函数不 import `helloagent/`，可独立调用与测试；
-- `count_words` 在 `tools/__init__.py` 中显式 import，导入即注册。
+- `count_words` 在 `tools/__init__.py` 中显式 import，导入即注册；
+- 工作区文件工具由 `tools/workspace_tools.py` 的 `register_workspace_tools(workspace_root)` 在启动时注册；文件工具创建时绑定固定工作区根目录，不接受模型在参数中指定根目录；
+- 路径解析与边界校验由 `tools/paths.py` 完成，所有文件工具在每次访问前调用；`write_file`、`edit_file` 的 `ToolSpec.requires_approval=True`，由 Agent 核心负责确认，工具自身不询问用户。
 
-## 2. count_words
+## 2. 工作区路径边界
+
+`resolve_workspace_path(workspace_root, requested_path) -> Path`：
+
+- `requested_path` 必须是非空字符串，否则返回参数错误（工具返回 `参数错误: path 必须是非空字符串`）；
+- 相对路径相对于工作区根目录组合；绝对路径允许但最终必须在工作区内；
+- 解析 `.`、`..` 与符号链接得到真实路径后，按路径层级判断是否位于工作区根目录内（不能只比较字符串前缀）；
+- 越界时抛出 `WorkspacePathError`，工具捕获后返回 `ToolResult.failure("路径超出工作区: <requested_path>")`；
+- 目标不存在时也要解析已存在的父级路径与符号链接后再判断边界；
+- 路径校验失败不读取、不创建、不修改任何文件；
+- 使用者确认不能绕过路径校验。
+
+## 3. 文件工具
+
+### 3.1 list_files
+
+参数：
+
+| 参数 | 类型 | 必填 | 默认 | 说明 |
+|---|---|---|---|---|
+| path | str | 否 | `"."` | 工作区内的目录路径 |
+
+行为：
+
+- 解析并检查工作区路径；不存在返回 `ToolResult.failure("列出失败: 路径不存在: <path>")`；不是目录返回 `"列出失败: 不是目录: <path>"`；
+- 返回按名称排序的直接子项：`data={"entries": [{"name": str, "type": "directory" | "file"}]}`；
+- 读取目录失败返回 `"列出失败: <原因>"`；不递归遍历。
+
+### 3.2 read_file
+
+参数：
+
+| 参数 | 类型 | 必填 | 默认 | 说明 |
+|---|---|---|---|---|
+| path | str | 是 | — | 工作区内的文件路径 |
+| start_line | int | 否 | `1` | 起始行号（从 1 开始） |
+| max_lines | int | 否 | `200` | 最多读取的行数，不得超过 500 |
+
+行为：
+
+- `start_line`、`max_lines` 必须是正整数（布尔值不算整数）；`max_lines > 500` 返回 `参数错误:`；
+- 路径越界、不存在、不是文件（`"读取失败: 不是文件: <path>"`）、不是 UTF-8 文本（`"读取失败: 文件不是 UTF-8 文本"`）或读取失败均返回失败结果，错误信息以 `"读取失败:"` 开头（路径越界保持 `"路径超出工作区:"`）；
+- 文件为空且 `start_line == 1` 时返回空 `content`、`total_lines=0`、`end_line=0`、`has_more=False`；
+- `start_line` 超过文件总行数时返回 `"读取失败: 起始行超出文件范围（共 <N> 行）"`；
+- 成功返回 `data={"path": str, "start_line": int, "end_line": int, "total_lines": int, "has_more": bool, "content": str}`：
+  - `path` 为相对工作区的 POSIX 路径；
+  - `content` 为选中行以 `"\n"` 连接；
+  - 当 `end_line < total_lines` 时 `has_more=True`，可用后续 `start_line` 继续读取；
+- 结果总长度仍受网关 `MAX_RESULT_CHARS` 截断约束。
+
+### 3.3 search_text
+
+参数：
+
+| 参数 | 类型 | 必填 | 默认 | 说明 |
+|---|---|---|---|---|
+| pattern | str | 是 | — | 要搜索的文字，按字面子串匹配 |
+| path | str | 否 | `"."` | 工作区内的文件或目录路径 |
+| max_matches | int | 否 | `50` | 最多返回的匹配数量，不得超过 200 |
+
+行为：
+
+- `pattern` 必须是非空字符串，否则返回 `参数错误:`；`max_matches` 必须是正整数且不超过 200，否则返回 `参数错误:`；
+- 路径越界返回 `"路径超出工作区:"`；不存在返回 `"搜索失败: 路径不存在: <path>"`；既不是文件也不是目录返回 `"搜索失败: 路径不是文件或目录: <path>"`；
+- 目录搜索递归遍历工作区内文件，不跟随指向工作区外的符号链接；无法读取或不是 UTF-8 文本的文件跳过；
+- 每行按字面子串匹配，`text` 截断为最多 200 个字符；
+- 成功返回 `data={"matches": [{"path": str, "line": int, "text": str}], "has_more": bool}`：
+  - `path` 为相对工作区的 POSIX 路径，按文件路径与行号排序；
+  - `has_more=True` 表示因达到 `max_matches` 上限而提前停止搜索。
+
+### 3.4 write_file
+
+参数：
+
+| 参数 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| path | str | 是 | 工作区内的目标文件路径 |
+| content | str | 是 | 要写入的完整文本 |
+
+行为：
+
+- `ToolSpec.requires_approval=True`；Agent 核心在调用前取得确认；
+- 参数类型不符返回 `参数错误:`；路径越界返回 `"路径超出工作区:"`；
+- 目标存在且为目录时返回 `"写入失败: 不是文件: <path>"`；
+- 必要时在工作区内创建父目录；以 UTF-8 写入，文件不存在则创建，存在则覆盖；
+- 成功返回 `data={"path": str, "bytes": int}`，`path` 为相对工作区的 POSIX 路径，`bytes` 为 UTF-8 编码后的字节数；
+- 写入失败返回 `"写入失败: <原因>"`。
+
+### 3.5 edit_file
+
+参数：
+
+| 参数 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| path | str | 是 | 工作区内的目标文件路径 |
+| old_text | str | 是 | 要匹配的原文，必须是非空字符串 |
+| new_text | str | 是 | 替换后的文本，可为空字符串 |
+
+行为：
+
+- `ToolSpec.requires_approval=True`；Agent 核心在调用前取得确认；
+- 参数类型不符或 `old_text` 为空返回 `参数错误:`；路径越界返回 `"路径超出工作区:"`；
+- 路径不存在返回 `"替换失败: 路径不存在: <path>"`；不是文件返回 `"替换失败: 不是文件: <path>"`；不是 UTF-8 文本返回 `"替换失败: 文件不是 UTF-8 文本"`；
+- `old_text` 出现 0 次返回 `"替换失败: 未找到匹配的原文"`；出现多次返回 `"替换失败: 原文匹配到多处，请提供更精确的原文"`；
+- 只在 `old_text` 精确且唯一匹配时替换一次并写回 UTF-8；成功返回 `data={"path": str, "replaced": 1}`，`path` 为相对工作区的 POSIX 路径；
+- 写入失败返回 `"替换失败: <原因>"`。
+
+## 4. count_words
 
 参数：
 
@@ -28,6 +142,7 @@ v1.0 的内置工具位于 `tools/`，只有一个程序内的纯计算工具：
 
 行为：
 
+- `requires_approval=False`，保留上一版本行为；
 - 按空白分词统计单词数量，等价于 `len(text.split())`；
 - 成功返回 `data={"count": int}`、`truncated=False`；
 - 空字符串或仅空白文本返回 `count=0`；

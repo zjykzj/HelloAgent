@@ -1,0 +1,92 @@
+# Module Spec: 权限与审批（helloagent/approval.py）
+
+> **Version:** v1.0 | **Last Updated:** 2026-12-26
+
+## 1. 职责
+
+`helloagent/approval.py` 定义确认请求、确认结果、确认器接口与审批入口：
+
+- 把一次待确认的工具调用整理成 `ApprovalRequest`；
+- 调用注入的 `Approver` 并返回 `ApprovalDecision`；
+- 执行默认拒绝规则（无确认器、输入结束、中断、异常、无效结果一律拒绝）。
+
+本模块不判断哪些工具需要确认（由 Agent 核心查询 `tools.registry.requires_approval`），不执行工具，不校验文件路径，不修改消息历史，不访问终端或标准输入，不保存会话级授权。
+
+## 2. 公开接口
+
+```python
+@dataclass(frozen=True)
+class ApprovalRequest:
+    tool_name: str
+    summary: str
+    target_path: str = ""
+    arguments: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ApprovalDecision:
+    allowed: bool
+    reason: str = ""
+
+    @classmethod
+    def allow(cls) -> "ApprovalDecision": ...
+    @classmethod
+    def deny(cls, reason: str = "") -> "ApprovalDecision": ...
+
+
+class Approver(Protocol):
+    def approve(self, request: ApprovalRequest) -> ApprovalDecision: ...
+
+
+def build_approval_request(
+    tool_name: str,
+    arguments: dict[str, Any],
+    *,
+    workspace_root: Path | None = None,
+) -> ApprovalRequest: ...
+
+
+def request_approval(
+    tool_name: str,
+    arguments: dict[str, Any],
+    *,
+    approver: Approver | None,
+    workspace_root: Path | None = None,
+) -> ApprovalDecision: ...
+```
+
+## 3. 行为约定
+
+### 3.1 构造确认请求
+
+`build_approval_request`：
+
+- 内置写入工具的操作摘要：
+  - `write_file` → `"创建或覆盖文件"`；
+  - `edit_file` → `"替换文件中的文本"`；
+  - 其他工具 → `"调用工具 <tool_name>"`；
+- `arguments` 保存参数副本；
+- 若 `arguments["path"]` 是非空字符串：
+  - 提供 `workspace_root` 时，相对路径相对于工作区根目录解析为展示用绝对路径（不检查是否越界，实际越界仍由文件工具拒绝）；
+  - 未提供 `workspace_root` 时直接使用原始字符串；
+  - 无 `path` 参数时 `target_path=""`。
+
+### 3.2 审批入口
+
+`request_approval` 按以下顺序处理：
+
+1. `approver is None` → `ApprovalDecision.deny("未提供确认器")`；
+2. 构造 `ApprovalRequest`；
+3. 调用 `approver.approve(request)`：
+   - 抛出 `(EOFError, KeyboardInterrupt)` → `ApprovalDecision.deny("用户中止确认")`；
+   - 抛出其他 `Exception` → `ApprovalDecision.deny("确认失败")`；
+   - 返回值不是 `ApprovalDecision` → `ApprovalDecision.deny("确认结果无效")`；
+4. 返回值为 `ApprovalDecision(allowed=True)` 时原样返回允许；否则返回拒绝决定（保留原 `reason`）；
+5. 不缓存任何决定，每次调用独立进入审批。
+
+## 4. 约束
+
+- 不 import `helloagent/agent.py`、`helloagent/llm.py` 或 `helloagent/cli/`；
+- 不 import `tools/` 具体实现；只依赖标准库与接口定义；
+- 错误与默认拒绝不向调用方抛异常（确认器异常在审批入口内转换为拒绝）；
+- 测试使用注入的假确认器覆盖允许、拒绝、无确认器、中断与异常路径。

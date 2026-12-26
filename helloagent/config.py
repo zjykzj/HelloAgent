@@ -1,8 +1,9 @@
-"""配置读取：从环境变量 / .env 加载并校验 v1.0 运行参数。"""
+"""配置读取：从环境变量 / .env 加载并校验 v2.0 运行参数。"""
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Mapping
 
 from dotenv import load_dotenv
@@ -20,6 +21,9 @@ class Settings:
     base_url: str = "https://api.deepseek.com"
     model: str = "deepseek-flash"
     max_rounds: int = 10
+    workspace_root: Path = field(
+        default_factory=lambda: Path.cwd().resolve()
+    )
 
 
 def _get(env: Mapping[str, str], name: str, default: str) -> str:
@@ -42,7 +46,26 @@ def _parse_positive_int(env: Mapping[str, str], name: str, default: int) -> int:
     return value
 
 
-def load_settings(env: Mapping[str, str] | None = None) -> Settings:
+def _resolve_workspace_root(raw: object) -> Path:
+    if raw is None or not str(raw).strip():
+        path = Path.cwd()
+    else:
+        path = Path(str(raw).strip()).expanduser()
+    try:
+        if not path.exists():
+            raise ConfigError(f"工作区目录不存在: {path}")
+        if not path.is_dir():
+            raise ConfigError(f"工作区路径不是目录: {path}")
+        return path.resolve()
+    except OSError as exc:
+        raise ConfigError(f"工作区路径无效: {path}") from exc
+
+
+def load_settings(
+    env: Mapping[str, str] | None = None,
+    *,
+    workspace: str | Path | None = None,
+) -> Settings:
     """加载并校验配置；env 为空时先加载 .env，再读取环境变量。"""
     if env is None:
         load_dotenv()
@@ -52,9 +75,15 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     if not api_key:
         raise ConfigError("缺少 DEEPSEEK_API_KEY，请在 .env 或环境变量中配置。")
 
+    raw_workspace = (
+        workspace
+        if workspace is not None
+        else env.get("HELLOAGENT_WORKSPACE")
+    )
     return Settings(
         api_key=api_key,
         base_url=_get(env, "DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
         model=_get(env, "DEEPSEEK_MODEL", "deepseek-flash"),
         max_rounds=_parse_positive_int(env, "MAX_ROUNDS", 10),
+        workspace_root=_resolve_workspace_root(raw_workspace),
     )

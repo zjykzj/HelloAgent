@@ -1,11 +1,13 @@
 # Tool Contract：ToolSpec / ToolResult / 网关协议
 
-> **Version:** v2.0 | **Last Updated:** 2026-12-26
+> **Version:** v3.0 | **Last Updated:** 2026-12-26
 
 ## 1. 目的
 
 定义编排层与应用层之间的唯一耦合点：每个工具以统一契约暴露，通过网关自注册、被查询、被调度。
 编排层只通过本契约接触应用层，不得接触工具实现细节。
+
+本版本增加程序侧确认要求标记 `requires_approval` 与工作区文件工具；`count_words` 等纯计算工具保留。
 
 ## 2. ToolSpec —— 工具元数据契约
 
@@ -14,8 +16,14 @@
 | name | str | 工具唯一名，全工程唯一；重名注册抛 `ValueError` |
 | description | str | 何时调用该工具；LLM 据此决策 |
 | parameters | dict | JSON Schema（object）；LLM 据此生成调用参数 |
+| requires_approval | bool | 程序侧确认要求标记，默认 `False`；为 `True` 时 Agent 核心在执行前必须取得用户允许 |
 
-`ToolSpec` 不包含权限或只读标记；本版本内置工具为纯计算工具 `count_words`。
+- `requires_approval` 只用于程序判断是否进入确认流程，**不随 `schemas()` 返回给模型**；
+- 本版本内置工具：
+  - `count_words`：`requires_approval=False`；
+  - `list_files`、`read_file`、`search_text`：只读文件工具，`requires_approval=False`；
+  - `write_file`、`edit_file`：写入文件工具，`requires_approval=True`；
+- 工具说明中的确认要求由契约定义，模型不能通过参数或文字修改。
 
 ## 3. ToolResult —— 工具结果契约
 
@@ -27,23 +35,30 @@
 | truncated | bool | 结果是否因超过长度上限被网关截断，默认 `False` |
 
 - 构造：`ToolResult.success(data)` / `ToolResult.failure(error)`，均可传入 `truncated`；
-- **错误不抛异常**：工具失败一律以 `ok=False` 返回，错误消息成为 LLM 上下文；
+- **错误不抛异常**：工具失败一律以 `ok=False` 返回，错误消息成为 LLM 上下文；路径越界、文件不存在、匹配失败等也是业务失败；
+- **使用者拒绝执行**同样以 `ToolResult.failure("用户拒绝执行")` 表示，由 Agent 核心生成并写回历史，不经过工具实现；
 - **截断由网关完成**：结果文本（成功时为 `data` 的 JSON/字符串表示，失败时为 `error`）
   超过 `MAX_RESULT_CHARS`（12000 字符）时，网关截断该文本并返回 `truncated=True`；
   成功结果被截断时 `data` 为截断后的文本，失败结果被截断时 `error` 为截断后的文本。
   Agent 核心序列化结果时根据 `truncated` 追加截断标记。
 
-## 4. 网关协议（register / schemas / call）
+## 4. 网关协议（register / schemas / requires_approval / call）
 
 ### `register(spec, fn)`
 
-- 工具文件 import 时调用，完成自注册；
+- 工具文件或启动装配调用，完成注册；
 - 重名注册抛 `ValueError`。
 
 ### `schemas() -> list[dict]`
 
 - 汇总全部已注册工具契约，转为 Function Calling 协议格式；
-- 返回结构：`[{"type": "function", "function": {name, description, parameters}}]`。
+- 返回结构：`[{"type": "function", "function": {name, description, parameters}}]`；
+- 不包含 `requires_approval` 等程序侧元数据。
+
+### `requires_approval(name) -> bool`
+
+- 按工具名返回工具说明中的 `requires_approval`；
+- 未知工具名返回 `False`（后续 `call()` 会返回“未知工具”失败结果）。
 
 ### `call(name, arguments) -> ToolResult`
 
@@ -52,17 +67,23 @@
   - `arguments` 不是 dict 或参数缺失/多余/类型错误 → error 以 `"参数错误:"` 开头；
   - 工具函数抛出未预期异常 → error 以 `"工具执行失败:"` 开头；
   - 工具函数返回值不是 `ToolResult` → error 以 `"工具执行失败:"` 开头；
-- 合法 `ToolResult` 返回前统一执行长度上限检查与截断。
+- 合法 `ToolResult` 返回前统一执行长度上限检查与截断；
+- 网关不询问使用者，也不判断是否已获得确认；确认由 Agent 核心在调用网关前完成。
 
 ## 5. 工具文件模板
 
-每个工具一个文件：
+普通纯计算工具文件：
 
 ```python
 # tools/mytool.py
+from tools.registry import register
+from tools.spec import ToolResult, ToolSpec
+
+
 def mytool(a: str) -> ToolResult:
     """工具实现：纯函数，对 LLM 无感知。"""
     return ToolResult.success({"value": a})
+
 
 TOOL = ToolSpec(
     name="mytool",
@@ -75,8 +96,11 @@ register(TOOL, mytool)   # import 时自注册
 
 并在 `tools/__init__.py` 中显式 import 该模块（导入即注册）。
 
+工作区文件工具由 `tools/workspace_tools.py` 提供工厂/注册函数：启动装配传入固定的工作区根目录后注册，工具实现不读取环境变量、不接受模型传入的根目录。路径解析与边界校验使用 `tools/paths.py` 的纯函数完成。
+
 ## 6. 调用方无关性
 
 - 编排层只通过本网关协议使用工具；
 - 工具不接受框架/UI 相关参数，不 import `helloagent/`；
+- 文件工具只接受启动时注入的工作区根目录作为参数，不接受模型修改根目录；
 - 内置工具清单与行为约定见 `specs/modules/spec_builtin_tools.md`。
