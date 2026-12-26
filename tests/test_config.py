@@ -3,13 +3,20 @@ from pathlib import Path
 
 import pytest
 
-from helloagent.config import ConfigError, Settings, load_settings
+from helloagent.config import (
+    ConfigError,
+    Settings,
+    default_session_dir,
+    load_settings,
+)
 
 
 def test_defaults_with_api_key():
     settings = load_settings({"DEEPSEEK_API_KEY": "sk-test"})
     assert settings == Settings(api_key="sk-test")
     assert settings.workspace_root == Path.cwd().resolve()
+    assert settings.session_dir == default_session_dir()
+    assert settings.context_chars == 32000
 
 
 def test_env_overrides_and_parsing(tmp_path):
@@ -104,3 +111,59 @@ def test_blank_optional_values_fall_back_to_defaults(tmp_path, monkeypatch):
 def test_invalid_max_rounds_raises_config_error(value):
     with pytest.raises(ConfigError, match="MAX_ROUNDS"):
         load_settings({"DEEPSEEK_API_KEY": "sk-test", "MAX_ROUNDS": value})
+
+
+def test_session_dir_and_context_chars_overrides(tmp_path):
+    session_dir = tmp_path / "sessions"
+    settings = load_settings(
+        {
+            "DEEPSEEK_API_KEY": "sk-test",
+            "HELLOAGENT_SESSION_DIR": str(session_dir),
+            "HELLOAGENT_CONTEXT_CHARS": "4096",
+        }
+    )
+    assert settings.session_dir == session_dir.resolve()
+    assert settings.context_chars == 4096
+
+
+def test_relative_and_blank_session_dir(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    relative = load_settings(
+        {
+            "DEEPSEEK_API_KEY": "sk-test",
+            "HELLOAGENT_SESSION_DIR": "state/sessions",
+        }
+    )
+    assert relative.session_dir == (tmp_path / "state" / "sessions").resolve()
+    blank = load_settings(
+        {
+            "DEEPSEEK_API_KEY": "sk-test",
+            "HELLOAGENT_SESSION_DIR": "   ",
+            "HELLOAGENT_CONTEXT_CHARS": " ",
+        }
+    )
+    assert blank.session_dir == default_session_dir()
+    assert blank.context_chars == 32000
+
+
+def test_session_dir_file_raises_config_error(tmp_path):
+    session_file = tmp_path / "sessions-file"
+    session_file.write_text("x", encoding="utf-8")
+    with pytest.raises(ConfigError, match="会话目录"):
+        load_settings(
+            {
+                "DEEPSEEK_API_KEY": "sk-test",
+                "HELLOAGENT_SESSION_DIR": str(session_file),
+            }
+        )
+
+
+@pytest.mark.parametrize("value", ["ten", "0", "-1"])
+def test_invalid_context_chars_raises_config_error(value):
+    with pytest.raises(ConfigError, match="HELLOAGENT_CONTEXT_CHARS"):
+        load_settings(
+            {
+                "DEEPSEEK_API_KEY": "sk-test",
+                "HELLOAGENT_CONTEXT_CHARS": value,
+            }
+        )

@@ -1,26 +1,34 @@
 # Module Spec：CLI 交互层（helloagent/cli/）
 
-> **Version:** v3.0 | **Last Updated:** 2026-12-26
+> **Version:** v4.0 | **Last Updated:** 2026-12-26
 
 ## 1. 职责
 
-提供 v2.0 命令行界面：解析工作区参数、读取用户输入、在修改文件前展示确认提示、调用 Agent、打印最终回复与可读错误。
-CLI 只依赖 `interfaces/spec_agent_facade.md` 与 `interfaces/spec_approval_contract.md` 暴露的接口，不直接访问消息历史或 LLM 客户端内部。
+提供 v3.0 命令行界面：解析工作区与会话参数、读取用户输入、在修改文件前展示确认提示、调用 Agent、打印最终回复与可读错误、在每轮调用结束后保存会话。
+CLI 只依赖 `interfaces/spec_agent_facade.md`、`interfaces/spec_approval_contract.md` 与 `interfaces/spec_session_context_contract.md` 暴露的接口，不直接访问消息历史内部结构或 LLM 客户端内部。
 
 ## 2. 启动方式
 
-入口：`python -m helloagent [--workspace DIR]`（在项目根目录执行）。
+入口：`python -m helloagent [--workspace DIR] [--session NAME]`（在项目根目录执行）。
 
-- 只接受可选参数 `--workspace DIR`；不提供其他命令行参数；
+- 可选参数：
+  - `--workspace DIR`：工作区根目录（默认当前目录）；
+  - `--session NAME`：会话名；指定时读取并恢复已有会话（不存在则新会话），运行中每轮结束后保存；省略时保持临时会话行为，不读写会话文件；
 - 启动时解析参数并调用 `load_settings(workspace=args.workspace)` 读取配置；
 - 配置错误（`ConfigError`）输出 `配置错误: <消息>` 到标准错误并返回退出码 `1`；
-- 配置有效时：
-  1. 创建终端确认器 `TerminalApprover()`；
-  2. 调用 `helloagent.startup.build_agent(settings, approver=approver)` 注册工作区文件工具并创建模型客户端、Agent（注入 `max_rounds`、`workspace_root` 与确认器）；
-  3. 进入交互循环；
-- 配置有效并构建好 Agent 后、进入交互循环前，向标准输出输出一行启动信息：
-  `HelloAgent · <model> · <workspace_root>`，后接一个空行；不包含 API Key；标准输出为 TTY 且支持颜色时
-  产品名可加粗显示，否则使用纯文本；工作区路径展示 `Settings.workspace_root`（解析后的绝对路径）。
+- 配置有效后，调用 `helloagent.startup.load_session(settings, args.session)` 加载会话：
+  - 会话加载失败（`SessionError`）输出 `会话错误: <消息>` 到标准错误并返回退出码 `1`；不输出启动信息、不进入交互循环、不覆盖会话文件；
+  - 未指定会话名时返回 `(None, [])`，不访问会话目录；
+- 创建终端确认器 `TerminalApprover()`；
+- 调用 `helloagent.startup.build_agent(settings, approver=approver, initial_history=initial_history)` 注册工作区文件工具并创建模型客户端、上下文管理与 Agent；
+- 配置与会话加载成功并构建好 Agent 后、进入交互循环前，向标准输出输出一行启动信息：
+  - 未指定会话名：`HelloAgent · <model> · <workspace_root>`；
+  - 指定会话名：`HelloAgent · <model> · <workspace_root> · 会话: <session_id>`；
+  - 后接一个空行；不包含 API Key；标准输出为 TTY 且支持颜色时产品名可加粗显示，否则使用纯文本；工作区路径展示 `Settings.workspace_root`（解析后的绝对路径）；
+- 若加载到会话存储（`store is not None`），构造保存回调：
+  `save_session(messages) -> store.save(args.session, settings.workspace_root, messages)`；
+  交给 `run_chat(..., save_session=save_session)`；未指定会话名时传递 `None`；
+- `run_chat` 的返回值作为进程退出码。
 
 ## 3. 交互循环
 
@@ -38,9 +46,9 @@ CLI 只依赖 `interfaces/spec_agent_facade.md` 与 `interfaces/spec_approval_co
 - 如果终端以 `surrogateescape` 方式解码非法字节而产生代理字符，CLI 在调用 Agent 前先尝试按
   `surrogateescape` 还原原始字节并以 UTF-8 替换解码；仍无法处理时用替换字符替代，
   避免正常输入被编码校验直接拒绝；
-- 空行或仅包含空白字符的输入忽略，不调用 Agent；在默认交互 TTY 中清掉该空回车产生的提示符行
+- 空行或仅包含空白字符的输入忽略，不调用 Agent、不触发保存；在默认交互 TTY 中清掉该空回车产生的提示符行
   后重新显示提示符，避免提示符堆叠；非 TTY 或注入输入流保持原行为；
-- `exit` / `quit`（忽略大小写与首尾空白）退出程序；
+- `exit` / `quit`（忽略大小写与首尾空白）退出程序，不触发额外保存（已完成轮次已保存）；
 - EOF（Ctrl+D）或 Ctrl+C 退出程序；
 - 退出码为 `0`。
 
@@ -55,19 +63,27 @@ CLI 只依赖 `interfaces/spec_agent_facade.md` 与 `interfaces/spec_approval_co
   - 目标路径：`target_path` 非空时输出 `目标: <target_path>`；
   - 询问行：`允许执行？[y/N] `（默认拒绝）；
 - 读取一行回答并去除首尾空白、忽略大小写；只有回答为 `y` 或 `yes` 时返回允许，其他回答、空回答、读取到 EOF 或 Ctrl+C 均返回拒绝；
-- 输入结束或中断时不抛出未处理异常；每次调用独立询问，不缓存之前的允许结果；
-- 确认器只展示请求与返回决定，不判断哪些工具需要确认，不执行工具，不写历史。
+- 输入结束或中断时不抛出未处理异常；每次调用独立询问，不缓存之前的允许结果；恢复会话后仍逐次确认；
+- 确认器只展示请求与返回决定，不判断哪些工具需要确认，不执行工具，不写历史或会话文件。
 
-### 3.3 回复与错误
+### 3.3 回复、错误与每轮保存
 
 - 调用 `agent.chat(message)`；
-- 回复文本非空时输出到标准输出并追加一个空行，使下一轮提示符与回复之间有空行分隔；
-  空回复不输出额外空行；
+- 正常返回时：回复文本非空时输出到标准输出并追加一个空行，使下一轮提示符与回复之间有空行分隔；空回复不输出额外空行；
 - 捕获以下异常，输出 `错误: <消息>` 到标准错误后继续下一轮输入，不退出程序：
   - `LLMError`（模型调用失败）；
   - `AgentError`（超过最大轮数）；
   - `ValueError`（如输入无法 UTF-8 编码）。
-- 回复中的工具调用过程不单独打印；v2.0 只输出最终文本；使用者在确认提示中的拒绝不是程序错误，不打印错误堆栈；
+- **每轮保存时机**：每次调用 `agent.chat(message)` 结束后——无论正常返回还是捕获到上述异常——如果提供 `save_session`，调用
+  `save_session(agent.conversation_messages())`：
+  - 正常回复：保存包含本轮完整消息的完整历史；
+  - 模型失败：Agent 已回滚本轮新增消息，保存回滚后的状态；
+  - 达到最大轮数：Agent 保留已配对调用与结果，保存保留的历史；
+  - 非法输入：历史未修改，保存状态不变；
+  - 调用 `save_session` 遇到 `SessionError` 时，向错误输出流输出 `会话保存错误: <消息>` 并继续；不退出程序、不清空内存历史、不覆盖会话文件；
+  - 保存错误提示独立于本轮回复/错误提示，不吞掉二者；
+  - 空行、退出命令与 EOF 不调用 Agent，也不触发保存。
+- 回复中的工具调用过程不单独打印；v3.0 只输出最终文本；使用者在确认提示中的拒绝不是程序错误，不打印错误堆栈；
 - 确认提示输出到与普通输出相同的输出流（默认标准输出），与最终回复区分。
 
 ### 3.4 可测试接口
@@ -81,6 +97,7 @@ def run_chat(
     input_fn: Callable[[], str] | None = None,
     output: TextIO | None = None,
     error: TextIO | None = None,
+    save_session: Callable[[list[dict]], None] | None = None,
 ) -> int: ...
 
 
@@ -88,14 +105,16 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 ```
 
 - `run_chat` 传入 `None` 时使用当前的 `input`、`sys.stdout`、`sys.stderr`；
-- `main` 解析命令行参数、加载配置、构建确认器与 Agent，然后调用 `run_chat`；
+- `save_session` 为可选的保存回调：接收 `agent.conversation_messages()` 返回的消息列表；回调抛出 `SessionError` 时由 `run_chat` 输出 `会话保存错误: ...` 并继续；
+- `main` 解析命令行参数、加载配置、加载会话、构建确认器与 Agent，然后调用 `run_chat`；
 - `helloagent/__main__.py` 调用 `main()` 并将返回值作为进程退出码。
 
 ## 4. 不包含
 
-- 除 `--workspace` 外的命令行参数、非交互打印模式、斜杠命令体系；
+- 除 `--workspace`、`--session` 外的命令行参数、非交互打印模式、斜杠命令体系；
+- 会话列表、重命名、分叉、搜索、云同步与非交互会话管理；
 - 多行编辑、自定义补全与语法高亮；
-- 流式输出、工具过程渲染；
+- 流式输出、工具过程渲染、模型思考内容展示；
 - 会话级授权或“以后都允许”选项；
 - 系统命令执行、网络访问、文件删除；
-- 会话持久化、恢复、压缩与项目记忆。
+- 项目记忆文件注入与上下文摘要内容展示。

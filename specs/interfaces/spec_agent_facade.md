@@ -1,12 +1,12 @@
 # Agent Facade：交互层与编排层的接口契约
 
-> **Version:** v3.0 | **Last Updated:** 2026-12-26
+> **Version:** v4.0 | **Last Updated:** 2026-12-26
 
 ## 1. 目的
 
 定义交互层（CLI）对编排层的**唯一依赖面**。
 交互层不得 import 编排层内部实现，只通过本 facade 消费。
-本版本包含工具执行前确认（权限与审批）的注入；不包含事件流、会话持久化与上下文压缩。
+本版本包含工具执行前确认（权限与审批）的注入、初始历史加载、上下文管理视图与完整历史快照；不包含事件流、流式输出或步骤过程可视化。
 
 ## 2. 类型契约
 
@@ -39,10 +39,13 @@ class Agent:
         workspace_root: Path | None = None,
         system_prompt: str | None = None,
         approver: Approver | None = None,
+        initial_history: Sequence[dict] | None = None,
+        context_manager: ContextManager | None = None,
     ) -> None: ...
 
     def chat(self, message: str) -> AgentResponse: ...
     def history(self) -> list[dict]: ...
+    def conversation_messages(self) -> list[dict]: ...
 ```
 
 - `llm`：实现 `complete(messages, tools) -> ModelReply` 的对象；
@@ -50,29 +53,38 @@ class Agent:
 - `workspace_root`：构造系统提示词与确认请求时使用的工作区根目录，默认当前工作目录；启动装配负责校验目录存在；
 - `system_prompt`：显式指定系统提示词；为空时按 `workspace_root` 生成默认提示词；
 - `approver`：确认器实现；缺省为 `None`，此时需要确认的工具调用默认拒绝；
-- `history()`：返回当前消息历史副本，仅用于测试与调试；交互层不调用。
+- `initial_history`：可选的初始对话消息（来自会话恢复），只包含非系统消息；Agent 复制保存，不执行其中的历史工具调用；包含 `system` 角色或结构非法时抛出 `ValueError`；缺省为空；
+- `context_manager`：实现 `build(system_prompt=..., messages=..., tools=...) -> list[dict]` 的上下文管理对象；缺省使用默认 `ContextManager`（默认字符预算 32000，无摘要器，超预算时使用确定性兜底裁剪）；
+- `history()`：返回当前消息历史副本（首条为系统指令，其后为初始历史与本轮消息），仅用于测试与调试；
+- `conversation_messages()`：返回当前完整对话消息的副本，**不包含系统指令**，包含初始历史与本轮全部真实消息（user / assistant / tool）；用于会话保存与测试；返回副本，外部修改不影响内部状态；
+- 系统指令每次构造时重新生成，不从 `initial_history` 或会话文件恢复。
 
-## 4. 工具调用与确认语义
+## 4. 上下文视图与工具调用语义
 
+- 每轮请求模型前，Agent 通过 `context_manager.build(system_prompt=..., messages=<完整对话消息>, tools=schemas())` 构造模型上下文视图；
+- 发给模型客户端的是上下文视图与工具说明；完整历史保持不变；
+- 摘要失败由上下文管理内部兜底裁剪，不向 Agent 抛出；上下文构建中的未预期异常按系统级异常处理；
 - 工具调用前查询工具网关的 `requires_approval(name)`；
 - 不需要确认的工具直接执行，步骤记录 `approval="not_required"`；
 - 需要确认的工具先经 `request_approval(...)` 取得决定：
   - 允许：再调用网关执行，步骤记录 `approval="approved"`；
   - 拒绝：不调用网关，生成 `ToolResult.failure("用户拒绝执行")`，使用原调用 ID 写回工具结果消息，步骤记录 `approval="denied"`，循环继续；
-- 确认请求与决定不作为独立消息写入模型上下文；模型只看到拒绝对应的失败工具结果。
+- 确认请求与决定不作为独立消息写入模型上下文；模型只看到拒绝对应的失败工具结果；
+- 确认结果不写入完整历史快照或会话文件；恢复历史不会恢复任何授权。
 
 ## 5. 异常契约
 
 | 异常 | 触发条件 | 历史状态 |
 |---|---|---|
-| `LLMError` / 模型调用异常 | `llm.complete()` 抛出异常 | 回滚本轮新增消息后上抛 |
+| `ValueError`（构造时） | `max_rounds` 非正整数、`initial_history` 结构非法或包含 system 消息 | 不创建 Agent / 不修改传入历史 |
+| `LLMError` / 模型调用异常 | 普通模型请求的 `llm.complete()` 抛出异常 | 回滚本轮新增消息后上抛 |
 | `AgentError` | 超过最大轮数 | 保留已配对的工具调用/结果消息（无悬挂 `tool_call`） |
-| `ValueError` | 消息不是字符串或包含无法 UTF-8 编码的字符 | 不修改历史 |
+| `ValueError`（`chat()`） | 消息不是字符串或包含无法 UTF-8 编码的字符 | 不修改历史 |
 
-使用者拒绝执行不是异常；它通过失败工具结果回传给模型。确认器缺失、中断或异常按默认拒绝处理。
+使用者拒绝执行不是异常；它通过失败工具结果回传给模型。确认器缺失、中断或异常按默认拒绝处理。摘要请求失败由上下文管理转为兜底裁剪，不作为系统异常上抛。
 
 ## 6. 稳定性承诺
 
-- 交互层只依赖本 facade、`AgentResponse`、`ToolCallRecord` 与 `interfaces/spec_approval_contract.md`；
-- CLI 不直接访问消息历史或 LLM 客户端内部；
-- 回复字段、确认语义与异常语义的变更须先更新本 spec。
+- 交互层只依赖本 facade、`AgentResponse`、`ToolCallRecord`、`interfaces/spec_approval_contract.md` 与 `interfaces/spec_session_context_contract.md`；
+- CLI 通过 `conversation_messages()` 获取保存快照，不直接访问内部历史结构或 LLM 客户端内部；
+- 回复字段、确认语义、完整历史快照与异常语义的变更须先更新本 spec。

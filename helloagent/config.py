@@ -1,4 +1,4 @@
-"""配置读取：从环境变量 / .env 加载并校验 v2.0 运行参数。"""
+"""配置读取：从环境变量 / .env 加载并校验 v3.0 运行参数。"""
 from __future__ import annotations
 
 import os
@@ -8,9 +8,16 @@ from typing import Mapping
 
 from dotenv import load_dotenv
 
+DEFAULT_CONTEXT_CHARS = 32000
+
 
 class ConfigError(ValueError):
     """配置缺失或格式非法。"""
+
+
+def default_session_dir() -> Path:
+    """返回默认会话目录的绝对路径。"""
+    return (Path.home() / ".helloagent" / "sessions").resolve()
 
 
 @dataclass(frozen=True)
@@ -24,6 +31,8 @@ class Settings:
     workspace_root: Path = field(
         default_factory=lambda: Path.cwd().resolve()
     )
+    session_dir: Path = field(default_factory=default_session_dir)
+    context_chars: int = DEFAULT_CONTEXT_CHARS
 
 
 def _get(env: Mapping[str, str], name: str, default: str) -> str:
@@ -61,6 +70,18 @@ def _resolve_workspace_root(raw: object) -> Path:
         raise ConfigError(f"工作区路径无效: {path}") from exc
 
 
+def _resolve_session_dir(raw: object) -> Path:
+    if raw is None or not str(raw).strip():
+        return default_session_dir()
+    path = Path(str(raw).strip()).expanduser()
+    try:
+        if path.exists() and not path.is_dir():
+            raise ConfigError(f"会话目录不是目录: {path}")
+        return path.resolve()
+    except OSError as exc:
+        raise ConfigError(f"会话目录路径无效: {path}") from exc
+
+
 def load_settings(
     env: Mapping[str, str] | None = None,
     *,
@@ -86,4 +107,8 @@ def load_settings(
         model=_get(env, "DEEPSEEK_MODEL", "deepseek-flash"),
         max_rounds=_parse_positive_int(env, "MAX_ROUNDS", 10),
         workspace_root=_resolve_workspace_root(raw_workspace),
+        session_dir=_resolve_session_dir(env.get("HELLOAGENT_SESSION_DIR")),
+        context_chars=_parse_positive_int(
+            env, "HELLOAGENT_CONTEXT_CHARS", DEFAULT_CONTEXT_CHARS
+        ),
     )

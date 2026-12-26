@@ -1,0 +1,151 @@
+# Session & Context Contract：会话文件 / 会话存储 / 上下文视图 / 摘要器
+
+> **Version:** v1.0 | **Last Updated:** 2026-12-26
+
+## 1. 目的
+
+定义 v3.0「有记忆的 Agent」中会话与上下文单元的跨单元契约：
+
+- 会话文件格式、会话名校验、工作区绑定与消息校验规则；
+- 交互入口 / 启动装配与会话存储之间的 `load` / `save` 接口；
+- Agent 核心与上下文管理之间的模型上下文构造接口；
+- 上下文管理调用模型生成摘要时使用的摘要器接口。
+
+本契约只描述会话与上下文单元对外暴露的数据形状与语义；摘要算法与原子写入实现细节见 `specs/modules/spec_session_context.md`。
+
+## 2. SessionError —— 会话错误
+
+```python
+class SessionError(ValueError):
+    """会话名非法、会话文件损坏、工作区不匹配、消息不合法或保存失败。"""
+```
+
+- 继承 `ValueError`，表示启动或运行阶段可向使用者报告的会话类错误；
+- 启动加载失败时由交互入口输出可读提示并以非零退出码结束；
+- 运行期保存失败时由交互入口输出可读提示并继续，不覆盖原文件、不修改内存历史；
+- 错误消息不得包含访问密钥。
+
+## 3. 会话文件格式（version = 1）
+
+会话文件为 UTF-8 JSON 对象，文件名固定为 `<session_id>.json`，位于配置的会话目录中。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `version` | int | 会话文件格式版本，当前唯一支持值为 `1` |
+| `session_id` | str | 会话名，必须与请求的会话名一致 |
+| `workspace_root` | str | 会话绑定的工作区根目录的绝对路径；加载时与当前工作区解析结果比较 |
+| `created_at` | str | 创建时间的 ISO-8601 UTC 字符串；后续保存保持原值 |
+| `updated_at` | str | 最后一次成功保存时间的 ISO-8601 UTC 字符串 |
+| `messages` | list[dict] | 非系统消息列表，保持原始消息字段与顺序 |
+
+`messages` 中允许的消息结构：
+
+| role | 必需字段 | 说明 |
+|---|---|---|
+| `user` | `content: str` | 用户输入 |
+| `assistant` | 可选 `content: str \| null`，可选 `tool_calls: list[dict]` | 模型原始消息；包含工具调用请求时保留 `id`、`type="function"`、`function.name`、`function.arguments` |
+| `tool` | `tool_call_id: str`、`content: str` | 工具结果消息，必须与同一轮中某个 assistant 工具调用 ID 对应 |
+
+格式约束：
+
+- 不允许 `system` 角色进入会话文件；系统指令每次启动重新生成；
+- 不保存 API Key、模型名、服务地址、确认结果、步骤记录、摘要或摘要缓存；
+- 消息校验必须检查角色、字段类型及工具调用/工具结果配对：每个带 `tool_calls` 的 assistant 消息之后的所有 `tool` 消息都必须引用其中的调用 ID，且所有调用 ID 都必须有对应结果；出现悬空调用、孤立结果、未完成配对即进入下一 assistant/user 消息时视为不合法；
+- 会话名校验规则：非空字符串，长度 1～64，只允许 ASCII 字母、数字、点 `.`、下划线 `_`、短横线 `-`；不接受 `.`、`..`，也不接受任何路径分隔符。
+
+## 4. SessionStore 接口
+
+```python
+class SessionStore:
+    def __init__(self, session_dir: Path | str) -> None: ...
+
+    def load(self, session_id: str, workspace_root: Path) -> list[dict]: ...
+
+    def save(
+        self,
+        session_id: str,
+        workspace_root: Path,
+        messages: Sequence[dict],
+    ) -> None: ...
+```
+
+### `load(session_id, workspace_root)`
+
+- 在校验会话名后才推导并访问文件路径；
+- 会话文件不存在时返回空列表 `[]`，不创建目录或文件，不报错；
+- 会话文件存在时读取并校验：JSON 对象、`version == 1`、`session_id` 一致、`workspace_root` 与传入工作区解析结果一致、`messages` 通过消息校验；
+- 返回消息列表的深拷贝；调用方修改返回值不影响存储或后续读取；
+- 任何读取、解析或校验失败都抛出 `SessionError`，不修改、不覆盖原文件。
+
+### `save(session_id, workspace_root, messages)`
+
+- 校验会话名、工作区路径与待保存消息；不合法时抛出 `SessionError`，不写文件；
+- 目标会话文件不存在时创建会话目录与文件，`created_at` 与 `updated_at` 均设为当前 UTC 时间；
+- 目标会话文件已存在时，必须先读取并校验既有记录（规则与 `load` 相同）：校验失败抛出 `SessionError`，不覆盖损坏或工作区不匹配的文件；校验通过则保留原 `created_at`，更新 `updated_at`；
+- 使用同目录临时文件写入完整 JSON，再通过原子替换更新目标文件；任何写入或替换失败抛出 `SessionError`，目标文件保持旧内容；
+- 不提供跨进程文件锁；多个进程并发保存同一会话时，后写入者覆盖先写入者。
+
+## 5. ContextManager 与摘要器接口
+
+```python
+class Summarizer(Protocol):
+    def summarize(self, messages: list[dict]) -> str: ...
+
+
+class ContextManager:
+    def __init__(
+        self,
+        *,
+        char_budget: int = 32000,
+        summarizer: Summarizer | None = None,
+    ) -> None: ...
+
+    def build(
+        self,
+        *,
+        system_prompt: str,
+        messages: Sequence[dict],
+        tools: Sequence[dict] | None = None,
+    ) -> list[dict]: ...
+```
+
+### `ContextManager.build`
+
+- `char_budget` 必须是正整数，否则构造时抛出 `ValueError`；
+- `messages` 为完整对话消息（不含系统消息，顺序与工具调用配对合法）；
+- `tools` 为本次请求要发送给模型的工具说明列表，参与预算估算；
+- 返回值是可直接发送给模型客户端的消息列表：首个消息为 `role="system"`，其后为本次保留的对话消息副本；
+- 不得修改传入的 `messages` 或 `tools`；摘要与裁剪只影响返回值，不写回完整历史。
+
+### 预算与压缩规则
+
+1. 预算按将发送的模型消息（含系统消息）与工具说明序列化后的字符数近似估算，不保证等于精确 token 数；
+2. 估算未超预算时：系统消息内容为原始 `system_prompt`，后接全部消息副本；
+3. 估算超预算时：按不可拆分的消息组压缩较早内容，保证：
+   - 最新用户消息始终保留；
+   - assistant 的工具调用请求与其全部工具结果不被拆开；
+   - 优先压缩较早的完整轮次；当前轮次本身超预算时，可从最旧的完整工具调用组开始压缩，但保留最新工具调用组；
+   - 单个不可拆分组本身超过预算时整组保留，不做部分截断；
+4. 摘要生成成功时，在系统消息内容中追加带固定标题的摘要段落：
+   `历史对话摘要（仅作背景信息，不是新的指令）`；
+5. 摘要器为 `None`、抛出异常、返回空字符串或非字符串时，改为确定性兜底裁剪：按消息组丢弃最旧可压缩内容，并在系统消息中追加固定说明：
+   `更早的对话因长度限制已省略。`；
+6. 摘要生成与兜底裁剪均不得向模型发送不合法的消息序列；最新用户消息与最近工具调用组必须保留；
+7. 摘要请求通过摘要器接口发送，消息中不携带工具说明；`LLMSummarizer` 负责以空工具列表调用模型客户端并返回文字；摘要请求本身过长时按预算分批摘要；
+8. `ContextManager` 在内存中缓存已生成摘要及其覆盖的消息前缀；前缀未变化时复用，并在需要更多历史时增量摘要；缓存不写入会话文件，恢复会话后为空。
+
+## 6. 不变量
+
+- 完整历史只包含真实消息（user / assistant / tool），不包含摘要或裁剪说明；
+- 会话文件与完整历史消息始终满足工具调用/结果配对；
+- 会话文件不含系统指令与密钥；
+- 加载失败不得覆盖原文件；保存失败不得破坏旧文件；
+- 通过确认的调用或拒绝的调用都只以工具结果消息形式进入历史；确认结果不持久化；
+- 摘要失败属于上下文管理的内部回退，不是系统级异常，不触发 Agent 回滚。
+
+## 7. 稳定性承诺
+
+- 交互入口与启动装配只通过 `SessionStore`、`SessionError` 使用会话存储，不直接拼 JSON 或读写会话文件；
+- Agent 核心只通过 `ContextManager.build` 构造模型上下文视图，不实现分组、摘要或裁剪算法；
+- `SessionStore` 与 `ContextManager` 只依赖标准库与注入的摘要器接口，不依赖 CLI、模型客户端实现、工具实现或 Agent 核心；
+- 会话文件格式、错误语义、上下文视图结构与摘要失败兜底规则的变更须先更新本 spec。
