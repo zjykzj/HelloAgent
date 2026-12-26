@@ -15,6 +15,7 @@ nav:
   - 课程总览: index.md
   - 01 最小 Agent 实现:
       - 主题导读: 01-minimal-agent/index.md
+      - 术语表: 01-minimal-agent/00-glossary.md
       - 能力与边界: 01-minimal-agent/01-capabilities.md
       - 架构与单元: 01-minimal-agent/02-architecture.md
       - 单元一 模型客户端: 01-minimal-agent/03-model-client.md
