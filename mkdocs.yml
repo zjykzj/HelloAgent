@@ -36,6 +36,19 @@ nav:
       - 单元五 配置与启动装配: 02-workspace-agent/07-config-and-startup.md
       - 单元六 交互入口: 02-workspace-agent/08-interactive-entry.md
       - 组装、测试与边界: 02-workspace-agent/09-assembly-and-testing.md
+  - 03 有记忆的 Agent 实现:
+      - 主题导读: 03-memory-agent/index.md
+      - 术语表: 03-memory-agent/00-glossary.md
+      - 能力与边界: 03-memory-agent/01-capabilities.md
+      - 架构与单元: 03-memory-agent/02-architecture.md
+      - 单元一 模型客户端: 03-memory-agent/03-model-client.md
+      - 单元二 工具契约与网关: 03-memory-agent/04-tools-and-gateway.md
+      - 单元三 权限与审批: 03-memory-agent/05-permissions-and-approval.md
+      - 单元四 会话与上下文: 03-memory-agent/06-session-and-context.md
+      - 单元五 Agent 核心: 03-memory-agent/07-agent-core.md
+      - 单元六 配置与启动装配: 03-memory-agent/08-config-and-startup.md
+      - 单元七 交互入口: 03-memory-agent/09-interactive-entry.md
+      - 组装、测试与边界: 03-memory-agent/10-assembly-and-testing.md
 
 markdown_extensions:
   - admonition

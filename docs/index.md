@@ -31,6 +31,7 @@
 |---|---|---|
 | [01 最小 Agent 实现](01-minimal-agent/index.md) | 在终端里连续提问、可按需使用工具的最小 Agent | 已提供 |
 | [02 工作区 Agent 实现](02-workspace-agent/index.md) | 在指定工作区内读写文件、修改前需确认的工作区 Agent | 已提供 |
+| [03 有记忆的 Agent 实现](03-memory-agent/index.md) | 能跨会话记住对话、自动整理长上下文的 Agent | 已提供 |
 
 后续主题将在此基础上递增能力；每个主题仍然是一个完整可运行的 Agent。
 
