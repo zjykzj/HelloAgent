@@ -38,6 +38,12 @@ def schemas() -> list[dict]:
     ]
 
 
+def requires_approval(name: str) -> bool:
+    """返回工具说明中的程序侧确认要求；未知工具返回 False。"""
+    entry = _registry.get(name)
+    return bool(entry is not None and entry[0].requires_approval)
+
+
 def call(name: str, arguments: dict[str, Any]) -> ToolResult:
     """按名调度执行工具；失败一律返回 ok=False 的 ToolResult。"""
     entry = _registry.get(name)

@@ -14,6 +14,7 @@ class ToolCallRecord:
     name: str
     arguments: dict
     result: ToolResult
+    approval: str = "not_required"
 
 
 @dataclass

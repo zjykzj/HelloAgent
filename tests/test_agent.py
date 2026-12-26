@@ -5,9 +5,11 @@ from itertools import count
 import pytest
 
 from helloagent.agent import Agent, AgentError, build_system_prompt
+from helloagent.approval import ApprovalDecision, ApprovalRequest
 from helloagent.llm import LLMError, ModelReply, ToolCall
-from tools import registry as registry_module
+from tools.registry import register
 from tools.spec import ToolResult, ToolSpec
+from tools.workspace_tools import register_workspace_tools
 
 _call_ids = count(1)
 
@@ -55,6 +57,30 @@ class FailingLLM:
         raise self.exc
 
 
+class NeverCalledApprover:
+    def approve(self, request: ApprovalRequest) -> ApprovalDecision:
+        raise AssertionError("read-only tool should not request approval")
+
+
+class ScriptedApprover:
+    def __init__(self, outcomes):
+        self.outcomes = list(outcomes)
+        self.requests: list[ApprovalRequest] = []
+
+    def approve(self, request: ApprovalRequest) -> ApprovalDecision:
+        self.requests.append(request)
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+
+@pytest.fixture
+def workspace(tmp_path):
+    register_workspace_tools(tmp_path)
+    return tmp_path
+
+
 class TestBasics:
     def test_single_text_response(self):
         llm = ScriptedLLM([final_reply("你好")])
@@ -78,12 +104,14 @@ class TestBasics:
         assert agent.chat("hi").text == ""
 
     def test_system_prompt_contains_workspace_and_tools(self, tmp_path):
-        prompt = build_system_prompt(cwd=tmp_path)
+        prompt = build_system_prompt(workspace_root=tmp_path)
         assert str(tmp_path) in prompt
         assert "count_words" in prompt
+        assert "read_file" in prompt
+        assert "write_file" in prompt
         assert "Read" not in prompt and "Glob" not in prompt and "Grep" not in prompt
 
-        agent = Agent(ScriptedLLM([]), cwd=tmp_path)
+        agent = Agent(ScriptedLLM([]), workspace_root=tmp_path)
         assert str(tmp_path) in agent.history()[0]["content"]
 
     def test_custom_system_prompt_overrides_default(self):
@@ -128,6 +156,7 @@ class TestToolLoop:
         assert step.arguments == {"text": "the quick brown fox"}
         assert step.result.ok
         assert step.result.data == {"count": 4}
+        assert step.approval == "not_required"
 
         roles = [m["role"] for m in agent.history()]
         assert roles == ["system", "user", "assistant", "tool", "assistant"]
@@ -213,40 +242,35 @@ class TestToolLoop:
         assert response.text == "参数不对"
 
     def test_truncated_result_keeps_marker_in_tool_message(self):
-        before = set(registry_module._registry)
-        try:
-            long_text = "x" * 20000
-            registry_module.register(
-                ToolSpec(
-                    name="__test_long__",
-                    description="long",
-                    parameters={"type": "object", "properties": {}},
-                ),
-                lambda: ToolResult.success(long_text),
-            )
-            llm = ScriptedLLM(
-                [
-                    tool_reply([("__test_long__", {})]),
-                    final_reply("收到长结果"),
-                ]
-            )
-            agent = Agent(llm)
-
-            response = agent.chat("返回长结果")
-
-            assert response.steps[0].result.truncated is True
-            tool_message = [m for m in agent.history() if m["role"] == "tool"][0]
-            assert "已截断" in tool_message["content"]
-            assert [m["role"] for m in agent.history()] == [
-                "system",
-                "user",
-                "assistant",
-                "tool",
-                "assistant",
+        long_text = "x" * 20000
+        register(
+            ToolSpec(
+                name="__test_long__",
+                description="long",
+                parameters={"type": "object", "properties": {}},
+            ),
+            lambda: ToolResult.success(long_text),
+        )
+        llm = ScriptedLLM(
+            [
+                tool_reply([("__test_long__", {})]),
+                final_reply("收到长结果"),
             ]
-        finally:
-            for name in set(registry_module._registry) - before:
-                registry_module._registry.pop(name, None)
+        )
+        agent = Agent(llm)
+
+        response = agent.chat("返回长结果")
+
+        assert response.steps[0].result.truncated is True
+        tool_message = [m for m in agent.history() if m["role"] == "tool"][0]
+        assert "已截断" in tool_message["content"]
+        assert [m["role"] for m in agent.history()] == [
+            "system",
+            "user",
+            "assistant",
+            "tool",
+            "assistant",
+        ]
 
     def test_history_persists_across_chats(self):
         llm = ScriptedLLM([final_reply("第一轮"), final_reply("第二轮")])
@@ -263,6 +287,207 @@ class TestToolLoop:
             "assistant",
         ]
         assert len(llm.calls[1][0]) == 4
+
+
+class TestApproval:
+    def test_read_only_tool_auto_executes_without_approval(self, workspace):
+        (workspace / "doc.txt").write_text("hello", encoding="utf-8")
+        llm = ScriptedLLM(
+            [
+                tool_reply([("read_file", {"path": "doc.txt"})]),
+                final_reply("读到了"),
+            ]
+        )
+        agent = Agent(
+            llm,
+            workspace_root=workspace,
+            approver=NeverCalledApprover(),
+        )
+
+        response = agent.chat("读取文件")
+
+        assert response.steps[0].result.ok
+        assert response.steps[0].result.data["content"] == "hello"
+        assert response.steps[0].approval == "not_required"
+
+    def test_write_tool_approved_executes_and_records_request(self, workspace):
+        approver = ScriptedApprover([ApprovalDecision.allow()])
+        llm = ScriptedLLM(
+            [
+                tool_reply(
+                    [
+                        (
+                            "write_file",
+                            {"path": "notes/todo.md", "content": "待办"},
+                        )
+                    ]
+                ),
+                final_reply("已写入"),
+            ]
+        )
+        agent = Agent(llm, workspace_root=workspace, approver=approver)
+
+        response = agent.chat("写文件")
+
+        assert (workspace / "notes" / "todo.md").read_text(
+            encoding="utf-8"
+        ) == "待办"
+        step = response.steps[0]
+        assert step.result.ok
+        assert step.approval == "approved"
+        assert len(approver.requests) == 1
+        request = approver.requests[0]
+        assert request.tool_name == "write_file"
+        assert request.target_path == str(
+            (workspace / "notes" / "todo.md").resolve()
+        )
+        assert request.arguments["path"] == "notes/todo.md"
+
+    def test_write_tool_denied_returns_failed_result_and_continues(self, workspace):
+        approver = ScriptedApprover([ApprovalDecision.deny("用户拒绝执行")])
+        llm = ScriptedLLM(
+            [
+                tool_reply(
+                    [
+                        (
+                            "write_file",
+                            {"path": "notes/todo.md", "content": "待办"},
+                        )
+                    ]
+                ),
+                final_reply("未写入"),
+            ]
+        )
+        agent = Agent(llm, workspace_root=workspace, approver=approver)
+
+        response = agent.chat("写文件")
+
+        assert not (workspace / "notes" / "todo.md").exists()
+        assert response.text == "未写入"
+        step = response.steps[0]
+        assert not step.result.ok
+        assert step.result.error == "用户拒绝执行"
+        assert step.approval == "denied"
+        roles = [m["role"] for m in agent.history()]
+        assert roles == ["system", "user", "assistant", "tool", "assistant"]
+        tool_message = agent.history()[3]
+        assert tool_message["tool_call_id"] == step.call_id
+        assert tool_message["content"] == "错误: 用户拒绝执行"
+
+    def test_missing_approver_defaults_to_deny(self, workspace):
+        llm = ScriptedLLM(
+            [
+                tool_reply(
+                    [("write_file", {"path": "a.txt", "content": "x"})]
+                ),
+                final_reply("未写入"),
+            ]
+        )
+        agent = Agent(llm, workspace_root=workspace)
+
+        response = agent.chat("写文件")
+
+        assert not (workspace / "a.txt").exists()
+        assert response.steps[0].approval == "denied"
+        assert response.steps[0].result.error == "用户拒绝执行"
+
+    def test_approver_exception_defaults_to_deny(self, workspace):
+        approver = ScriptedApprover([RuntimeError("boom")])
+        llm = ScriptedLLM(
+            [
+                tool_reply(
+                    [("write_file", {"path": "a.txt", "content": "x"})]
+                ),
+                final_reply("未写入"),
+            ]
+        )
+        agent = Agent(llm, workspace_root=workspace, approver=approver)
+
+        response = agent.chat("写文件")
+
+        assert not (workspace / "a.txt").exists()
+        assert response.steps[0].approval == "denied"
+        assert response.steps[0].result.error == "用户拒绝执行"
+
+    def test_path_escape_still_rejected_after_approval(self, workspace):
+        approver = ScriptedApprover([ApprovalDecision.allow()])
+        outside = workspace.parent / "escaped.txt"
+        if outside.exists():
+            outside.unlink()
+        llm = ScriptedLLM(
+            [
+                tool_reply(
+                    [("write_file", {"path": "../escaped.txt", "content": "x"})]
+                ),
+                final_reply("被路径边界拒绝"),
+            ]
+        )
+        agent = Agent(llm, workspace_root=workspace, approver=approver)
+
+        response = agent.chat("写入工作区之外")
+
+        step = response.steps[0]
+        assert step.approval == "approved"
+        assert not step.result.ok
+        assert step.result.error.startswith("路径超出工作区")
+        assert not outside.exists()
+
+    def test_multiple_calls_are_confirmed_individually(self, workspace):
+        approver = ScriptedApprover(
+            [ApprovalDecision.allow(), ApprovalDecision.deny("n")]
+        )
+        llm = ScriptedLLM(
+            [
+                tool_reply(
+                    [
+                        ("write_file", {"path": "a.txt", "content": "a"}),
+                        ("write_file", {"path": "b.txt", "content": "b"}),
+                    ]
+                ),
+                final_reply("一个写入一个拒绝"),
+            ]
+        )
+        agent = Agent(llm, workspace_root=workspace, approver=approver)
+
+        response = agent.chat("写两个文件")
+
+        assert (workspace / "a.txt").read_text(encoding="utf-8") == "a"
+        assert not (workspace / "b.txt").exists()
+        assert [step.approval for step in response.steps] == [
+            "approved",
+            "denied",
+        ]
+        assert [step.result.ok for step in response.steps] == [True, False]
+        assert len(approver.requests) == 2
+        roles = [m["role"] for m in agent.history()]
+        assert roles == ["system", "user", "assistant", "tool", "tool", "assistant"]
+
+    def test_edit_tool_approved_updates_file(self, workspace):
+        (workspace / "todo.md").write_text("待办", encoding="utf-8")
+        approver = ScriptedApprover([ApprovalDecision.allow()])
+        llm = ScriptedLLM(
+            [
+                tool_reply(
+                    [
+                        (
+                            "edit_file",
+                            {
+                                "path": "todo.md",
+                                "old_text": "待办",
+                                "new_text": "已完成",
+                            },
+                        )
+                    ]
+                ),
+                final_reply("已替换"),
+            ]
+        )
+        agent = Agent(llm, workspace_root=workspace, approver=approver)
+
+        response = agent.chat("替换")
+
+        assert (workspace / "todo.md").read_text(encoding="utf-8") == "已完成"
+        assert response.steps[0].approval == "approved"
 
 
 class TestRollbackAndGuard:

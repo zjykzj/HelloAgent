@@ -1,14 +1,19 @@
-"""工作区只读文件工具单测：列表、读取、搜索与边界失败结果。"""
+"""工作区文件工具单测：路径边界、读写语义、搜索与失败结果。"""
+from pathlib import Path
+
 import pytest
 
-from tools.registry import call, schemas
+from tools.paths import WorkspacePathError, resolve_workspace_path
+from tools.registry import call, requires_approval, schemas
 from tools.workspace_tools import (
     MAX_READ_LINES,
     MAX_SEARCH_MATCHES,
+    edit_file,
     list_files,
     read_file,
     register_workspace_tools,
     search_text,
+    write_file,
 )
 
 
@@ -25,9 +30,22 @@ def _outside_file(tmp_path):
 
 
 class TestToolMetadata:
-    def test_read_only_tools_registered(self, workspace):
+    def test_file_tools_registered_with_approval_flags(self, workspace):
         names = {schema["function"]["name"] for schema in schemas()}
-        assert {"count_words", "list_files", "read_file", "search_text"} <= names
+        assert {
+            "count_words",
+            "list_files",
+            "read_file",
+            "search_text",
+            "write_file",
+            "edit_file",
+        } <= names
+        assert requires_approval("list_files") is False
+        assert requires_approval("read_file") is False
+        assert requires_approval("search_text") is False
+        assert requires_approval("write_file") is True
+        assert requires_approval("edit_file") is True
+        assert requires_approval("count_words") is False
         for schema in schemas():
             assert "requires_approval" not in schema["function"]
 
@@ -72,6 +90,23 @@ class TestPathBoundary:
         assert not result.ok
         assert result.error.startswith("路径超出工作区")
 
+    def test_absolute_inside_allowed(self, tmp_path):
+        (tmp_path / "inside.txt").write_text("ok", encoding="utf-8")
+        result = read_file(tmp_path, str(tmp_path / "inside.txt"))
+        assert result.ok
+        assert result.data["content"] == "ok"
+
+    def test_empty_or_non_string_path_is_parameter_error(self, tmp_path):
+        with pytest.raises(WorkspacePathError, match="参数错误"):
+            resolve_workspace_path(tmp_path, "")
+        with pytest.raises(WorkspacePathError, match="参数错误"):
+            resolve_workspace_path(tmp_path, 123)  # type: ignore[arg-type]
+
+    def test_resolve_returns_canonical_path_inside_root(self, tmp_path):
+        (tmp_path / "sub").mkdir()
+        resolved = resolve_workspace_path(tmp_path, "sub/../sub")
+        assert resolved == (tmp_path / "sub").resolve()
+
 
 class TestListFiles:
     def test_lists_entries_sorted_with_types(self, workspace):
@@ -105,7 +140,8 @@ class TestListFiles:
         assert not not_dir.ok and not_dir.error.startswith("列出失败: 不是目录:")
 
     def test_outside_path_rejected(self, workspace, tmp_path):
-        result = list_files(workspace, str(tmp_path.parent))
+        outside = tmp_path.parent
+        result = list_files(workspace, str(outside))
         assert not result.ok
         assert result.error.startswith("路径超出工作区")
 
@@ -255,7 +291,7 @@ class TestSearchText:
         assert result.ok
         assert len(result.data["matches"]) == 1
 
-    def test_symlink_outside_is_skipped(self, workspace):
+    def test_symlink_outside_is_skipped(self, workspace, tmp_path):
         outside = _outside_file(workspace)
         link = workspace / "link.txt"
         try:
@@ -265,3 +301,88 @@ class TestSearchText:
         result = search_text(workspace, "secret")
         assert result.ok
         assert result.data["matches"] == []
+
+
+class TestWriteFile:
+    def test_creates_parent_dirs_and_writes_utf8(self, workspace):
+        result = call(
+            "write_file",
+            {"path": "notes/todo.md", "content": "待办"},
+        )
+        assert result.ok
+        assert result.data == {"path": "notes/todo.md", "bytes": 6}
+        assert (workspace / "notes" / "todo.md").read_text(
+            encoding="utf-8"
+        ) == "待办"
+
+    def test_overwrites_existing_file(self, workspace):
+        target = workspace / "a.txt"
+        target.write_text("old", encoding="utf-8")
+        result = write_file(workspace, "a.txt", "new")
+        assert result.ok
+        assert target.read_text(encoding="utf-8") == "new"
+
+    def test_outside_write_rejected_without_side_effect(self, workspace, tmp_path):
+        outside = tmp_path.parent / "escaped.txt"
+        if outside.exists():
+            outside.unlink()
+        result = write_file(workspace, "../escaped.txt", "x")
+        assert not result.ok
+        assert result.error.startswith("路径超出工作区")
+        assert not outside.exists()
+
+    def test_directory_or_non_string_content_failure(self, workspace):
+        (workspace / "dir").mkdir()
+        dir_result = write_file(workspace, "dir", "x")
+        assert not dir_result.ok
+        assert dir_result.error.startswith("写入失败: 不是文件:")
+        type_result = write_file(workspace, "a.txt", 123)  # type: ignore[arg-type]
+        assert not type_result.ok
+        assert type_result.error.startswith("参数错误:")
+
+
+class TestEditFile:
+    def test_replaces_unique_match(self, workspace):
+        (workspace / "todo.md").write_text(
+            "待办\n其他", encoding="utf-8"
+        )
+        result = call(
+            "edit_file",
+            {"path": "todo.md", "old_text": "待办", "new_text": "已完成"},
+        )
+        assert result.ok
+        assert result.data == {"path": "todo.md", "replaced": 1}
+        assert (workspace / "todo.md").read_text(
+            encoding="utf-8"
+        ) == "已完成\n其他"
+
+    def test_missing_or_multiple_matches_fail_unchanged(self, workspace):
+        target = workspace / "a.txt"
+        target.write_text("x x", encoding="utf-8")
+        missing = edit_file(workspace, "a.txt", "y", "z")
+        assert not missing.ok
+        assert missing.error == "替换失败: 未找到匹配的原文"
+        multiple = edit_file(workspace, "a.txt", "x", "y")
+        assert not multiple.ok
+        assert multiple.error == "替换失败: 原文匹配到多处，请提供更精确的原文"
+        assert target.read_text(encoding="utf-8") == "x x"
+
+    def test_empty_old_text_and_missing_file(self, workspace):
+        (workspace / "a.txt").write_text("x", encoding="utf-8")
+        empty = edit_file(workspace, "a.txt", "", "y")
+        assert not empty.ok
+        assert empty.error.startswith("参数错误:")
+        missing = edit_file(workspace, "missing.txt", "x", "y")
+        assert not missing.ok
+        assert missing.error.startswith("替换失败: 路径不存在:")
+
+    def test_non_utf8_failure(self, workspace):
+        (workspace / "bin.dat").write_bytes(b"\xff\xfe")
+        result = edit_file(workspace, "bin.dat", "a", "b")
+        assert not result.ok
+        assert result.error == "替换失败: 文件不是 UTF-8 文本"
+
+    def test_outside_path_rejected(self, workspace):
+        result = edit_file(workspace, "../outside.txt", "a", "b")
+        assert not result.ok
+        assert result.error.startswith("路径超出工作区")

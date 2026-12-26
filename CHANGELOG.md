@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Workspace root configuration**: `Settings.workspace_root` accepts `HELLOAGENT_WORKSPACE` or an explicit workspace path, validated as an existing directory and resolved to a fixed absolute path.
 - **Read-only workspace file tools**: `list_files`, `read_file`, and `search_text` operate only inside a configured workspace root, with bounded results and path-escape rejection.
+- **Write tools and approval layer**: `write_file` and `edit_file` require per-call confirmation via `ToolSpec.requires_approval`, `ApprovalRequest` / `ApprovalDecision`, and a default-deny approver policy; denials become paired failed tool results.
 
 ## [1.0.0] - 2026-12-26
 

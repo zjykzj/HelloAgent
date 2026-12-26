@@ -92,6 +92,57 @@ SEARCH_TEXT_SPEC = ToolSpec(
     },
 )
 
+WRITE_FILE_SPEC = ToolSpec(
+    name="write_file",
+    description=(
+        "在工作区内创建或覆盖文件。需要写入或整体更新文件内容时使用；"
+        "执行前会请求用户确认。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "path": {
+                "type": "string",
+                "description": "工作区内的目标文件路径",
+            },
+            "content": {
+                "type": "string",
+                "description": "要写入的完整文本",
+            },
+        },
+        "required": ["path", "content"],
+    },
+    requires_approval=True,
+)
+
+EDIT_FILE_SPEC = ToolSpec(
+    name="edit_file",
+    description=(
+        "在工作区内按精确原文替换文件中的文本。需要修改文件中的一小段内容时使用；"
+        "原文必须唯一匹配；执行前会请求用户确认。"
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "path": {
+                "type": "string",
+                "description": "工作区内的目标文件路径",
+            },
+            "old_text": {
+                "type": "string",
+                "description": "要匹配的原文，必须是非空字符串",
+            },
+            "new_text": {
+                "type": "string",
+                "description": "替换后的文本，可为空字符串",
+            },
+        },
+        "required": ["path", "old_text", "new_text"],
+    },
+    requires_approval=True,
+)
+
+
 def _is_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
@@ -259,6 +310,74 @@ def search_text(
     return ToolResult.success({"matches": matches, "has_more": has_more})
 
 
+def write_file(workspace_root: Path, path: str, content: str) -> ToolResult:
+    """在工作区内创建或覆盖文件（执行前由核心取得确认）。"""
+    root = Path(workspace_root).resolve()
+    try:
+        target = resolve_workspace_path(root, path)
+    except WorkspacePathError as exc:
+        return ToolResult.failure(str(exc))
+
+    if not isinstance(content, str):
+        return ToolResult.failure("参数错误: content 必须是字符串")
+    if target.exists() and target.is_dir():
+        return ToolResult.failure(f"写入失败: 不是文件: {path}")
+
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    except OSError as exc:
+        return ToolResult.failure(f"写入失败: {exc}")
+    return ToolResult.success(
+        {
+            "path": _display_path(root, target),
+            "bytes": len(content.encode("utf-8")),
+        }
+    )
+
+
+def edit_file(
+    workspace_root: Path,
+    path: str,
+    old_text: str,
+    new_text: str,
+) -> ToolResult:
+    """按精确原文替换工作区内文件中的文本（执行前由核心取得确认）。"""
+    root = Path(workspace_root).resolve()
+    try:
+        target = resolve_workspace_path(root, path)
+    except WorkspacePathError as exc:
+        return ToolResult.failure(str(exc))
+
+    if not isinstance(old_text, str) or not old_text:
+        return ToolResult.failure("参数错误: old_text 必须是非空字符串")
+    if not isinstance(new_text, str):
+        return ToolResult.failure("参数错误: new_text 必须是字符串")
+    if not target.exists():
+        return ToolResult.failure(f"替换失败: 路径不存在: {path}")
+    if not target.is_file():
+        return ToolResult.failure(f"替换失败: 不是文件: {path}")
+
+    try:
+        text = target.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return ToolResult.failure("替换失败: 文件不是 UTF-8 文本")
+    except OSError as exc:
+        return ToolResult.failure(f"替换失败: {exc}")
+
+    occurrences = text.count(old_text)
+    if occurrences == 0:
+        return ToolResult.failure("替换失败: 未找到匹配的原文")
+    if occurrences > 1:
+        return ToolResult.failure("替换失败: 原文匹配到多处，请提供更精确的原文")
+
+    try:
+        target.write_text(text.replace(old_text, new_text, 1), encoding="utf-8")
+    except OSError as exc:
+        return ToolResult.failure(f"替换失败: {exc}")
+    return ToolResult.success({"path": _display_path(root, target), "replaced": 1})
+
+
 def workspace_tools(workspace_root: Path) -> list[tuple[ToolSpec, Callable[..., ToolResult]]]:
     """创建工作区文件工具：绑定固定根目录，返回 (spec, fn) 列表。"""
     root = Path(workspace_root)
@@ -266,10 +385,12 @@ def workspace_tools(workspace_root: Path) -> list[tuple[ToolSpec, Callable[..., 
         (LIST_FILES_SPEC, partial(list_files, root)),
         (READ_FILE_SPEC, partial(read_file, root)),
         (SEARCH_TEXT_SPEC, partial(search_text, root)),
+        (WRITE_FILE_SPEC, partial(write_file, root)),
+        (EDIT_FILE_SPEC, partial(edit_file, root)),
     ]
 
 
 def register_workspace_tools(workspace_root: Path) -> None:
-    """在启动时按工作区根目录注册只读文件工具。"""
+    """在启动时按工作区根目录注册全部文件工具。"""
     for spec, fn in workspace_tools(workspace_root):
         register(spec, fn)

@@ -3,7 +3,7 @@ import pytest
 
 from tools import registry as registry_module
 from tools.count_words import count_words
-from tools.registry import call, register, schemas
+from tools.registry import call, register, requires_approval, schemas
 from tools.spec import (
     MAX_RESULT_CHARS,
     TRUNCATE_MARKER,
@@ -134,6 +134,23 @@ class TestRegistry:
         assert result.truncated is False
         assert result.data == {"value": 1}
 
+    def test_requires_approval_metadata_and_schema_projection(self):
+        spec = ToolSpec(
+            name="__test_approval__",
+            description="needs approval",
+            parameters={"type": "object", "properties": {}},
+            requires_approval=True,
+        )
+        register(spec, lambda: ToolResult.success({}))
+
+        assert requires_approval("__test_approval__") is True
+        assert requires_approval("count_words") is False
+        assert requires_approval("NoSuchTool") is False
+        schema = next(
+            s for s in schemas() if s["function"]["name"] == "__test_approval__"
+        )
+        assert "requires_approval" not in schema["function"]
+
 
 class TestCountWords:
     def test_builtin_tool_set(self):
@@ -143,6 +160,7 @@ class TestCountWords:
             assert schema["type"] == "function"
             assert schema["function"]["parameters"]["type"] == "object"
             assert "read_only" not in schema["function"]
+            assert "requires_approval" not in schema["function"]
 
     def test_count_words_basic(self):
         result = count_words("the quick brown fox")

@@ -10,11 +10,12 @@ TRUNCATE_MARKER = "\n...[已截断]"
 
 @dataclass(frozen=True)
 class ToolSpec:
-    """工具的元数据契约：名字、描述与参数 JSON Schema。"""
+    """工具的元数据契约：名字、描述、参数 JSON Schema 与确认要求。"""
 
     name: str
     description: str
     parameters: dict
+    requires_approval: bool = False
 
 
 @dataclass
