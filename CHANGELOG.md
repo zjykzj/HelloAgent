@@ -9,10 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Workspace root configuration**: `Settings.workspace_root` accepts `HELLOAGENT_WORKSPACE` or an explicit workspace path, validated as an existing directory and resolved to a fixed absolute path.
-- **Read-only workspace file tools**: `list_files`, `read_file`, and `search_text` operate only inside a configured workspace root, with bounded results and path-escape rejection.
-- **Write tools and approval layer**: `write_file` and `edit_file` require per-call confirmation via `ToolSpec.requires_approval`, `ApprovalRequest` / `ApprovalDecision`, and a default-deny approver policy; denials become paired failed tool results.
-- **Workspace CLI and terminal confirmation**: `--workspace` selects the workspace root, startup displays it, and the terminal approver prompts per call with default-deny semantics.
+- **Workspace file tools**: `list_files`, `read_file`, `search_text`, `write_file`, and `edit_file` operate only inside a configured workspace root, with per-call user confirmation before writes and failure results for path escapes.
+- **Permission and approval unit**: `ToolSpec.requires_approval`, a default-deny approver interface, and interactive terminal confirmation using `ApprovalRequest` / `ApprovalDecision` contracts.
+- **Workspace and confirmation CLI**: `--workspace` and `HELLOAGENT_WORKSPACE` select the workspace root; startup displays it, and confirmation prompts default to deny.
+- **Course topic 02**: workspace Agent course under `docs/02-workspace-agent/` with six-unit architecture, glossary, test matrix, and acceptance checklist.
+
+### Changed
+
+- **Agent facade and loop**: `Agent` accepts `workspace_root` and `approver`; write-tool denials become paired failed tool results (`approval="denied"`) without rollback, while existing `count_words` behavior remains compatible.
+- **Configuration and startup**: `Settings.workspace_root` is resolved and validated at startup; startup assembly registers workspace tools, creates the model client, and injects the terminal approver.
 
 ## [1.0.0] - 2026-12-26
 
