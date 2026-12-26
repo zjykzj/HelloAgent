@@ -1,0 +1,31 @@
+/* Keep documentation text selectable and copyable. */
+html,
+body,
+.vp-doc,
+.vp-doc * {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Make the selection highlight visible in both light and dark themes. */
+::selection {
+  background: rgba(99, 102, 241, 0.28);
+}
+
+html.dark ::selection {
+  background: rgba(139, 147, 248, 0.42);
+}
+
+/* Allow selecting text inside the Mermaid zoom dialog at 1x.
+   When zoomed in, dragging is used to pan instead. */
+.mz-stage {
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: default;
+}
+
+.mz-stage.mz-scaled {
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: grab;
+}

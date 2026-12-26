@@ -5,6 +5,12 @@ theme:
   name: smzhbook
   include_search_page: false
 
+extra_javascript:
+  - js/mermaid-compat.js
+
+extra_css:
+  - css/docs.css
+
 nav:
   - 课程总览: index.md
   - 01 最小 Agent 实现:
