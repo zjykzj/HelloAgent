@@ -108,7 +108,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 
 - v1.0.0：最小 Agent，已于 2026-12-26 发布。
 - v2.0.0：工作区 Agent，已于 2026-12-26 发布。
-- v3.0.0：有记忆的 Agent，开发检查点已完成至 `v3.0.0-alpha.11`，正式发布等待人工验收。
+- v3.0.0：有记忆的 Agent，已于 2026-12-27 发布。
 
 检查点见 [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1)、[ROADMAP v2.0.0](https://github.com/zjykzj/HelloAgent/issues/3) 与 [ROADMAP v3.0.0](https://github.com/zjykzj/HelloAgent/issues/4)。
 
