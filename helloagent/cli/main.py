@@ -14,6 +14,7 @@ except ImportError:  # pragma: no cover - platform-dependent
 
 from helloagent.agent import Agent, AgentError
 from helloagent.cli.terminal_approver import TerminalApprover
+from helloagent.cli.transcript import render_session_transcript
 from helloagent.config import ConfigError, Settings, load_settings
 from helloagent.context import WARNING_PERCENT
 from helloagent.llm import LLMError
@@ -65,6 +66,17 @@ def _print_startup_header(
             f"HelloAgent · {settings.model} · "
             f"{settings.workspace_root}{suffix}\n\n"
         )
+    out.flush()
+
+
+def _print_resumed_transcript(session_data: SessionData) -> None:
+    rendered = render_session_transcript(
+        session_data.messages, session_data.compaction
+    )
+    if not rendered:
+        return
+    out = sys.stdout
+    out.write(rendered + "\n\n")
     out.flush()
 
 
@@ -391,6 +403,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         initial_compaction=session_data.compaction,
     )
     _print_startup_header(settings, session_id)
+    _print_resumed_transcript(session_data)
 
     save_session = None
     if store is not None and session_id is not None:
