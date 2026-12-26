@@ -1,4 +1,4 @@
-"""v2.0 工作区 Agent 交互式 CLI。"""
+"""v3.0 有记忆的 Agent 交互式 CLI。"""
 from __future__ import annotations
 
 import argparse
@@ -15,7 +15,8 @@ from helloagent.agent import Agent, AgentError
 from helloagent.cli.terminal_approver import TerminalApprover
 from helloagent.config import ConfigError, Settings, load_settings
 from helloagent.llm import LLMError
-from helloagent.startup import build_agent
+from helloagent.session import SessionError
+from helloagent.startup import build_agent, load_session
 
 _PROMPT = "› "
 _COLOR_PROMPT = f"\033[1;36m{_PROMPT}\033[0m"
@@ -39,17 +40,21 @@ def _prompt_for(out: TextIO, terminal_input: bool) -> str:
     return _PROMPT
 
 
-def _print_startup_header(settings: Settings) -> None:
+def _print_startup_header(
+    settings: Settings,
+    session_id: str | None = None,
+) -> None:
     out = sys.stdout
+    suffix = f" · 会话: {session_id}" if session_id is not None else ""
     if _supports_color(out):
         out.write(
             f"\033[1mHelloAgent\033[0m · {settings.model} · "
-            f"{settings.workspace_root}\n\n"
+            f"{settings.workspace_root}{suffix}\n\n"
         )
     else:
         out.write(
             f"HelloAgent · {settings.model} · "
-            f"{settings.workspace_root}\n\n"
+            f"{settings.workspace_root}{suffix}\n\n"
         )
     out.flush()
 
@@ -74,6 +79,7 @@ def run_chat(
     input_fn: Callable[[], str] | None = None,
     output: TextIO | None = None,
     error: TextIO | None = None,
+    save_session: Callable[[list[dict]], None] | None = None,
 ) -> int:
     """运行交互输入循环；返回进程退出码。"""
     reader = input if input_fn is None else input_fn
@@ -89,6 +95,15 @@ def run_chat(
         out.write(_PROMPT)
         out.flush()
         return reader()
+
+    def save_current() -> None:
+        if save_session is None:
+            return
+        try:
+            save_session(agent.conversation_messages())
+        except SessionError as exc:
+            err.write(f"会话保存错误: {exc}\n")
+            err.flush()
 
     try:
         while True:
@@ -115,11 +130,13 @@ def run_chat(
             except (LLMError, AgentError, ValueError) as exc:
                 err.write(f"错误: {exc}\n")
                 err.flush()
+                save_current()
                 continue
 
             if response.text:
                 out.write(response.text + "\n\n")
                 out.flush()
+            save_current()
     except KeyboardInterrupt:
         out.write("\n")
         out.flush()
@@ -127,15 +144,21 @@ def run_chat(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """解析参数、加载配置、构建 Agent 并启动交互循环。"""
+    """解析参数、加载配置与会话、构建 Agent 并启动交互循环。"""
     parser = argparse.ArgumentParser(
-        prog="helloagent", description="HelloAgent 工作区 Agent"
+        prog="helloagent", description="HelloAgent 有记忆的 Agent"
     )
     parser.add_argument(
         "--workspace",
         metavar="DIR",
         default=None,
         help="工作区根目录（默认当前目录）",
+    )
+    parser.add_argument(
+        "--session",
+        metavar="NAME",
+        default=None,
+        help="会话名（指定时加载并保存会话；省略则为临时会话）",
     )
     args = parser.parse_args(argv)
 
@@ -145,7 +168,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"配置错误: {exc}", file=sys.stderr)
         return 1
 
+    try:
+        store, initial_history = load_session(settings, args.session)
+    except SessionError as exc:
+        print(f"会话错误: {exc}", file=sys.stderr)
+        return 1
+
     approver = TerminalApprover()
-    agent = build_agent(settings, approver=approver)
-    _print_startup_header(settings)
-    return run_chat(agent)
+    agent = build_agent(
+        settings,
+        approver=approver,
+        initial_history=initial_history,
+    )
+    _print_startup_header(settings, args.session)
+
+    save_session = None
+    if store is not None and args.session is not None:
+        def save_session(messages: list[dict]) -> None:
+            store.save(args.session, settings.workspace_root, messages)
+
+    return run_chat(agent, save_session=save_session)
