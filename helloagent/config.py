@@ -19,14 +19,7 @@ class Settings:
     api_key: str
     base_url: str = "https://api.deepseek.com"
     model: str = "deepseek-flash"
-    disable_thinking: bool = True
-    temperature: float = 0.7
-    max_tokens: int = 2048
-    max_tool_rounds: int = 10
-
-
-_TRUE_VALUES = {"1", "true", "yes", "on"}
-_FALSE_VALUES = {"0", "false", "no", "off"}
+    max_rounds: int = 10
 
 
 def _get(env: Mapping[str, str], name: str, default: str) -> str:
@@ -34,33 +27,6 @@ def _get(env: Mapping[str, str], name: str, default: str) -> str:
     if value is None or not value.strip():
         return default
     return value.strip()
-
-
-def _parse_bool(env: Mapping[str, str], name: str, default: bool) -> bool:
-    raw = env.get(name)
-    if raw is None or not raw.strip():
-        return default
-    value = raw.strip().lower()
-    if value in _TRUE_VALUES:
-        return True
-    if value in _FALSE_VALUES:
-        return False
-    raise ConfigError(
-        f"{name} 取值非法：{raw!r}，应为 1/0、true/false、yes/no 或 on/off。"
-    )
-
-
-def _parse_float(env: Mapping[str, str], name: str, default: float) -> float:
-    raw = env.get(name)
-    if raw is None or not raw.strip():
-        return default
-    try:
-        value = float(raw.strip())
-    except ValueError as exc:
-        raise ConfigError(f"{name} 必须是数字：{raw!r}") from exc
-    if value < 0:
-        raise ConfigError(f"{name} 必须大于等于 0：{raw!r}")
-    return value
 
 
 def _parse_positive_int(env: Mapping[str, str], name: str, default: int) -> int:
@@ -90,8 +56,5 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         api_key=api_key,
         base_url=_get(env, "DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
         model=_get(env, "DEEPSEEK_MODEL", "deepseek-flash"),
-        disable_thinking=_parse_bool(env, "DEEPSEEK_DISABLE_THINKING", True),
-        temperature=_parse_float(env, "DEEPSEEK_TEMPERATURE", 0.7),
-        max_tokens=_parse_positive_int(env, "DEEPSEEK_MAX_TOKENS", 2048),
-        max_tool_rounds=_parse_positive_int(env, "MAX_TOOL_ROUNDS", 10),
+        max_rounds=_parse_positive_int(env, "MAX_ROUNDS", 10),
     )

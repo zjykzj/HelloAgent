@@ -10,6 +10,7 @@ from tools.spec import ToolResult
 class ToolCallRecord:
     """一次工具调用的过程记录。"""
 
+    call_id: str
     name: str
     arguments: dict
     result: ToolResult

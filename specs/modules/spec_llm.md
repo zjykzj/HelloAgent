@@ -1,6 +1,6 @@
 # Module Spec: LLM 客户端（llm）
 
-> **Version:** v1.0 | **Last Updated:** 2026-12-19
+> **Version:** v2.0 | **Last Updated:** 2026-12-26
 
 ## 1. 职责
 
@@ -20,7 +20,7 @@ class ToolCall:
 
 
 @dataclass
-class LLMReply:
+class ModelReply:
     raw: dict
     text: str = ""
     tool_calls: list[ToolCall] = field(default_factory=list)
@@ -32,24 +32,23 @@ class LLMError(Exception):
 
 class LLMClient:
     def __init__(self, settings: Settings) -> None: ...
-    def complete(self, messages: list[dict], tools: list[dict]) -> LLMReply: ...
+    def complete(self, messages: list[dict], tools: list[dict]) -> ModelReply: ...
 ```
 
 ## 3. 构造约定
 
 - 使用 `Settings` 中的 `api_key`、`base_url` 构造 `openai.OpenAI(api_key=..., base_url=..., max_retries=2)`；
 - 不缓存全局客户端，不在构造阶段读取 `.env`；
-- 模型、采样参数与思考模式选项来自 `Settings`。
+- 模型名来自 `Settings.model`。
 
 ## 4. `complete` 行为
 
 ### 4.1 请求参数
 
-- 请求字段：`model`、`messages`、`temperature`、`max_tokens`；
+- 请求字段：`model`、`messages`；
 - **非流式**调用，不设置 `stream`；
 - 当 `tools` 非空时附加 `tools=tools` 与 `tool_choice="auto"`；`tools` 为空时省略这两个字段；
-- 当 `settings.disable_thinking` 为 `True` 时附加
-  `extra_body={"thinking": {"type": "disabled"}}`。
+- 不附加采样参数或厂商专属扩展参数。
 
 ### 4.2 回复解析
 

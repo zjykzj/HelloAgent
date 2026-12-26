@@ -76,43 +76,43 @@ def test_text_reply_and_request_kwargs(monkeypatch):
     assert reply.raw == {"role": "assistant", "content": "你好"}
 
     kwargs = holder["client"].calls[0]
-    assert kwargs["model"] == "deepseek-flash"
-    assert kwargs["messages"] == messages
-    assert kwargs["temperature"] == 0.7
-    assert kwargs["max_tokens"] == 2048
+    assert kwargs == {
+        "model": "deepseek-flash",
+        "messages": messages,
+    }
     assert "stream" not in kwargs
     assert "tools" not in kwargs
     assert "tool_choice" not in kwargs
-    assert kwargs["extra_body"] == {"thinking": {"type": "disabled"}}
+    assert "temperature" not in kwargs
+    assert "max_tokens" not in kwargs
+    assert "extra_body" not in kwargs
 
 
-def test_tools_kwargs_and_thinking_switch(monkeypatch):
-    settings = Settings(api_key="k", disable_thinking=False)
-    client, holder = _make_client(monkeypatch, _response("ok"), settings=settings)
-    tools = [{"type": "function", "function": {"name": "Read"}}]
+def test_tools_kwargs(monkeypatch):
+    client, holder = _make_client(monkeypatch, _response("ok"))
+    tools = [{"type": "function", "function": {"name": "count_words"}}]
 
     client.complete([{"role": "user", "content": "hi"}], tools)
 
     kwargs = holder["client"].calls[0]
     assert kwargs["tools"] == tools
     assert kwargs["tool_choice"] == "auto"
-    assert "extra_body" not in kwargs
 
 
 def test_tool_call_parsing_and_raw_message(monkeypatch):
     response = _response(
-        tool_calls=[_raw_call("call_1", "Read", '{"file_path": "a.txt"}')]
+        tool_calls=[_raw_call("call_1", "count_words", '{"text": "hello world"}')]
     )
     client, _ = _make_client(monkeypatch, response)
 
-    reply = client.complete([{"role": "user", "content": "read"}], [])
+    reply = client.complete([{"role": "user", "content": "count"}], [])
 
     assert reply.text == ""
     assert len(reply.tool_calls) == 1
     call = reply.tool_calls[0]
     assert call.id == "call_1"
-    assert call.name == "Read"
-    assert call.arguments == {"file_path": "a.txt"}
+    assert call.name == "count_words"
+    assert call.arguments == {"text": "hello world"}
     assert reply.raw == {
         "role": "assistant",
         "tool_calls": [
@@ -120,9 +120,9 @@ def test_tool_call_parsing_and_raw_message(monkeypatch):
                 "id": "call_1",
                 "type": "function",
                 "function": {
-                    "name": "Read",
+                    "name": "count_words",
                     "arguments": json.dumps(
-                        {"file_path": "a.txt"}, ensure_ascii=False
+                        {"text": "hello world"}, ensure_ascii=False
                     ),
                 },
             }
@@ -132,29 +132,29 @@ def test_tool_call_parsing_and_raw_message(monkeypatch):
 
 def test_text_and_multiple_tool_calls(monkeypatch):
     response = _response(
-        content="先查一下",
+        content="先统计一下",
         tool_calls=[
-            _raw_call("c1", "Glob", '{"pattern": "**/*.py"}'),
-            _raw_call(None, "Grep", '{"pattern": "TODO"}'),
+            _raw_call("c1", "count_words", '{"text": "one two"}'),
+            _raw_call(None, "count_words", '{"text": "three"}'),
         ],
     )
     client, _ = _make_client(monkeypatch, response)
 
-    reply = client.complete([{"role": "user", "content": "find"}], [])
+    reply = client.complete([{"role": "user", "content": "count"}], [])
 
-    assert reply.text == "先查一下"
+    assert reply.text == "先统计一下"
     assert [c.id for c in reply.tool_calls] == ["c1", "call_1"]
-    assert [c.name for c in reply.tool_calls] == ["Glob", "Grep"]
-    assert reply.raw["content"] == "先查一下"
+    assert [c.name for c in reply.tool_calls] == ["count_words", "count_words"]
+    assert reply.raw["content"] == "先统计一下"
     assert len(reply.raw["tool_calls"]) == 2
 
 
 def test_invalid_json_arguments_degrade_to_empty_dict(monkeypatch):
     client, _ = _make_client(
         monkeypatch,
-        _response(tool_calls=[_raw_call("c1", "Read", "{bad")]),
+        _response(tool_calls=[_raw_call("c1", "count_words", "{bad")]),
     )
-    reply = client.complete([{"role": "user", "content": "read"}], [])
+    reply = client.complete([{"role": "user", "content": "count"}], [])
     assert reply.tool_calls[0].arguments == {}
     assert reply.raw["tool_calls"][0]["function"]["arguments"] == "{}"
 
@@ -162,9 +162,9 @@ def test_invalid_json_arguments_degrade_to_empty_dict(monkeypatch):
 def test_non_object_json_arguments_degrade_to_empty_dict(monkeypatch):
     client, _ = _make_client(
         monkeypatch,
-        _response(tool_calls=[_raw_call("c1", "Read", "[1, 2]")]),
+        _response(tool_calls=[_raw_call("c1", "count_words", "[1, 2]")]),
     )
-    reply = client.complete([{"role": "user", "content": "read"}], [])
+    reply = client.complete([{"role": "user", "content": "count"}], [])
     assert reply.tool_calls[0].arguments == {}
 
 

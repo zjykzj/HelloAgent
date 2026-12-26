@@ -6,32 +6,31 @@ import platform
 from pathlib import Path
 from typing import Protocol
 
-from helloagent.llm import LLMReply
+from helloagent.llm import ModelReply
 from helloagent.types import AgentResponse, ToolCallRecord
-from tools.registry import call, get_schemas
-from tools.spec import ToolResult
+from tools.registry import call, schemas
+from tools.spec import TRUNCATE_MARKER, ToolResult
 
 
 class LLMBackend(Protocol):
     """Agent 需要的最小模型接口。"""
 
-    def complete(self, messages: list[dict], tools: list[dict]) -> LLMReply: ...
+    def complete(self, messages: list[dict], tools: list[dict]) -> ModelReply: ...
 
 
 class AgentError(Exception):
-    """编排层异常（如达到最大工具调用轮数）。"""
+    """编排层异常（如达到最大轮数）。"""
 
 
-BASE_SYSTEM_PROMPT = """你是 HelloAgent，一个运行在命令行里的编程助手。
+BASE_SYSTEM_PROMPT = """你是 HelloAgent，一个运行在命令行里的助手。
 
 当前工作目录: {cwd}
 操作系统: {platform}
 
 行为规则:
-1. 使用提供的工具完成任务：读取文件用 Read，查找文件用 Glob，搜索内容用 Grep。
-2. 不确定文件内容时先使用工具查看，不要凭空猜测。
-3. 工具返回错误时，向用户解释原因并尝试换一种做法。
-4. 回答简洁，使用中文。"""
+1. 统计文本中的单词数量时使用 count_words 工具。
+2. 工具返回错误时，向用户解释原因并尝试换一种做法。
+3. 回答简洁，使用中文。"""
 
 
 def build_system_prompt(cwd: Path | None = None) -> str:
@@ -49,14 +48,14 @@ class Agent:
         self,
         llm: LLMBackend,
         *,
-        max_tool_rounds: int = 10,
+        max_rounds: int = 10,
         cwd: Path | None = None,
         system_prompt: str | None = None,
     ) -> None:
-        if max_tool_rounds <= 0:
-            raise ValueError("max_tool_rounds 必须是正整数")
+        if max_rounds <= 0:
+            raise ValueError("max_rounds 必须是正整数")
         self._llm = llm
-        self._max_tool_rounds = max_tool_rounds
+        self._max_rounds = max_rounds
         self._system_prompt = (
             system_prompt if system_prompt is not None else build_system_prompt(cwd)
         )
@@ -78,8 +77,8 @@ class Agent:
         steps: list[ToolCallRecord] = []
 
         try:
-            for _ in range(self._max_tool_rounds):
-                reply = self._llm.complete(self._history, get_schemas())
+            for _ in range(self._max_rounds):
+                reply = self._llm.complete(self._history, schemas())
                 self._history.append(reply.raw)
 
                 if not reply.tool_calls:
@@ -89,6 +88,7 @@ class Agent:
                     result = call(tool_call.name, tool_call.arguments)
                     steps.append(
                         ToolCallRecord(
+                            call_id=tool_call.id,
                             name=tool_call.name,
                             arguments=tool_call.arguments,
                             result=result,
@@ -105,9 +105,7 @@ class Agent:
             del self._history[start:]
             raise
 
-        raise AgentError(
-            f"达到最大工具调用轮数({self._max_tool_rounds})，已中止"
-        )
+        raise AgentError(f"达到最大轮数({self._max_rounds})，已中止")
 
     def history(self) -> list[dict]:
         """返回当前消息历史副本（测试与调试用）。"""
@@ -117,8 +115,15 @@ class Agent:
 def _serialize(result: ToolResult) -> str:
     """工具结果转成回传给 LLM 的文本。"""
     if result.ok:
-        try:
-            return json.dumps(result.data, ensure_ascii=False)
-        except (TypeError, ValueError):
-            return str(result.data)
-    return f"错误: {result.error}"
+        if result.truncated and isinstance(result.data, str):
+            text = result.data
+        else:
+            try:
+                text = json.dumps(result.data, ensure_ascii=False)
+            except (TypeError, ValueError):
+                text = str(result.data)
+    else:
+        text = f"错误: {result.error}"
+    if result.truncated and TRUNCATE_MARKER not in text:
+        text += TRUNCATE_MARKER
+    return text

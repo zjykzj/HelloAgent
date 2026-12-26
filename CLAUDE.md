@@ -2,10 +2,10 @@
 
 ## Quick Reference(Read First)
 
-- **工程定位**:HelloAgent —— 用 Python 从零实现的迷你 Claude Code CLI,按 Claude Code 的可观察行为学习基础 Agent 能力
+- **工程定位**:HelloAgent —— 按《构建 Agent》课程主题 01 实现的最小 Agent CLI,用 Python 从零实现
 - **架构红线**:依赖单向 `helloagent/cli/ → helloagent/ → tools/__init__.py(网关) → 各工具文件`,禁止反向;tools/ 零框架依赖;core 前端无关;不预留未实现阶段的目录或空壳
 - **契约权威**:`specs/`(WHAT:interfaces/、HOW:modules/、Why:architecture.md)——改动契约走 SDD(spec 先行,见 §Spec Maintenance)
-- **验收清单**:`docs/practice/v1.0/scenarios.md`
+- **验收清单**:`docs/01-minimal-agent/08-assembly-and-testing.md`
 - **测试**:`python -m pytest tests/ -v`(假 LLM,不调真实 API;必须在项目根目录执行)
 - **启动**:`python -m helloagent`(项目根目录;v1.0 无命令行参数)
 - **新增工具**:`tools/` 新文件(函数 + `TOOL = ToolSpec(name=..., description=..., parameters=...)` + `register(TOOL, fn)`),并在 `tools/__init__.py` 中 import
@@ -16,14 +16,14 @@
 ## Project Overview
 
 HelloAgent 是一个学习型 Agent 工程:LLM(DeepSeek,OpenAI 兼容协议)作为编排层,
-通过 Function Calling 调用应用层只读工具;v1.0 是一个完整、独立、可运行的最小 Agent 程序。
+通过 Function Calling 调用应用层纯计算工具;v1.0 是一个完整、独立、可运行的最小 Agent 程序。
 
 当前能力(v1.0):
 
 - 配置读取与校验:`.env` / 环境变量、默认值、缺失或非法值抛 `ConfigError`;
 - 非流式 LLM 客户端:解析文本与 `tool_calls`,非法参数 JSON 降级为 `{}`,失败包装为 `LLMError`;
-- 工具契约与网关:`ToolSpec` / `ToolResult`、注册、Schema 汇总、按名调度、统一失败兜底;
-- 只读工具:`Read`、`Glob`、`Grep`,带参数校验、路径解析与输出截断;
+- 工具契约与网关:`ToolSpec` / `ToolResult`、注册、Schema 汇总、按名调度、统一失败兜底与结果截断;
+- 内置纯计算工具:`count_words`,带参数校验;结果超长时由网关截断并标记;
 - Agent 循环:系统提示词、进程内消息历史、多步工具调用、最大轮数护栏、失败回滚;
 - 最小 CLI:`python -m helloagent`,输入循环、`exit` / `quit` / EOF、最终回复与错误恢复;
 - 假 LLM 单元测试。
@@ -35,7 +35,7 @@ HelloAgent 是一个学习型 Agent 工程:LLM(DeepSeek,OpenAI 兼容协议)作�
 `specs/` 是契约的权威定义(单一事实源):
 
 - interfaces/(WHAT):工具契约 + 网关协议、Agent facade
-- modules/(HOW):配置、LLM 客户端、Agent 循环、CLI 交互层、内置只读工具行为
+- modules/(HOW):配置、LLM 客户端、Agent 循环、CLI 交互层、内置纯计算工具行为
 - architecture.md(Why):定位、架构原则与关键设计决策
 
 | 内容 | 位置 |
@@ -44,8 +44,8 @@ HelloAgent 是一个学习型 Agent 工程:LLM(DeepSeek,OpenAI 兼容协议)作�
 | 契约权威定义(签名 / 协议 / 语义) | specs/(interfaces/ WHAT、modules/ HOW) |
 | 为什么(架构原理、决策记录) | specs/architecture.md |
 | 什么时候做(版本范围、开发检查点) | GitHub issue #1（ROADMAP v1.0.0） |
-| 怎么学、怎么用 | docs/(learn/ 原理书、practice/ 动手书、guide/ 使用说明) |
-| 怎么验收(场景清单) | docs/practice/v1.0/scenarios.md |
+| 怎么学、怎么用 | docs/(《构建 Agent》课程，当前为 01-minimal-agent/) |
+| 怎么验收(场景清单) | docs/01-minimal-agent/08-assembly-and-testing.md |
 
 CLAUDE.md 不重复定义契约,只引用;发现重复时以 specs/ 为准并删掉此处副本。
 
@@ -63,38 +63,40 @@ helloagent/cli/ → helloagent/ → tools/__init__.py(网关) → 各工具文�
 2. **tools/ 零框架依赖**:工具 = 纯函数 + ToolSpec 元数据,对 LLM 无感知
 3. **core 前端无关**:CLI 只消费 Agent facade(specs/interfaces/spec_agent_facade.md),核心不依赖任何前端
 4. **不预支未来结构**:不创建未实现功能的目录或空壳
-5. **v1.0 只有只读工具**:无权限确认、副作用工具、流式、会话持久化
+5. **v1.0 只有纯计算工具**:无权限确认、文件访问、副作用工具、流式、会话持久化
 
 数据流:用户消息入历史 → 循环(LLM 请求 → tool_calls 解析 → 网关调度工具 → 结果回传)
-→ 最终文本答复;详见 docs/learn/03-control-patterns/react.md 与 specs/modules/spec_agent_loop.md。
+→ 最终文本答复;详见 docs/01-minimal-agent/05-agent-core.md 与 specs/modules/spec_agent_loop.md。
 
 ## Critical Implementation Details
 
 1. **Agent 循环**(helloagent/agent.py):`chat()` 校验消息可 UTF-8 编码后记录起点并追加 user 消息;
-   循环最多 `max_tool_rounds` 轮调用 `llm.complete(history, get_schemas())`;
-   追加 `reply.raw`;有 `tool_calls` 则逐个调用网关、记录 `ToolCallRecord` 并追加 `role=tool` 消息后继续;
+   循环最多 `max_rounds` 轮调用 `llm.complete(history, schemas())`;
+   追加 `reply.raw`;有 `tool_calls` 则逐个调用网关、记录 `ToolCallRecord(call_id, ...)` 并追加 `role=tool` 消息后继续;
    无工具调用返回 `AgentResponse(text, steps)`。
 2. **失败回滚**:循环内任何异常执行 `del self._history[start:]` 回滚本轮新增消息后上抛;
    超过最大轮数在循环外抛 `AgentError`,已写入的调用与结果保持配对。
-3. **LLM 客户端**(helloagent/llm.py):非流式调用;工具列表非空时附加 `tools` 与 `tool_choice="auto"`;
-   `DEEPSEEK_DISABLE_THINKING=True` 时附加 `extra_body={"thinking": {"type": "disabled"}}`;
-   `tool_calls` 参数非法 JSON 或非对象时降级为 `{}`,并规范化 `raw` 中的 arguments。
-4. **配置**(helloagent/config.py):`Settings` 为不可变数据类;`load_settings(env=None)` 无参时加载 `.env`
-   后读环境变量,传入 `env` 时只读该映射;缺失 API Key 或非法格式抛 `ConfigError`。
+3. **LLM 客户端**(helloagent/llm.py):非流式调用;请求字段为 `model`、`messages`;
+   工具列表非空时附加 `tools` 与 `tool_choice="auto"`;`tool_calls` 参数非法 JSON 或非对象时降级为 `{}`,
+   并规范化 `raw` 中的 arguments。
+4. **配置**(helloagent/config.py):`Settings` 为不可变数据类，字段为 `api_key`、`base_url`、`model`、`max_rounds`;
+   `load_settings(env=None)` 无参时加载 `.env` 后读环境变量,传入 `env` 时只读该映射;
+   缺失 API Key 或非法格式抛 `ConfigError`。
 5. **网关兜底**(tools/registry.py):`call()` 处理未知工具 → `未知工具:`;
    非 dict 参数或 TypeError → `参数错误:`;其余异常或非 `ToolResult` 返回值 → `工具执行失败:`;
-   一律返回 `ToolResult(ok=False)`,不抛异常。
-6. **工具结果序列化**(helloagent/agent.py `_serialize`):成功 → JSON(失败退化为 str);失败 → `"错误: {error}"`。
-7. **系统提示词**(helloagent/agent.py `build_system_prompt`):角色 + cwd + 平台 + 三个只读工具规则;
+   一律返回 `ToolResult(ok=False)`,不抛异常；合法结果超过 `MAX_RESULT_CHARS` 时截断并置 `truncated=True`。
+6. **工具结果序列化**(helloagent/agent.py `_serialize`):成功 → JSON(失败退化为 str);失败 → `"错误: {error}"`;
+   若 `result.truncated` 为真，追加截断标记 `...[已截断]`。
+7. **系统提示词**(helloagent/agent.py `build_system_prompt`):角色 + cwd + 平台 + `count_words` 工具规则;
    不读取 `CLAUDE.md` 或项目记忆文件。
-8. **CLI**(helloagent/cli/main.py):`main()` 加载配置、创建 `LLMClient` 与 `Agent`,并输出
+8. **CLI**(helloagent/cli/main.py):`main()` 加载配置、创建 `LLMClient` 与 `Agent(max_rounds=...)`,并输出
    `HelloAgent · <model> · <cwd>` 启动信息;CLI 启动时条件导入 GNU `readline` 启用终端行编辑(不可用时降级);
    默认路径将提示符 `› ` 交给 `input()` 以保留提示符宽度,TTY 下使用 ANSI 提示符样式并清理空输入的提示符行;
    注入 `input_fn` 或自定义输出时由 `run_chat()` 写入指定流并保持纯文本;`run_chat()` 负责空行忽略、
    `exit`/`quit`/EOF 退出、输出最终回复(回复后追加空行);
    捕获 `LLMError` / `AgentError` / `ValueError` 输出 `错误: ...` 后继续;配置错误输出 `配置错误: ...` 并返回 1。
-9. **内置工具**:`tools/__init__.py` 显式 import `glob`、`grep`、`read` 完成导入即注册;
-   工具集合为 `Read`、`Glob`、`Grep`。
+9. **内置工具**:`tools/__init__.py` 显式 import `count_words` 完成导入即注册;
+   工具集合为 `count_words`。
 
 ## Development Commands
 
@@ -150,7 +152,7 @@ cp .env.example .env              # 填入 DEEPSEEK_API_KEY(必需;.env 不入�
 
 ### [!] 工具注册
 
-2. **显式登记**:新增工具文件后必须在 tools/__init__.py 中 import,否则 get_schemas() 不含该工具;
+2. **显式登记**:新增工具文件后必须在 tools/__init__.py 中 import,否则 schemas() 不含该工具;
    工具名全工程唯一,重名注册抛 ValueError。新增工具后还需更新测试中精确断言工具集合的用例。
 
 ### [!] 配置
@@ -170,21 +172,16 @@ cp .env.example .env              # 填入 DEEPSEEK_API_KEY(必需;.env 不入�
 
 8. **悬挂 tool_call**:LLM 请求工具调用后、结果回传前若发生异常,历史中会留下无结果的 tool_call,
    下一次 LLM 调用报错。对策:循环内异常时回滚本轮历史(已实现,勿移除)。
-9. **MAX_TOOL_ROUNDS 护栏**:单请求最多 `max_tool_rounds` 轮工具调用,超限抛 AgentError;
+9. **MAX_ROUNDS 护栏**:单请求最多 `max_rounds` 轮模型调用,超限抛 AgentError("达到最大轮数(N)，已中止");
    历史保留已配对的调用/结果。
 10. **工具错误不抛异常**:工具业务失败以 ToolResult(ok=False) 返回;网关 call() 是最后的兜底。
-11. **无权限层**:v1.0 只提供只读工具,工具契约中不含 read_only 或权限字段。
-
-### [*] 思考模式
-
-12. **DEEPSEEK_DISABLE_THINKING 默认关闭思考**:保证工具调用以结构化形式输出;
-    需要看推理过程时设 0,但可能影响 FC 结构。
+11. **无权限层**:v1.0 只提供纯计算工具,工具契约中不含 read_only 或权限字段。
 
 ### [*] 测试
 
-13. **单测不调真实 API**:用 ScriptedLLM 按脚本回放 LLMReply、FakeOpenAI 模拟 SDK 响应与临时目录;
+13. **单测不调真实 API**:用 ScriptedLLM 按脚本回放 ModelReply、FakeOpenAI 模拟 SDK 响应与临时目录;
     新增编排/CLI 行为照此模式,不新增真实 API 测试。
-14. **测试隔离**:涉及文件的测试使用 `tmp_path` 与 `monkeypatch.chdir`;配置测试直接传 env 映射。
+14. **测试隔离**:涉及路径的测试使用 `tmp_path`;配置测试直接传 env 映射。
 
 ## Test Structure
 
@@ -192,12 +189,12 @@ cp .env.example .env              # 填入 DEEPSEEK_API_KEY(必需;.env 不入�
 tests/
 ├── test_config.py   # 配置默认值 / 覆盖 / 校验与 ConfigError
 ├── test_llm.py      # 非流式请求 / 文本与工具调用解析 / 非法 JSON / 错误包装
-├── test_tools.py    # 工具契约 / 网关兜底 / 截断 / Read / Glob / Grep
+├── test_tools.py    # 工具契约 / 网关兜底 / 截断 / count_words
 ├── test_agent.py    # 编排循环(假 LLM):多步 / 多调用 / 回滚 / 护栏 / 历史
 └── test_cli.py      # 输入循环 / 退出 / 错误恢复 / 配置错误 / 集成
 ```
 
-契约场景清单:docs/practice/v1.0/scenarios.md。
+契约场景清单:docs/01-minimal-agent/08-assembly-and-testing.md。
 
 ## Spec Maintenance
 

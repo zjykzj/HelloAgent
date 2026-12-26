@@ -9,11 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **v1.0 minimal agent**: configuration loading, non-streaming Function Calling client, tool contract and gateway, Read/Glob/Grep read-only tools, guarded Agent loop with rollback, and interactive CLI.
+- **v1.0 minimal agent**: configuration loading, non-streaming Function Calling client, tool contract and gateway, pure-computation `count_words` tool, guarded Agent loop with rollback, and interactive CLI.
 - **v1.0 development checkpoints**: `v0.1.0`–`v0.7.0` tags document the staged build-up to the first standalone release.
 
 ### Changed
 
+- **Minimal agent alignment**: aligned v1.0 with the course's minimal agent topic by replacing file tools with `count_words`, simplifying settings and contracts, and adding gateway-level truncation.
 - **CLI presentation polish**: show a startup header with model and working directory, use a concise `› ` prompt, add spacing between replies and prompts, style the prompt on color-capable TTYs, and clear redundant prompt lines on empty input.
 - **README refresh**: clarified the Claude Code-inspired minimal agent CLI positioning, refreshed badges and v1.0 tool boundaries, and expanded setup, status, and documentation guidance in both English and Chinese READMEs.
 - **Learning guide module restructure**: reorganized the course around eight core Agent units—model, instructions and context, tools and actions, orchestration and runtime, execution environment, state and memory, guardrails and safety, observability and evaluation—with unified templates, refreshed overview and navigation, and OpenAI/Anthropic source references.

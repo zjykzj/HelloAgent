@@ -128,6 +128,6 @@ def main() -> int:
         return 1
 
     llm = LLMClient(settings)
-    agent = Agent(llm, max_tool_rounds=settings.max_tool_rounds)
+    agent = Agent(llm, max_rounds=settings.max_rounds)
     _print_startup_header(settings)
     return run_chat(agent)

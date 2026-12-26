@@ -1,6 +1,6 @@
 # Module Spec：CLI 交互层（helloagent/cli/）
 
-> **Version:** v1.4 | **Last Updated:** 2026-12-19
+> **Version:** v2.0 | **Last Updated:** 2026-12-26
 
 ## 1. 职责
 
@@ -15,7 +15,7 @@ CLI 只依赖 `interfaces/spec_agent_facade.md` 暴露的 Agent 接口，不直�
 - 启动时调用 `load_settings()` 读取配置；
 - 配置错误（`ConfigError`）输出 `配置错误: <消息>` 到标准错误并返回退出码 `1`；
 - 配置有效时创建 `LLMClient(settings)`，并创建
-  `Agent(llm, max_tool_rounds=settings.max_tool_rounds)`，然后进入交互循环；
+  `Agent(llm, max_rounds=settings.max_rounds)`，然后进入交互循环；
 - 配置有效并构建好 Agent 后、进入交互循环前，向标准输出输出一行启动信息：
   `HelloAgent · <model> · <cwd>`，后接一个空行；不包含 API Key；标准输出为 TTY 且支持颜色时
   产品名可加粗显示，否则使用纯文本。
@@ -49,7 +49,7 @@ CLI 只依赖 `interfaces/spec_agent_facade.md` 暴露的 Agent 接口，不直�
   空回复不输出额外空行；
 - 捕获以下异常，输出 `错误: <消息>` 到标准错误后继续下一轮输入，不退出程序：
   - `LLMError`（模型调用失败）；
-  - `AgentError`（超过最大工具调用轮数）；
+  - `AgentError`（超过最大轮数）；
   - `ValueError`（如输入无法 UTF-8 编码）。
 - 回复中的工具调用过程不单独打印；v1.0 只输出最终文本。
 

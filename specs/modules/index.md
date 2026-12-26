@@ -28,13 +28,13 @@ helloagent/cli/ → helloagent/ → tools/__init__.py（网关）→ 各工具�
 | 2 | `spec_llm.md` | `LLMClient` 非流式接口、回复解析与错误契约 |
 | 3 | `spec_agent_loop.md` | Agent 循环、历史、回滚与护栏契约 |
 | 4 | `spec_cli.md` | 最小 CLI 的输入、输出、退出与错误处理契约 |
-| 5 | `spec_builtin_tools.md` | 内置只读工具（Read / Glob / Grep）行为契约 |
+| 5 | `spec_builtin_tools.md` | 内置纯计算工具（count_words）行为契约 |
 
 ## Relationship to Other Layers
 
 - interfaces/（WHAT）定义跨层契约；modules/（HOW）定义各模块如何满足
 - 架构原理与决策记录见 [architecture.md](../architecture.md)
-- 验收场景见 `docs/practice/v1.0/scenarios.md`
+- 验收场景见 `docs/01-minimal-agent/08-assembly-and-testing.md`
 
 ## Reading Order
 

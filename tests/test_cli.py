@@ -10,7 +10,7 @@ import pytest
 import helloagent.cli.main as cli_main
 from helloagent.agent import AgentError
 from helloagent.config import ConfigError, Settings
-from helloagent.llm import LLMError, LLMReply
+from helloagent.llm import LLMError, ModelReply
 from helloagent.types import AgentResponse
 
 
@@ -103,7 +103,7 @@ def test_errors_are_printed_and_loop_continues():
     agent = FakeAgent(
         [
             LLMError("模型服务调用失败。"),
-            AgentError("达到最大工具调用轮数(10)，已中止"),
+            AgentError("达到最大轮数(10)，已中止"),
             ValueError("消息包含无法编码的字符，请检查输入编码。"),
             AgentResponse("恢复成功"),
         ]
@@ -114,7 +114,7 @@ def test_errors_are_printed_and_loop_continues():
     assert "恢复成功\n" in out
     assert err.splitlines() == [
         "错误: 模型服务调用失败。",
-        "错误: 达到最大工具调用轮数(10)，已中止",
+        "错误: 达到最大轮数(10)，已中止",
         "错误: 消息包含无法编码的字符，请检查输入编码。",
     ]
 
@@ -321,10 +321,10 @@ class ScriptedLLM:
 
 
 def test_main_builds_agent_and_runs_chat(monkeypatch, capsys):
-    settings = Settings(api_key="k", max_tool_rounds=3)
+    settings = Settings(api_key="k", max_rounds=3)
     llm = ScriptedLLM(
         [
-            LLMReply(
+            ModelReply(
                 raw={"role": "assistant", "content": "世界"},
                 text="世界",
             )
@@ -352,10 +352,10 @@ def test_main_builds_agent_and_runs_chat(monkeypatch, capsys):
 def test_main_agent_max_rounds_from_settings(monkeypatch, capsys):
     from helloagent.llm import ToolCall
 
-    settings = Settings(api_key="k", max_tool_rounds=1)
+    settings = Settings(api_key="k", max_rounds=1)
     llm = ScriptedLLM(
         [
-            LLMReply(
+            ModelReply(
                 raw={
                     "role": "assistant",
                     "tool_calls": [
@@ -363,14 +363,14 @@ def test_main_agent_max_rounds_from_settings(monkeypatch, capsys):
                             "id": "c1",
                             "type": "function",
                             "function": {
-                                "name": "Glob",
-                                "arguments": json.dumps({"pattern": "*.py"}),
+                                "name": "count_words",
+                                "arguments": json.dumps({"text": "a b"}),
                             },
                         }
                     ],
                 },
                 tool_calls=[
-                    ToolCall(id="c1", name="Glob", arguments={"pattern": "*.py"})
+                    ToolCall(id="c1", name="count_words", arguments={"text": "a b"})
                 ],
             )
         ]
@@ -383,4 +383,4 @@ def test_main_agent_max_rounds_from_settings(monkeypatch, capsys):
 
     assert cli_main.main() == 0
     assert len(llm.calls) == 1
-    assert "达到最大工具调用轮数(1)" in capsys.readouterr().err
+    assert "达到最大轮数(1)" in capsys.readouterr().err

@@ -1,16 +1,16 @@
-"""工具网关：注册、Schema 汇总、元数据查询与按名调度。
+"""工具网关：注册、Schema 汇总、按名调度与结果截断。
 
 编排层与应用层之间唯一的耦合点：
 - register：工具文件在 import 时自注册
-- get_schemas：汇总工具契约并转成 Function Calling 协议格式
-- get_spec：按名查询工具元数据
+- schemas：汇总工具契约并转成 Function Calling 协议格式
 - call：按名调度执行；任何失败都返回失败 ToolResult，不抛异常
 """
 from __future__ import annotations
 
+import json
 from typing import Any, Callable
 
-from tools.spec import ToolResult, ToolSpec
+from tools.spec import MAX_RESULT_CHARS, TRUNCATE_MARKER, ToolResult, ToolSpec
 
 # name -> (spec, fn)
 _registry: dict[str, tuple[ToolSpec, Callable[..., ToolResult]]] = {}
@@ -23,8 +23,8 @@ def register(spec: ToolSpec, fn: Callable[..., ToolResult]) -> None:
     _registry[spec.name] = (spec, fn)
 
 
-def get_schemas() -> list[dict]:
-    """返回所有工具契约，OpenAI / DeepSeek Function Calling 协议格式。"""
+def schemas() -> list[dict]:
+    """返回所有工具契约，Function Calling 协议格式。"""
     return [
         {
             "type": "function",
@@ -36,12 +36,6 @@ def get_schemas() -> list[dict]:
         }
         for spec, _ in _registry.values()
     ]
-
-
-def get_spec(name: str) -> ToolSpec | None:
-    """按工具名查询元数据；未注册返回 None。"""
-    entry = _registry.get(name)
-    return entry[0] if entry is not None else None
 
 
 def call(name: str, arguments: dict[str, Any]) -> ToolResult:
@@ -64,4 +58,28 @@ def call(name: str, arguments: dict[str, Any]) -> ToolResult:
         return ToolResult.failure(
             f"工具执行失败: 返回值不是 ToolResult（{type(result).__name__}）"
         )
-    return result
+    return _apply_limit(result)
+
+
+def _apply_limit(result: ToolResult) -> ToolResult:
+    """对合法工具结果统一执行长度上限检查与截断。"""
+    text = _result_text(result)
+    if len(text) <= MAX_RESULT_CHARS:
+        return result
+
+    keep = max(0, MAX_RESULT_CHARS - len(TRUNCATE_MARKER))
+    clipped = text[:keep]
+    if result.ok:
+        return ToolResult(ok=True, data=clipped, truncated=True)
+    return ToolResult(ok=False, error=clipped, truncated=True)
+
+
+def _result_text(result: ToolResult) -> str:
+    if result.ok:
+        if isinstance(result.data, str):
+            return result.data
+        try:
+            return json.dumps(result.data, ensure_ascii=False)
+        except (TypeError, ValueError):
+            return str(result.data)
+    return result.error

@@ -1,6 +1,6 @@
 # HelloAgent
 
-> 🧭 **A minimal agent CLI built from scratch in Python, inspired by Claude Code.**
+> 🧭 **A minimal agent CLI built from scratch in Python, aligned with the Build Agent course.**
 >
 > Learn foundational agent capabilities through a minimal tool-calling loop, explicit contracts, and a clean layered architecture.
 
@@ -43,24 +43,22 @@ python -m helloagent
 Example session:
 
 ```text
-› 看一下 README.md 的前 5 行
-README.md 的前 5 行主要介绍了项目定位、最小 Agent 循环和快速开始方式……
+› How many words are in "the quick brown fox"?
+The sentence has 4 words.
 
 › exit
 ```
 
-The Agent may call `Read`, `Glob`, or `Grep` internally; the CLI prints only the final answer.
+The Agent may call `count_words` internally; the CLI prints only the final answer.
 Type `exit` or `quit` (or press `Ctrl+D` / `Ctrl+C`) to leave.
 
 ### 🛠️ Built-in Tools
 
 | Tool | Purpose |
 |---|---|
-| `Read` | Read files with line numbers and offset/limit |
-| `Glob` | Find files by glob pattern |
-| `Grep` | Search file contents by regex |
+| `count_words` | Count the words in a given text |
 
-All built-in tools are read-only. v1.0 does not modify files, execute shell commands, or access the network.
+The built-in tool is pure computation: v1.0 does not read or modify files, execute shell commands, or access external services.
 
 ### 🗺️ Current Status
 
@@ -86,8 +84,7 @@ Create `tools/mytool.py` (function + `TOOL = ToolSpec(name=..., description=...,
 
 ### 📚 Documentation
 
-- [Quick Start](docs/guide/quickstart.md) and [Usage Guide](docs/guide/usage.md)
-- [Learning Agent](docs/learn/index.md) — concepts, principles, and implementation logic (Chinese)
-- [Hands-on Agent](docs/practice/index.md) — versioned implementation walkthroughs
+- [Build Agent Course](docs/index.md) — capabilities, architecture, unit principles, and testing (Chinese)
+- [01 Minimal Agent](docs/01-minimal-agent/index.md) — current topic: minimal runnable Agent
+- [Acceptance Scenarios](docs/01-minimal-agent/08-assembly-and-testing.md) — test matrix and checklist
 - [Architecture and Contracts](specs/architecture.md) — design decisions and specifications
-- [v1.0 Acceptance Scenarios](docs/practice/v1.0/scenarios.md)

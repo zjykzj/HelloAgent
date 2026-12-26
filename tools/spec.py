@@ -4,6 +4,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+MAX_RESULT_CHARS = 12000
+TRUNCATE_MARKER = "\n...[已截断]"
+
 
 @dataclass(frozen=True)
 class ToolSpec:
@@ -19,17 +22,19 @@ class ToolResult:
     """工具执行结果。
 
     ok=True 时 data 为结果数据；
-    ok=False 时 error 为错误消息，回传给 LLM 由其向用户解释。
+    ok=False 时 error 为错误消息，回传给 LLM 由其向用户解释；
+    truncated=True 表示结果已被网关截断。
     """
 
     ok: bool
     data: Any = None
     error: str = ""
+    truncated: bool = False
 
     @classmethod
-    def success(cls, data: Any) -> "ToolResult":
-        return cls(ok=True, data=data)
+    def success(cls, data: Any, *, truncated: bool = False) -> "ToolResult":
+        return cls(ok=True, data=data, truncated=truncated)
 
     @classmethod
-    def failure(cls, error: str) -> "ToolResult":
-        return cls(ok=False, error=error)
+    def failure(cls, error: str, *, truncated: bool = False) -> "ToolResult":
+        return cls(ok=False, error=error, truncated=truncated)

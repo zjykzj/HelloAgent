@@ -1,4 +1,4 @@
-"""LLM 客户端封装：编排层通过本接口访问 DeepSeek，不直接依赖 openai SDK。"""
+"""模型客户端封装：编排层通过本接口访问 DeepSeek，不直接依赖 openai SDK。"""
 from __future__ import annotations
 
 import json
@@ -20,7 +20,7 @@ class ToolCall:
 
 
 @dataclass
-class LLMReply:
+class ModelReply:
     """一次模型回复。
 
     raw：可直接追加到消息历史的 assistant 消息；
@@ -53,21 +53,17 @@ class LLMClient:
             max_retries=2,
         )
 
-    def complete(self, messages: list[dict], tools: list[dict]) -> LLMReply:
+    def complete(self, messages: list[dict], tools: list[dict]) -> ModelReply:
         """执行一次非流式补全，解析文本或工具调用。"""
         self._ensure_encodable(messages, tools)
 
         kwargs: dict[str, Any] = {
             "model": self._settings.model,
             "messages": messages,
-            "temperature": self._settings.temperature,
-            "max_tokens": self._settings.max_tokens,
         }
         if tools:
             kwargs["tools"] = tools
             kwargs["tool_choice"] = "auto"
-        if self._settings.disable_thinking:
-            kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
 
         try:
             response = self._client.chat.completions.create(**kwargs)
@@ -118,7 +114,7 @@ class LLMClient:
         if raw_tool_calls:
             raw["tool_calls"] = raw_tool_calls
 
-        return LLMReply(raw=raw, text=text, tool_calls=tool_calls)
+        return ModelReply(raw=raw, text=text, tool_calls=tool_calls)
 
     @staticmethod
     def _ensure_encodable(messages: list[dict], tools: list[dict]) -> None:

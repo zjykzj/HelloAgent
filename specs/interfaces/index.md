@@ -16,13 +16,13 @@
 
 | # | Document | Purpose |
 |---|----------|---------|
-| 1 | `spec_tool_contract.md` | `ToolSpec` / `ToolResult` 契约类型 + 网关协议（`register` / `get_schemas` / `get_spec` / `call`） |
+| 1 | `spec_tool_contract.md` | `ToolSpec` / `ToolResult` 契约类型 + 网关协议（`register` / `schemas` / `call`） |
 | 2 | `spec_agent_facade.md` | Agent facade：构造、`chat`、`history` 与异常契约 |
 
 ## Relationship to Other Layers
 
 - 对应实现：`tools/(spec.py、registry.py)`、`helloagent/(agent.py)`——内部结构见 `modules/`
-- 验收清单：`docs/practice/v1.0/scenarios.md` 引用本层定义的语义
+- 验收清单：`docs/01-minimal-agent/08-assembly-and-testing.md` 引用本层定义的语义
 - 独立于：具体前端（CLI 只消费本层 facade）
 
 ## Reading Order
