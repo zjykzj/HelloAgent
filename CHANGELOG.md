@@ -7,18 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-27
+
 ### Added
 
-- **Session persistence foundation**: versioned JSON session files with session name validation, workspace binding, message validation, and atomic save/load (`SessionError`); CLI wiring follows in later checkpoints.
-- **Session and context configuration**: `HELLOAGENT_SESSION_DIR` and `HELLOAGENT_CONTEXT_CHARS` settings with validation and defaults.
-- **Context compression unit**: `ContextManager` estimates character budgets, summarizes older complete turns while preserving tool-call pairing, batches long summary inputs, caches summaries, and falls back to deterministic trimming when summary generation fails.
-- **Agent and startup session integration**: `Agent` loads initial history, builds model context through `ContextManager`, and exposes a conversation snapshot; startup wires session loading, budgeted context management, and model-backed summarization while preserving rollback and max-rounds behavior.
-- **CLI session interaction**: `--session NAME` loads and resumes sessions, displays a session label, saves the conversation after each turn, and reports session load/save errors without corrupting stored files.
-- **Course topic 03**: memory Agent course under `docs/03-memory-agent/` with session persistence, context compaction, seven-unit architecture, test matrix, and acceptance checklist.
-- **Claude Code-style session management**: default auto-saved UUID sessions in workspace-scoped directories, `--continue`, `--resume` picker or ID, `--fork-session`, `--session-id`, and `--no-session-persistence`; removes custom `--session NAME`.
-- **Token accounting and context usage display**: approximate token budget (`HELLOAGENT_CONTEXT_TOKENS`), model usage parsing, per-turn usage vs threshold line, 80% warning, and compaction/fallback labels.
-- **Persistent compaction and slash commands**: session format v2 stores a compaction checkpoint (covered count + summary) without deleting raw messages; `/compact` manually compacts and saves immediately; CLI handles `/help`, `/status`, `/compact`, `/exit`, `/quit` locally.
-- **Live-format resumed transcript**: resuming, continuing, or forking an existing session replays prior conversation before the prompt in the same format as an uninterrupted session — prompt-prefixed user messages and final assistant replies only, without titles, role labels, tool-call/result lines, or compaction summaries; display stays read-only and never re-executes tools.
+- **Automatic UUID sessions**: each run creates an auto-saved UUID session stored per workspace under `~/.helloagent/sessions` (`HELLOAGENT_SESSION_DIR` overrides the root) as versioned JSON (v2, backward-readable v1) with full messages, an optional compaction checkpoint, message pairing validation, and atomic replace writes.
+- **Claude Code-style session resume**: `--continue` resumes the latest workspace session, `--resume [SESSION_ID]` picks or loads a session, `--fork-session` copies into a new ID, `--session-id UUID` names a new session, and `--no-session-persistence` stays ephemeral; resumed sessions replay prior conversation in live conversation format.
+- **Context budget and usage display**: approximate token budget via `HELLOAGENT_CONTEXT_TOKENS` (default 32000), optional model usage parsing, per-turn usage against the threshold, an 80% warning, and compaction/fallback labels.
+- **Automatic context compaction**: `ContextManager` summarizes older complete turns while preserving tool-call/result pairing, batches long summaries, persists a compaction checkpoint without deleting raw messages, and falls back to deterministic trimming when summarization fails.
+- **Manual compaction and slash commands**: `/compact` manually compresses and persists the checkpoint immediately; `/help`, `/status`, `/exit`, and `/quit` are handled locally without being sent to the model.
+- **Agent and startup session integration**: `Agent` loads initial history, builds model context through `ContextManager`, exposes history, compaction, and usage snapshots, and keeps rollback, max-rounds, and approval semantics; startup wires the session context manager and summarizer.
+- **Course topic 03**: memory Agent course under `docs/03-memory-agent/` covering automatic sessions, resume, context compaction, live-format transcript replay, seven-unit architecture, test matrix, and acceptance checklist.
 
 ## [2.0.0] - 2026-12-26
 
