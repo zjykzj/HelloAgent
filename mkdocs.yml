@@ -24,6 +24,18 @@ nav:
       - 单元四 配置与启动装配: 01-minimal-agent/06-config-and-startup.md
       - 单元五 交互入口: 01-minimal-agent/07-interactive-entry.md
       - 组装、测试与边界: 01-minimal-agent/08-assembly-and-testing.md
+  - 02 工作区 Agent 实现:
+      - 主题导读: 02-workspace-agent/index.md
+      - 术语表: 02-workspace-agent/00-glossary.md
+      - 能力与边界: 02-workspace-agent/01-capabilities.md
+      - 架构与单元: 02-workspace-agent/02-architecture.md
+      - 单元一 模型客户端: 02-workspace-agent/03-model-client.md
+      - 单元二 工具契约与网关: 02-workspace-agent/04-tools-and-gateway.md
+      - 单元三 权限与审批: 02-workspace-agent/05-permissions-and-approval.md
+      - 单元四 Agent 核心: 02-workspace-agent/06-agent-core.md
+      - 单元五 配置与启动装配: 02-workspace-agent/07-config-and-startup.md
+      - 单元六 交互入口: 02-workspace-agent/08-interactive-entry.md
+      - 组装、测试与边界: 02-workspace-agent/09-assembly-and-testing.md
 
 markdown_extensions:
   - admonition
