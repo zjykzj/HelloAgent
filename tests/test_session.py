@@ -1,6 +1,6 @@
-"""会话存储单测：会话名、消息校验、工作区绑定、原子保存与加载错误。"""
+"""会话存储单测：UUID 校验、项目目录、消息校验、原子保存、列表与恢复。"""
 import json
-from pathlib import Path
+import uuid
 
 import pytest
 
@@ -12,6 +12,10 @@ from helloagent.session import (
     validate_messages,
     validate_session_id,
 )
+
+SESSION_A = "00000000-0000-4000-8000-000000000001"
+SESSION_B = "00000000-0000-4000-8000-000000000002"
+SESSION_C = "00000000-0000-4000-8000-000000000003"
 
 
 def _user(content="hello"):
@@ -57,16 +61,38 @@ def store(tmp_path):
     return SessionStore(tmp_path / "sessions")
 
 
-@pytest.mark.parametrize("session_id", ["work", "a.b_c-d", "A1", "x" * 64])
-def test_validate_session_id_accepts_safe_names(session_id):
+def _session_path(store, session_id, workspace):
+    return store.project_dir(workspace) / f"{session_id}.json"
+
+
+@pytest.mark.parametrize(
+    "session_id",
+    [SESSION_A, SESSION_B, str(uuid.uuid4())],
+)
+def test_validate_session_id_accepts_canonical_uuid(session_id):
     assert validate_session_id(session_id) == session_id
 
 
 @pytest.mark.parametrize(
     "session_id",
-    ["", ".", "..", "a/b", "a\\b", "a b", "a\nb", "x" * 65, "中文", "a:b", None, 1],
+    [
+        "",
+        "work",
+        ".",
+        "..",
+        "a/b",
+        "AAAAAAAA-0000-4000-8000-000000000001",
+        SESSION_A.replace("-", ""),
+        "{" + SESSION_A + "}",
+        "urn:uuid:" + SESSION_A,
+        SESSION_A + "\n",
+        "11111111-1111-1111-1111-11111111111",
+        "zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz",
+        None,
+        1,
+    ],
 )
-def test_validate_session_id_rejects_unsafe_names(session_id):
+def test_validate_session_id_rejects_noncanonical_ids(session_id):
     with pytest.raises(SessionError):
         validate_session_id(session_id)
 
@@ -83,6 +109,7 @@ def test_validate_messages_accepts_roundtrip_and_copies():
     "messages",
     [
         "not a list",
+        b"bytes",
         [{"role": "system", "content": "x"}],
         [{"role": "user", "content": 1}],
         [{"role": "assistant", "content": 1}],
@@ -111,21 +138,43 @@ def test_validate_messages_rejects_invalid_structure(messages):
         validate_messages(messages)
 
 
+def test_project_dir_is_deterministic_and_workspace_scoped(tmp_path, store, workspace):
+    other = tmp_path / "other"
+    other.mkdir()
+    first = store.project_dir(workspace)
+    assert first == store.project_dir(workspace)
+    assert first != store.project_dir(other)
+    assert first.parent == store.session_dir
+    assert len(first.name) == 16
+    assert not first.exists()
+
+
 def test_load_missing_session_returns_empty_without_creating_files(tmp_path, workspace):
     session_dir = tmp_path / "sessions"
     store = SessionStore(session_dir)
-    assert store.load("work", workspace) == []
+    assert store.load(SESSION_A, workspace) == []
     assert not session_dir.exists()
+    with pytest.raises(SessionError, match="会话不存在"):
+        store.load_existing(SESSION_A, workspace)
+
+
+def test_exists_checks_only_target_file(store, workspace):
+    assert store.exists(SESSION_A, workspace) is False
+    store.save(SESSION_A, workspace, [_user()])
+    assert store.exists(SESSION_A, workspace) is True
+    assert store.exists(SESSION_B, workspace) is False
+    with pytest.raises(SessionError):
+        store.exists("bad", workspace)
 
 
 def test_save_and_load_roundtrip(store, workspace):
     messages = _valid_messages()
-    store.save("work", workspace, messages)
+    store.save(SESSION_A, workspace, messages)
 
-    path = store.session_dir / "work.json"
+    path = _session_path(store, SESSION_A, workspace)
     raw = json.loads(path.read_text(encoding="utf-8"))
     assert raw["version"] == SESSION_FILE_VERSION
-    assert raw["session_id"] == "work"
+    assert raw["session_id"] == SESSION_A
     assert raw["workspace_root"] == str(workspace)
     assert raw["created_at"].endswith("Z")
     assert raw["updated_at"].endswith("Z")
@@ -133,41 +182,59 @@ def test_save_and_load_roundtrip(store, workspace):
     assert "system" not in json.dumps(raw["messages"]).lower()
 
     messages[0]["content"] = "mutated after save"
-    loaded = store.load("work", workspace)
+    loaded = store.load(SESSION_A, workspace)
     assert loaded[0]["content"] == "hello"
     loaded[0]["content"] = "mutated after load"
-    assert store.load("work", workspace)[0]["content"] == "hello"
+    assert store.load_existing(SESSION_A, workspace)[0]["content"] == "hello"
+
+
+def test_workspace_isolation(store, tmp_path, workspace):
+    other = tmp_path / "other"
+    other.mkdir()
+    store.save(SESSION_A, workspace, [_user("ws1")])
+    store.save(SESSION_A, other, [_user("ws2")])
+    assert store.load(SESSION_A, workspace) == [_user("ws1")]
+    assert store.load(SESSION_A, other) == [_user("ws2")]
+    assert [s.session_id for s in store.list_sessions(workspace)] == [SESSION_A]
+    assert _session_path(store, SESSION_A, workspace) != _session_path(
+        store, SESSION_A, other
+    )
 
 
 def test_save_preserves_created_at(store, workspace, monkeypatch):
-    times = iter(["2026-12-26T10:00:00Z", "2026-12-26T10:05:00Z"])
+    times = iter(["2026-12-27T10:00:00Z", "2026-12-27T10:05:00Z"])
     monkeypatch.setattr(session_module, "_utc_now", lambda: next(times))
 
-    store.save("work", workspace, [_user("first")])
-    first = json.loads((store.session_dir / "work.json").read_text(encoding="utf-8"))
-    store.save("work", workspace, [_user("second")])
-    second = json.loads((store.session_dir / "work.json").read_text(encoding="utf-8"))
+    store.save(SESSION_A, workspace, [_user("first")])
+    first = json.loads(
+        _session_path(store, SESSION_A, workspace).read_text(encoding="utf-8")
+    )
+    store.save(SESSION_A, workspace, [_user("second")])
+    second = json.loads(
+        _session_path(store, SESSION_A, workspace).read_text(encoding="utf-8")
+    )
 
-    assert first["created_at"] == "2026-12-26T10:00:00Z"
-    assert second["created_at"] == "2026-12-26T10:00:00Z"
-    assert second["updated_at"] == "2026-12-26T10:05:00Z"
-    assert store.load("work", workspace) == [_user("second")]
+    assert first["created_at"] == "2026-12-27T10:00:00Z"
+    assert second["created_at"] == "2026-12-27T10:00:00Z"
+    assert second["updated_at"] == "2026-12-27T10:05:00Z"
+    assert store.load(SESSION_A, workspace) == [_user("second")]
 
 
-def _write_record(store, session_id, record):
-    store.session_dir.mkdir(parents=True, exist_ok=True)
-    path = store.session_dir / f"{session_id}.json"
+def _write_record(store, session_id, workspace, record):
+    project_dir = store.project_dir(workspace)
+    project_dir.mkdir(parents=True, exist_ok=True)
+    path = project_dir / f"{session_id}.json"
     path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
     return path
 
 
-def _base_record(workspace):
+def _base_record(workspace, session_id=SESSION_A):
     return {
         "version": SESSION_FILE_VERSION,
-        "session_id": "work",
+        "session_id": session_id,
         "workspace_root": str(workspace),
-        "created_at": "2026-12-26T10:00:00Z",
-        "updated_at": "2026-12-26T10:00:00Z",
+        "created_at": "2026-12-27T10:00:00Z",
+        "updated_at": "2026-12-27T10:00:00Z",
         "messages": [_user()],
     }
 
@@ -179,7 +246,7 @@ def _base_record(workspace):
         lambda r: {**r, "version": 2},
         lambda r: {**r, "version": True},
         lambda r: {k: v for k, v in r.items() if k != "messages"},
-        lambda r: {**r, "session_id": "other"},
+        lambda r: {**r, "session_id": SESSION_B},
         lambda r: {**r, "workspace_root": "/tmp/other-workspace"},
         lambda r: {**r, "created_at": ""},
         lambda r: {**r, "updated_at": "not-a-date"},
@@ -191,41 +258,46 @@ def test_load_invalid_session_raises_and_keeps_file(store, workspace, mutate):
     record = mutate(_base_record(workspace))
     path = _write_record(
         store,
-        "work",
+        SESSION_A,
+        workspace,
         record if isinstance(record, dict) else {},
     )
     if isinstance(record, str):
         path.write_text(record, encoding="utf-8")
     before = path.read_bytes()
     with pytest.raises(SessionError):
-        store.load("work", workspace)
+        store.load(SESSION_A, workspace)
+    with pytest.raises(SessionError):
+        store.load_existing(SESSION_A, workspace)
     assert path.read_bytes() == before
 
 
 def test_save_refuses_to_overwrite_corrupt_file(store, workspace):
-    store.session_dir.mkdir(parents=True)
-    path = store.session_dir / "work.json"
+    project_dir = store.project_dir(workspace)
+    project_dir.mkdir(parents=True)
+    path = project_dir / f"{SESSION_A}.json"
     path.write_text("{broken", encoding="utf-8")
     with pytest.raises(SessionError):
-        store.save("work", workspace, [_user()])
+        store.save(SESSION_A, workspace, [_user()])
     assert path.read_text(encoding="utf-8") == "{broken"
 
 
-def test_save_refuses_to_overwrite_other_workspace(tmp_path, store, workspace):
+def test_save_refuses_to_overwrite_other_workspace_record(tmp_path, store, workspace):
     other = tmp_path / "other"
     other.mkdir()
-    store.save("work", workspace, [_user("keep")])
-    path = store.session_dir / "work.json"
+    path = _write_record(
+        store, SESSION_A, workspace, _base_record(other)
+    )
     before = path.read_bytes()
-    with pytest.raises(SessionError):
-        store.save("work", other, [_user("replace")])
+    with pytest.raises(SessionError, match="工作区"):
+        store.save(SESSION_A, workspace, [_user("replace")])
     assert path.read_bytes() == before
-    assert store.load("work", workspace)[0]["content"] == "keep"
 
 
 def test_save_failure_preserves_old_file_and_cleans_temp(store, workspace, monkeypatch):
-    store.save("work", workspace, [_user("old")])
-    path = store.session_dir / "work.json"
+    store.save(SESSION_A, workspace, [_user("old")])
+    project_dir = store.project_dir(workspace)
+    path = project_dir / f"{SESSION_A}.json"
     before = path.read_bytes()
 
     def fail_replace(src, dst):
@@ -233,10 +305,10 @@ def test_save_failure_preserves_old_file_and_cleans_temp(store, workspace, monke
 
     monkeypatch.setattr(session_module.os, "replace", fail_replace)
     with pytest.raises(SessionError, match="保存会话文件失败"):
-        store.save("work", workspace, [_user("new")])
+        store.save(SESSION_A, workspace, [_user("new")])
 
     assert path.read_bytes() == before
-    assert sorted(p.name for p in store.session_dir.iterdir()) == ["work.json"]
+    assert sorted(p.name for p in project_dir.iterdir()) == [f"{SESSION_A}.json"]
 
 
 def test_save_invalid_input_does_not_create_files(tmp_path, workspace):
@@ -245,7 +317,7 @@ def test_save_invalid_input_does_not_create_files(tmp_path, workspace):
     with pytest.raises(SessionError):
         store.save("bad/name", workspace, [_user()])
     with pytest.raises(SessionError):
-        store.save("work", workspace, [{"role": "system", "content": "x"}])
+        store.save(SESSION_A, workspace, [{"role": "system", "content": "x"}])
     assert not session_dir.exists()
 
 
@@ -254,3 +326,67 @@ def test_storage_path_file_raises_session_error(tmp_path, workspace):
     path.write_text("x", encoding="utf-8")
     with pytest.raises(SessionError):
         SessionStore(path)
+
+
+def test_list_sessions_sorted_and_preview(store, workspace):
+    times = iter(
+        [
+            "2026-12-27T10:00:00Z",
+            "2026-12-27T10:05:00Z",
+            "2026-12-27T09:00:00Z",
+            "2026-12-27T10:05:00Z",
+        ]
+    )
+    original = session_module._utc_now
+    session_module._utc_now = lambda: next(times)
+    try:
+        store.save(SESSION_A, workspace, [_user("first")])
+        store.save(
+            SESSION_B,
+            workspace,
+            [
+                _user("older question"),
+                {"role": "assistant", "content": "answer"},
+                _user("  hello   world\n" + "x" * 80),
+            ],
+        )
+        store.save(SESSION_C, workspace, [])
+    finally:
+        session_module._utc_now = original
+
+    sessions = store.list_sessions(workspace)
+    assert [s.session_id for s in sessions] == [SESSION_B, SESSION_A, SESSION_C]
+    summary = sessions[0]
+    assert summary.message_count == 3
+    assert summary.preview == ("hello world " + "x" * 80)[:60]
+    assert summary.created_at == "2026-12-27T10:05:00Z"
+    assert summary.updated_at == "2026-12-27T10:05:00Z"
+    assert sessions[2].preview == ""
+    assert store.latest_session(workspace).session_id == SESSION_B
+
+
+def test_list_sessions_skips_invalid_files_and_other_workspaces(
+    store, tmp_path, workspace
+):
+    other = tmp_path / "other"
+    other.mkdir()
+    store.save(SESSION_A, workspace, [_user("valid")])
+    project_dir = store.project_dir(workspace)
+
+    (project_dir / "not-a-uuid.json").write_text("{}", encoding="utf-8")
+    (project_dir / f".{SESSION_B}.tmp").write_text("{}", encoding="utf-8")
+    (project_dir / f"{SESSION_B}.json").write_text("{broken", encoding="utf-8")
+    (project_dir / f"{SESSION_C}.json").write_text(
+        json.dumps(_base_record(other, SESSION_C)), encoding="utf-8"
+    )
+    (project_dir / "notes.txt").write_text("x", encoding="utf-8")
+    (project_dir / "subdir").mkdir()
+
+    sessions = store.list_sessions(workspace)
+    assert [s.session_id for s in sessions] == [SESSION_A]
+    assert store.latest_session(workspace).session_id == SESSION_A
+
+
+def test_list_sessions_empty_when_no_project_directory(store, workspace):
+    assert store.list_sessions(workspace) == []
+    assert store.latest_session(workspace) is None

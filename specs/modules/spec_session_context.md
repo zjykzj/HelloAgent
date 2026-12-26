@@ -1,15 +1,16 @@
 # Module Spec: 会话与上下文（helloagent/session.py、helloagent/context.py）
 
-> **Version:** v1.0 | **Last Updated:** 2026-12-26
+> **Version:** v2.0 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
 本单元由两个协作模块组成，对外契约见 `specs/interfaces/spec_session_context_contract.md`：
 
 - `helloagent/session.py`：
-  - 校验会话名与工作区绑定；
-  - 按版本化 JSON 格式加载与校验会话文件；
+  - 校验 UUID 会话 ID 与工作区绑定；
+  - 按工作区隔离会话目录，按版本化 JSON 格式加载与校验会话文件；
   - 通过临时文件加原子替换保存会话；
+  - 列出当前工作区合法会话并返回最近会话摘要；
   - 提供消息列表校验辅助函数并抛出 `SessionError`。
 - `helloagent/context.py`：
   - 估算模型上下文预算；
@@ -29,7 +30,15 @@ class SessionError(ValueError): ...
 
 SESSION_FILE_VERSION = 1
 DEFAULT_SESSION_DIR = Path.home() / ".helloagent" / "sessions"
-SESSION_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+@dataclass(frozen=True)
+class SessionSummary:
+    session_id: str
+    created_at: str
+    updated_at: str
+    message_count: int
+    preview: str
 
 
 def validate_session_id(session_id: str) -> str: ...
@@ -44,7 +53,13 @@ class SessionStore:
     @property
     def session_dir(self) -> Path: ...
 
+    def project_dir(self, workspace_root: Path) -> Path: ...
+
+    def exists(self, session_id: str, workspace_root: Path) -> bool: ...
+
     def load(self, session_id: str, workspace_root: Path) -> list[dict]: ...
+
+    def load_existing(self, session_id: str, workspace_root: Path) -> list[dict]: ...
 
     def save(
         self,
@@ -52,12 +67,17 @@ class SessionStore:
         workspace_root: Path,
         messages: Sequence[dict],
     ) -> None: ...
+
+    def list_sessions(self, workspace_root: Path) -> list[SessionSummary]: ...
+
+    def latest_session(self, workspace_root: Path) -> SessionSummary | None: ...
 ```
 
-- `validate_session_id`：要求 `session_id` 为 `str`，匹配 `SESSION_ID_PATTERN`，且不是 `.` 或 `..`；不合法抛 `SessionError`；合法返回原值；
+- `validate_session_id`：要求 `session_id` 为 `str`，且 `str(uuid.UUID(session_id)) == session_id`（规范小写 UUID）；不合法抛 `SessionError`；合法返回原值；
 - `validate_messages`：深拷贝并校验非系统消息列表，规则见 §3.1；不合法抛 `SessionError`；
 - `SessionStore` 构造时将 `session_dir` 转成 `Path(...).expanduser().resolve()`，不要求目录此时存在；路径既存在又不是目录时抛 `SessionError`；
-- `load` / `save` 语义按接口契约实现。
+- `project_dir(workspace_root)` 将工作区解析为绝对路径，按稳定键映射到 `session_dir` 下的子目录（实现使用工作区路径 UTF-8 的 SHA-256 前 16 位十六进制作为目录名）；不创建目录；
+- `load` / `load_existing` / `save` / `exists` / `list_sessions` / `latest_session` 语义按接口契约实现。
 
 ### 2.2 `helloagent/context.py`
 
@@ -107,7 +127,7 @@ class ContextManager:
 
 ### 3.1 消息校验（`validate_messages`）
 
-输入必须是非 `str` 的序列（如 `list` / `tuple`），每项为 `dict`；校验失败统一抛 `SessionError`。校验内容：
+输入必须是非 `str`/`bytes` 的序列（如 `list` / `tuple`），每项为 `dict`；校验失败统一抛 `SessionError`。校验内容：
 
 1. `role` 只能是 `"user"`、`"assistant"`、`"tool"`；禁止 `"system"`；
 2. `user`：`content` 必须是 `str`；
@@ -118,32 +138,54 @@ class ContextManager:
 5. 配对检查：遇到带 `tool_calls` 的 assistant 消息时，记录其全部调用 ID 为待配对集合；随后必须出现 `role="tool"` 且 `tool_call_id` 属于待配对集合的消息，每个调用 ID 恰好对应一条结果；在待配对集合清空前，不得出现下一条 assistant/user 消息；没有待配对调用时出现 `tool` 消息也视为不合法；
 6. 校验通过后返回消息列表的深拷贝。
 
-### 3.2 `SessionStore.load`
+### 3.2 路径与项目目录
+
+- 目标路径为 `project_dir(workspace_root) / f"{session_id}.json"`；
+- `project_dir` = `session_dir / hashlib.sha256(str(resolved_workspace).encode("utf-8")).hexdigest()[:16]`；
+- 读取/保存/列举均只看当前工作区的项目目录，不扫描其他工作区目录。
+
+### 3.3 `SessionStore.load` / `load_existing`
 
 1. `validate_session_id(session_id)`；
 2. `workspace_root` 解析为 `Path(workspace_root).resolve()`；
-3. 目标路径为 `session_dir / f"{session_id}.json"`；不存在时返回 `[]`（不创建目录或文件）；
+3. 目标路径不存在时：`load` 返回 `[]`（不创建目录或文件）；`load_existing` 抛 `SessionError("会话不存在: <session_id>")`；
 4. 读取 UTF-8 文本并 `json.loads`；解析失败、非 JSON 对象、字段缺失/类型错误均抛 `SessionError`；
 5. 校验 `version == SESSION_FILE_VERSION`、`session_id` 与请求一致、`workspace_root` 为字符串且 `Path(...).resolve()` 与当前工作区相同；
 6. 校验 `created_at` / `updated_at` 为非空字符串（ISO-8601 UTC 格式）；`messages` 通过 `validate_messages`；
 7. 返回 `messages` 的深拷贝；任何失败不得修改磁盘文件。
 
-### 3.3 `SessionStore.save`
+### 3.4 `SessionStore.save`
 
 1. `validate_session_id(session_id)`；`workspace_root` 解析为绝对路径；`validate_messages(messages)` 得到深拷贝消息列表；
-2. 会话目录若不存在则创建（`mkdir(parents=True, exist_ok=True)`）；若路径已存在但不是目录，抛 `SessionError`；
+2. 项目目录若不存在则创建（`mkdir(parents=True, exist_ok=True)`）；若路径已存在但不是目录，抛 `SessionError`；
 3. 如果目标文件存在：
-   - 按 §3.2 的读取与校验规则读取既有记录；
+   - 按 §3.3 的读取与校验规则读取既有记录；
    - 既有记录不合法或 `workspace_root`/`session_id` 不匹配时抛 `SessionError`，不覆盖文件；
    - 继承既有 `created_at`；
 4. 否则 `created_at = updated_at = 当前 UTC ISO-8601 字符串`；已存在时更新 `updated_at`；
 5. 会话记录字段固定为：`version`、`session_id`、`workspace_root`（字符串绝对路径）、`created_at`、`updated_at`、`messages`；
-6. 在会话目录内创建临时文件（同目录、唯一文件名、UTF-8 编码），写入 `json.dumps(record, ensure_ascii=False, indent=2)` 并关闭；使用 `os.replace` 原子替换目标路径；
+6. 在项目目录内创建临时文件（同目录、唯一文件名、UTF-8 编码），写入 `json.dumps(record, ensure_ascii=False, indent=2)` 并关闭；使用 `os.replace` 原子替换目标路径；
 7. 任一步骤异常（目录创建、写入、替换等）均清理临时文件（如存在）并抛出 `SessionError`；原有目标文件保持旧内容；
 8. 时间戳格式：`datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")`；
 9. 不实现文件锁；不捕获或转换 `KeyboardInterrupt`。
 
+### 3.5 `SessionStore.exists` / `list_sessions` / `latest_session`
+
+- `exists`：校验会话 ID 与工作区路径后，检查目标文件是否存在；不读取内容、不创建目录；
+- `list_sessions`：
+  1. 计算项目目录；目录不存在时返回 `[]`；
+  2. 遍历目录中文件名以 `.json` 结尾、且去后缀后为合法 UUID 的普通文件；忽略临时文件、子目录与非法文件名；
+  3. 对每个文件尝试按 §3.3 的读取与校验规则解析；读取或校验失败的文件跳过，不向调用方抛错；
+  4. 为每个合法会话构造 `SessionSummary`：
+     - `message_count = len(messages)`；
+     - `preview`：逆序查找最后一条 `role="user"` 且 `content` 为字符串的消息，将其空白折叠为单个空格并 `strip()` 后取前 60 个字符；没有用户消息时为空字符串；
+  5. 按 `(updated_at, session_id)` 排序：`updated_at` 降序，相同则 `session_id` 升序；
+  6. 返回列表；不创建目录或文件；
+- `latest_session`：调用 `list_sessions` 并返回第一项或 `None`；列表为空时不抛错。
+
 ## 4. 上下文管理行为
+
+（本版本上下文管理行为保持不变，预算仍按字符数估算。）
 
 ### 4.1 预算估算
 

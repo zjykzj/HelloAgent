@@ -1,6 +1,6 @@
 # Module Spec: 配置（config）
 
-> **Version:** v4.0 | **Last Updated:** 2026-12-26
+> **Version:** v4.1 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -40,7 +40,7 @@ def load_settings(
 - `load_settings()` 无参数调用时先加载项目根目录的 `.env`（不覆盖已有环境变量），再从 `os.environ` 读取；
 - 传入 `env` 映射时只从该映射读取，便于测试和显式注入；
 - `workspace` 参数用于启动时显式指定工作区（例如命令行参数）；它优先于环境变量与默认值；
-- 会话名不进入 `Settings`，由 CLI 启动参数传给启动装配；
+- 会话 ID 由 CLI 选择或生成，不进入 `Settings`；
 - 所有可选字段缺失或空白时使用默认值；`DEEPSEEK_API_KEY` 为空时抛出 `ConfigError`；
 - 数值格式非法时抛出 `ConfigError`，错误消息包含字段名；
 - 工作区路径不存在、不是目录或无法解析时抛出 `ConfigError`，错误消息包含工作区路径但不包含密钥；
@@ -56,7 +56,7 @@ def load_settings(
 | `MAX_ROUNDS` | `max_rounds` | `10` | 可解析为正整数 |
 | `HELLOAGENT_WORKSPACE` | `workspace_root` | 当前目录（解析为绝对路径） | 必须存在且为目录；去除首尾空白；空白视为未指定 |
 | `load_settings(..., workspace=...)` 显式参数 | `workspace_root` | — | 优先于 `HELLOAGENT_WORKSPACE`；同样必须存在且为目录 |
-| `HELLOAGENT_SESSION_DIR` | `session_dir` | `~/.helloagent/sessions`（解析为绝对路径） | 去除首尾空白；空白视为未指定；`expanduser()` 后解析为绝对路径；已存在但不是目录时报配置错误 |
+| `HELLOAGENT_SESSION_DIR` | `session_dir` | `~/.helloagent/sessions`（解析为绝对路径） | 去除首尾空白；空白视为未指定；`expanduser()` 后解析为绝对路径；已存在但不是目录时报配置错误；作为会话根目录，其下按工作区建立项目子目录 |
 | `HELLOAGENT_CONTEXT_CHARS` | `context_chars` | `32000` | 可解析为正整数（布尔值不适用）；空白视为未指定 |
 
 优先级：显式 `workspace` 参数 > `HELLOAGENT_WORKSPACE` > 默认当前目录；其余配置沿用环境变量 > `.env` > 默认值。
@@ -74,6 +74,6 @@ def load_settings(
 
 - 不包含项目记忆文件等当前版本不使用的配置项；
 - 工作区根目录在 `load_settings` 中解析为 `Path.resolve()` 的绝对路径并固定；
-- 会话目录在 `load_settings` 中执行 `expanduser().resolve()` 并固定，不要求启动时已存在，但已存在时必须为目录；
+- 会话目录在 `load_settings` 中执行 `expanduser().resolve()` 并固定，不要求启动时已存在，但已存在时必须为目录；不同工作区的会话文件由 `SessionStore` 放在其下的项目子目录中；
 - `default_session_dir()` 返回 `Path.home() / ".helloagent" / "sessions"` 解析后的绝对路径；
 - 模块不依赖其他 `helloagent` 模块或 `tools`。

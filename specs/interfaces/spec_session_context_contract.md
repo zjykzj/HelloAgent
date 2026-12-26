@@ -1,38 +1,38 @@
 # Session & Context Contract：会话文件 / 会话存储 / 上下文视图 / 摘要器
 
-> **Version:** v1.0 | **Last Updated:** 2026-12-26
+> **Version:** v2.0 | **Last Updated:** 2026-12-27
 
 ## 1. 目的
 
 定义 v3.0「有记忆的 Agent」中会话与上下文单元的跨单元契约：
 
-- 会话文件格式、会话名校验、工作区绑定与消息校验规则；
-- 交互入口 / 启动装配与会话存储之间的 `load` / `save` 接口；
+- 会话文件格式、会话 ID 校验、工作区绑定与消息校验规则；
+- 交互入口 / 启动装配与会话存储之间的 `load` / `save` / 列表与最近会话查询接口；
 - Agent 核心与上下文管理之间的模型上下文构造接口；
 - 上下文管理调用模型生成摘要时使用的摘要器接口。
 
-本契约只描述会话与上下文单元对外暴露的数据形状与语义；摘要算法与原子写入实现细节见 `specs/modules/spec_session_context.md`。
+本版本将会话 ID 调整为 UUID，并按工作区隔离会话目录；交互入口通过会话存储进行最近会话恢复、列表选择与会话分叉。摘要算法与原子写入实现细节见 `specs/modules/spec_session_context.md`。
 
 ## 2. SessionError —— 会话错误
 
 ```python
 class SessionError(ValueError):
-    """会话名非法、会话文件损坏、工作区不匹配、消息不合法或保存失败。"""
+    """会话 ID 非法、会话不存在、会话文件损坏、工作区不匹配、消息不合法或保存失败。"""
 ```
 
 - 继承 `ValueError`，表示启动或运行阶段可向使用者报告的会话类错误；
-- 启动加载失败时由交互入口输出可读提示并以非零退出码结束；
+- 启动选择、加载或校验失败时由交互入口输出可读提示并以非零退出码结束；
 - 运行期保存失败时由交互入口输出可读提示并继续，不覆盖原文件、不修改内存历史；
 - 错误消息不得包含访问密钥。
 
 ## 3. 会话文件格式（version = 1）
 
-会话文件为 UTF-8 JSON 对象，文件名固定为 `<session_id>.json`，位于配置的会话目录中。
+会话文件为 UTF-8 JSON 对象，文件名固定为 `<session_id>.json`；位于当前工作区对应的项目子目录中：`<session_dir>/<workspace-key>/<session_id>.json`。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `version` | int | 会话文件格式版本，当前唯一支持值为 `1` |
-| `session_id` | str | 会话名，必须与请求的会话名一致 |
+| `session_id` | str | 会话 UUID（小写规范形式），必须与请求的会话 ID 一致 |
 | `workspace_root` | str | 会话绑定的工作区根目录的绝对路径；加载时与当前工作区解析结果比较 |
 | `created_at` | str | 创建时间的 ISO-8601 UTC 字符串；后续保存保持原值 |
 | `updated_at` | str | 最后一次成功保存时间的 ISO-8601 UTC 字符串 |
@@ -51,15 +51,35 @@ class SessionError(ValueError):
 - 不允许 `system` 角色进入会话文件；系统指令每次启动重新生成；
 - 不保存 API Key、模型名、服务地址、确认结果、步骤记录、摘要或摘要缓存；
 - 消息校验必须检查角色、字段类型及工具调用/工具结果配对：每个带 `tool_calls` 的 assistant 消息之后的所有 `tool` 消息都必须引用其中的调用 ID，且所有调用 ID 都必须有对应结果；出现悬空调用、孤立结果、未完成配对即进入下一 assistant/user 消息时视为不合法；
-- 会话名校验规则：非空字符串，长度 1～64，只允许 ASCII 字母、数字、点 `.`、下划线 `_`、短横线 `-`；不接受 `.`、`..`，也不接受任何路径分隔符。
+- 会话 ID 校验规则：非空字符串，必须是规范小写 UUID（`str(uuid.UUID(session_id)) == session_id`）；不规范或非 UUID 视为非法。
 
-## 4. SessionStore 接口
+项目子目录由工作区根目录的解析结果确定（实现使用稳定、无路径冲突的目录键），保证不同工作区的会话文件互不混用，且 `--continue` / `--resume` 只查找当前工作区的会话。
+
+## 4. SessionStore 与 SessionSummary 接口
 
 ```python
+@dataclass(frozen=True)
+class SessionSummary:
+    session_id: str
+    created_at: str
+    updated_at: str
+    message_count: int
+    preview: str
+
+
 class SessionStore:
     def __init__(self, session_dir: Path | str) -> None: ...
 
+    @property
+    def session_dir(self) -> Path: ...
+
+    def project_dir(self, workspace_root: Path) -> Path: ...
+
+    def exists(self, session_id: str, workspace_root: Path) -> bool: ...
+
     def load(self, session_id: str, workspace_root: Path) -> list[dict]: ...
+
+    def load_existing(self, session_id: str, workspace_root: Path) -> list[dict]: ...
 
     def save(
         self,
@@ -67,23 +87,53 @@ class SessionStore:
         workspace_root: Path,
         messages: Sequence[dict],
     ) -> None: ...
+
+    def list_sessions(self, workspace_root: Path) -> list[SessionSummary]: ...
+
+    def latest_session(self, workspace_root: Path) -> SessionSummary | None: ...
 ```
+
+### `project_dir(workspace_root)`
+
+- 将工作区根目录解析为绝对路径，返回 `session_dir` 下用于该工作区的项目子目录；
+- 不创建目录，不要求目录已存在；只做稳定映射。
+
+### `exists(session_id, workspace_root)`
+
+- 校验会话 ID；返回目标会话文件是否存在；
+- 不读取或校验文件内容，不创建目录或文件。
 
 ### `load(session_id, workspace_root)`
 
-- 在校验会话名后才推导并访问文件路径；
+- 在校验会话 ID 后才推导并访问文件路径；
 - 会话文件不存在时返回空列表 `[]`，不创建目录或文件，不报错；
 - 会话文件存在时读取并校验：JSON 对象、`version == 1`、`session_id` 一致、`workspace_root` 与传入工作区解析结果一致、`messages` 通过消息校验；
 - 返回消息列表的深拷贝；调用方修改返回值不影响存储或后续读取；
 - 任何读取、解析或校验失败都抛出 `SessionError`，不修改、不覆盖原文件。
 
+### `load_existing(session_id, workspace_root)`
+
+- 与会话加载相同，但会话文件不存在时抛出 `SessionError`（用于 `--continue` / `--resume` 等显式恢复场景）；
+- 其他校验与错误语义与 `load` 相同。
+
 ### `save(session_id, workspace_root, messages)`
 
-- 校验会话名、工作区路径与待保存消息；不合法时抛出 `SessionError`，不写文件；
-- 目标会话文件不存在时创建会话目录与文件，`created_at` 与 `updated_at` 均设为当前 UTC 时间；
+- 校验会话 ID、工作区路径与待保存消息；不合法时抛出 `SessionError`，不写文件；
+- 目标会话文件不存在时创建项目目录与文件，`created_at` 与 `updated_at` 均设为当前 UTC 时间；
 - 目标会话文件已存在时，必须先读取并校验既有记录（规则与 `load` 相同）：校验失败抛出 `SessionError`，不覆盖损坏或工作区不匹配的文件；校验通过则保留原 `created_at`，更新 `updated_at`；
 - 使用同目录临时文件写入完整 JSON，再通过原子替换更新目标文件；任何写入或替换失败抛出 `SessionError`，目标文件保持旧内容；
 - 不提供跨进程文件锁；多个进程并发保存同一会话时，后写入者覆盖先写入者。
+
+### `list_sessions(workspace_root)` / `latest_session(workspace_root)`
+
+- `list_sessions` 扫描当前工作区项目目录中的会话文件：忽略临时文件与非法文件名；读取并校验每个文件，跳过损坏、版本不支持、工作区不匹配或消息不合法的文件，不让单个坏文件阻塞会话列表；
+- 每个合法会话生成 `SessionSummary`：
+  - `session_id`、`created_at`、`updated_at`；
+  - `message_count`：消息条数；
+  - `preview`：最后一条 `user` 消息的内容，空白折叠为单个空格后截断为最多 60 个字符；没有用户消息时为空字符串；
+- 列表按 `updated_at` 降序排列；时间相同时按 `session_id` 升序作为稳定排序；
+- `latest_session` 返回 `list_sessions` 的第一项；没有任何合法会话时返回 `None`；
+- 两个接口都不创建目录或文件，不抛出损坏文件错误。
 
 ## 5. ContextManager 与摘要器接口
 
@@ -145,7 +195,7 @@ class ContextManager:
 
 ## 7. 稳定性承诺
 
-- 交互入口与启动装配只通过 `SessionStore`、`SessionError` 使用会话存储，不直接拼 JSON 或读写会话文件；
+- 交互入口与启动装配只通过 `SessionStore`、`SessionError`、`SessionSummary` 使用会话存储，不直接拼 JSON 或读写会话文件；
 - Agent 核心只通过 `ContextManager.build` 构造模型上下文视图，不实现分组、摘要或裁剪算法；
 - `SessionStore` 与 `ContextManager` 只依赖标准库与注入的摘要器接口，不依赖 CLI、模型客户端实现、工具实现或 Agent 核心；
 - 会话文件格式、错误语义、上下文视图结构与摘要失败兜底规则的变更须先更新本 spec。

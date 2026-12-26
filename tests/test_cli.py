@@ -2,7 +2,9 @@
 import importlib.util
 import io
 import json
+import re
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -12,6 +14,7 @@ from helloagent.agent import Agent, AgentError
 from helloagent.approval import ApprovalRequest
 from helloagent.cli.terminal_approver import TerminalApprover
 from helloagent.config import ConfigError, Settings
+import helloagent.session as session_module
 from helloagent.llm import LLMError, ModelReply, ToolCall
 from helloagent.session import SessionError, SessionStore
 from helloagent.types import AgentResponse
@@ -325,14 +328,46 @@ class ScriptedLLM:
         return self.replies.pop(0)
 
 
-def test_main_prints_startup_header_with_workspace(monkeypatch, capsys, tmp_path):
-    settings = Settings(api_key="k", workspace_root=tmp_path)
+SESSION_A = "00000000-0000-4000-8000-000000000001"
+SESSION_B = "00000000-0000-4000-8000-000000000002"
+SESSION_C = "00000000-0000-4000-8000-000000000003"
+
+
+def _settings(tmp_path, **kwargs):
+    return Settings(
+        api_key="k",
+        workspace_root=tmp_path,
+        session_dir=tmp_path / "sessions",
+        **kwargs,
+    )
+
+
+def _header_session_id(output):
+    match = re.search(r"· 会话: ([0-9a-f-]{36})\n", output)
+    assert match, output
+    return match.group(1)
+
+
+def _seed_session(store, workspace, session_id, messages, timestamp):
+    store.save(session_id, workspace, messages)
+    path = store.project_dir(workspace) / f"{session_id}.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["created_at"] = timestamp
+    record["updated_at"] = timestamp
+    path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def test_main_prints_startup_header_with_auto_session(monkeypatch, capsys, tmp_path):
+    settings = _settings(tmp_path)
     seen = {}
 
     def fake_load_settings(*, workspace=None):
         return settings
 
-    def fake_build_agent(passed_settings, *, llm=None, approver=None, initial_history=None):
+    def fake_build_agent(
+        passed_settings, *, llm=None, approver=None, initial_history=None
+    ):
         seen["settings"] = passed_settings
         seen["approver"] = approver
         seen["initial_history"] = initial_history
@@ -344,16 +379,20 @@ def test_main_prints_startup_header_with_workspace(monkeypatch, capsys, tmp_path
 
     assert cli_main.main([]) == 0
     captured = capsys.readouterr()
+    session_id = _header_session_id(captured.out)
+    uuid.UUID(session_id)
     assert captured.out.startswith(
-        f"HelloAgent · {settings.model} · {tmp_path}\n\n"
+        f"HelloAgent · {settings.model} · {tmp_path} · 会话: {session_id}\n\n"
     )
     assert seen["settings"] is settings
+    assert seen["initial_history"] == []
     assert isinstance(seen["approver"], TerminalApprover)
+    assert not (tmp_path / "sessions").exists()
 
 
-def test_main_passes_workspace_option_to_settings(monkeypatch, tmp_path):
+def test_main_passes_workspace_option_to_settings(monkeypatch, capsys, tmp_path):
     seen = {}
-    settings = Settings(api_key="k", workspace_root=tmp_path)
+    settings = _settings(tmp_path)
 
     def fake_load_settings(*, workspace=None):
         seen["workspace"] = workspace
@@ -369,6 +408,7 @@ def test_main_passes_workspace_option_to_settings(monkeypatch, tmp_path):
 
     assert cli_main.main(["--workspace", str(tmp_path)]) == 0
     assert seen["workspace"] == str(tmp_path)
+    _header_session_id(capsys.readouterr().out)
 
 
 def test_main_config_error(monkeypatch, capsys):
@@ -382,8 +422,8 @@ def test_main_config_error(monkeypatch, capsys):
     assert "配置错误: 缺少 DEEPSEEK_API_KEY" in captured.err
 
 
-def test_main_builds_agent_and_runs_chat(monkeypatch, capsys, tmp_path):
-    settings = Settings(api_key="k", max_rounds=3, workspace_root=tmp_path)
+def test_main_builds_agent_and_saves_session(monkeypatch, capsys, tmp_path):
+    settings = _settings(tmp_path, max_rounds=3)
     scripted_llm = ScriptedLLM(
         [
             ModelReply(
@@ -394,9 +434,12 @@ def test_main_builds_agent_and_runs_chat(monkeypatch, capsys, tmp_path):
     )
     seen = {}
 
-    def fake_build_agent(passed_settings, *, llm=None, approver=None, initial_history=None):
+    def fake_build_agent(
+        passed_settings, *, llm=None, approver=None, initial_history=None
+    ):
         seen["settings"] = passed_settings
         seen["approver"] = approver
+        seen["initial_history"] = initial_history
         return Agent(
             scripted_llm if llm is None else llm,
             max_rounds=passed_settings.max_rounds,
@@ -416,18 +459,27 @@ def test_main_builds_agent_and_runs_chat(monkeypatch, capsys, tmp_path):
     captured = capsys.readouterr()
     assert "世界" in captured.out
     assert seen["settings"] is settings
+    assert seen["initial_history"] == []
     assert isinstance(seen["approver"], TerminalApprover)
     assert len(scripted_llm.calls) == 1
     assert scripted_llm.calls[0][0][-1] == {"role": "user", "content": "hi"}
+    session_id = _header_session_id(captured.out)
+    store = SessionStore(settings.session_dir)
+    assert store.load_existing(session_id, tmp_path) == [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": "世界"},
+    ]
 
 
-def test_main_agent_max_rounds_from_settings(monkeypatch, capsys):
-    settings = Settings(api_key="k", max_rounds=1)
+def test_main_agent_max_rounds_from_settings(monkeypatch, capsys, tmp_path):
+    settings = _settings(tmp_path, max_rounds=1)
     scripted_llm = ScriptedLLM(
         [tool_reply([("count_words", {"text": "a b"})])]
     )
 
-    def fake_build_agent(passed_settings, *, llm=None, approver=None, initial_history=None):
+    def fake_build_agent(
+        passed_settings, *, llm=None, approver=None, initial_history=None
+    ):
         return Agent(
             scripted_llm if llm is None else llm,
             max_rounds=passed_settings.max_rounds,
@@ -444,8 +496,118 @@ def test_main_agent_max_rounds_from_settings(monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
 
     assert cli_main.main([]) == 0
-    assert len(scripted_llm.calls) == 1
-    assert "达到最大轮数(1)" in capsys.readouterr().err
+    captured = capsys.readouterr()
+    assert "达到最大轮数(1)" in captured.err
+    session_id = _header_session_id(captured.out)
+    messages = SessionStore(settings.session_dir).load_existing(session_id, tmp_path)
+    assert [m["role"] for m in messages] == ["user", "assistant", "tool"]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--continue", "--resume"],
+        ["--fork-session"],
+        ["--resume", SESSION_A, "--fork-session", "--session-id", SESSION_B],
+        ["--resume", SESSION_A, "--session-id", SESSION_B],
+        ["--no-session-persistence", "--continue"],
+        ["--no-session-persistence", "--resume", SESSION_A],
+        ["--no-session-persistence", "--session-id", SESSION_A],
+    ],
+)
+def test_main_rejects_invalid_session_flag_combinations(argv):
+    with pytest.raises(SystemExit) as exc:
+        cli_main.main(argv)
+    assert exc.value.code == 2
+
+
+def test_main_session_id_creates_specific_session(
+    monkeypatch, capsys, tmp_path
+):
+    settings = _settings(tmp_path)
+    scripted_llm = ScriptedLLM(
+        [ModelReply(raw={"role": "assistant", "content": "ok"}, text="ok")]
+    )
+
+    def fake_build_agent(
+        passed_settings, *, llm=None, approver=None, initial_history=None
+    ):
+        return Agent(
+            scripted_llm,
+            workspace_root=passed_settings.workspace_root,
+            approver=approver,
+            initial_history=initial_history,
+        )
+
+    monkeypatch.setattr(
+        cli_main, "load_settings", lambda *, workspace=None: settings
+    )
+    monkeypatch.setattr(cli_main, "build_agent", fake_build_agent)
+    inputs = iter(["hi", "exit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
+
+    assert cli_main.main(["--session-id", SESSION_A]) == 0
+    captured = capsys.readouterr()
+    assert _header_session_id(captured.out) == SESSION_A
+    assert SessionStore(settings.session_dir).exists(SESSION_A, tmp_path)
+
+
+def test_main_session_id_existing_or_invalid_rejected(
+    monkeypatch, capsys, tmp_path
+):
+    settings = _settings(tmp_path)
+    store = SessionStore(settings.session_dir)
+    store.save(SESSION_A, tmp_path, [{"role": "user", "content": "old"}])
+    monkeypatch.setattr(
+        cli_main, "load_settings", lambda *, workspace=None: settings
+    )
+    monkeypatch.setattr(
+        cli_main,
+        "build_agent",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError()),
+    )
+
+    assert cli_main.main(["--session-id", SESSION_A]) == 1
+    captured = capsys.readouterr()
+    assert "会话错误:" in captured.err
+    assert "会话已存在" in captured.err
+    assert captured.out == ""
+
+    assert cli_main.main(["--session-id", "not-a-uuid"]) == 1
+    captured = capsys.readouterr()
+    assert "会话错误:" in captured.err
+    assert "UUID" in captured.err
+    assert captured.out == ""
+
+
+def test_main_without_session_persistence_does_not_touch_disk(
+    monkeypatch, capsys, tmp_path
+):
+    settings = _settings(tmp_path)
+    seen = {}
+
+    def fake_build_agent(
+        passed_settings, *, llm=None, approver=None, initial_history=None
+    ):
+        seen["initial_history"] = initial_history
+        return FakeAgent([AgentResponse("临时回答")])
+
+    monkeypatch.setattr(
+        cli_main, "load_settings", lambda *, workspace=None: settings
+    )
+    monkeypatch.setattr(cli_main, "build_agent", fake_build_agent)
+    inputs = iter(["hi", "exit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
+
+    assert cli_main.main(["--no-session-persistence"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith(
+        f"HelloAgent · {settings.model} · {tmp_path}\n\n"
+    )
+    assert "会话:" not in captured.out
+    assert "临时回答" in captured.out
+    assert seen["initial_history"] == []
+    assert not (tmp_path / "sessions").exists()
 
 
 def _request(target_path="/tmp/workspace/notes/todo.md"):
@@ -651,19 +813,43 @@ def test_run_chat_save_failure_does_not_hide_agent_error():
     ]
 
 
-def test_main_without_session_does_not_create_session_dir(
+def test_main_continue_resumes_latest_session(
     monkeypatch, capsys, tmp_path
 ):
-    settings = Settings(
-        api_key="k",
-        workspace_root=tmp_path,
-        session_dir=tmp_path / "sessions",
+    settings = _settings(tmp_path)
+    other = tmp_path / "other"
+    other.mkdir()
+    store = SessionStore(settings.session_dir)
+    _seed_session(
+        store,
+        tmp_path,
+        SESSION_A,
+        [{"role": "user", "content": "old"}],
+        "2026-12-27T10:00:00Z",
     )
+    _seed_session(
+        store,
+        tmp_path,
+        SESSION_B,
+        [
+            {"role": "user", "content": "recent"},
+            {"role": "assistant", "content": "answer"},
+        ],
+        "2026-12-27T10:05:00Z",
+    )
+    _seed_session(
+        store,
+        other,
+        SESSION_C,
+        [{"role": "user", "content": "other workspace"}],
+        "2026-12-27T11:00:00Z",
+    )
+    seen = {}
 
     def fake_build_agent(
         passed_settings, *, llm=None, approver=None, initial_history=None
     ):
-        assert initial_history == []
+        seen["initial"] = initial_history
         return FakeAgent([])
 
     monkeypatch.setattr(
@@ -672,43 +858,142 @@ def test_main_without_session_does_not_create_session_dir(
     monkeypatch.setattr(cli_main, "build_agent", fake_build_agent)
     monkeypatch.setattr("builtins.input", lambda prompt="": "exit")
 
-    assert cli_main.main([]) == 0
-    assert not (tmp_path / "sessions").exists()
+    assert cli_main.main(["--continue"]) == 0
+    captured = capsys.readouterr()
+    assert _header_session_id(captured.out) == SESSION_B
+    assert seen["initial"] == [
+        {"role": "user", "content": "recent"},
+        {"role": "assistant", "content": "answer"},
+    ]
 
 
-def test_main_session_load_error_exits_before_chat(
-    monkeypatch, capsys, tmp_path
-):
-    session_dir = tmp_path / "sessions"
-    session_dir.mkdir()
-    path = session_dir / "work.json"
-    path.write_text("{broken", encoding="utf-8")
-    settings = Settings(
-        api_key="k",
-        workspace_root=tmp_path,
-        session_dir=session_dir,
-    )
+def test_main_continue_without_sessions_errors(monkeypatch, capsys, tmp_path):
+    settings = _settings(tmp_path)
     monkeypatch.setattr(
         cli_main, "load_settings", lambda *, workspace=None: settings
     )
+    monkeypatch.setattr(
+        cli_main,
+        "build_agent",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError()),
+    )
 
-    def fail_build(*args, **kwargs):
-        raise AssertionError("build_agent should not be called")
-
-    monkeypatch.setattr(cli_main, "build_agent", fail_build)
-
-    assert cli_main.main(["--session", "work"]) == 1
+    assert cli_main.main(["--continue"]) == 1
     captured = capsys.readouterr()
     assert "会话错误:" in captured.err
+    assert "没有可恢复的会话" in captured.err
     assert captured.out == ""
-    assert path.read_text(encoding="utf-8") == "{broken"
 
 
-def test_main_invalid_session_name_exits(monkeypatch, capsys, tmp_path):
-    settings = Settings(
-        api_key="k",
-        workspace_root=tmp_path,
-        session_dir=tmp_path / "sessions",
+def test_main_resume_by_id(monkeypatch, capsys, tmp_path):
+    settings = _settings(tmp_path)
+    store = SessionStore(settings.session_dir)
+    messages = [
+        {"role": "user", "content": "saved question"},
+        {"role": "assistant", "content": "saved answer"},
+    ]
+    _seed_session(
+        store, tmp_path, SESSION_A, messages, "2026-12-27T10:00:00Z"
+    )
+    seen = {}
+
+    def fake_build_agent(
+        passed_settings, *, llm=None, approver=None, initial_history=None
+    ):
+        seen["initial"] = initial_history
+        return FakeAgent([])
+
+    monkeypatch.setattr(
+        cli_main, "load_settings", lambda *, workspace=None: settings
+    )
+    monkeypatch.setattr(cli_main, "build_agent", fake_build_agent)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "exit")
+
+    assert cli_main.main(["--resume", SESSION_A]) == 0
+    captured = capsys.readouterr()
+    assert _header_session_id(captured.out) == SESSION_A
+    assert seen["initial"] == messages
+
+
+@pytest.mark.parametrize(
+    "session_id, expected",
+    [
+        (SESSION_B, "会话不存在"),
+        ("not-a-uuid", "UUID"),
+    ],
+)
+def test_main_resume_missing_or_invalid_id_errors(
+    monkeypatch, capsys, tmp_path, session_id, expected
+):
+    settings = _settings(tmp_path)
+    monkeypatch.setattr(
+        cli_main, "load_settings", lambda *, workspace=None: settings
+    )
+    monkeypatch.setattr(
+        cli_main,
+        "build_agent",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError()),
+    )
+
+    assert cli_main.main(["--resume", session_id]) == 1
+    captured = capsys.readouterr()
+    assert "会话错误:" in captured.err
+    assert expected in captured.err
+    assert captured.out == ""
+
+
+def test_main_resume_picker_selects_and_defaults_to_latest(
+    monkeypatch, capsys, tmp_path
+):
+    settings = _settings(tmp_path)
+    store = SessionStore(settings.session_dir)
+    _seed_session(
+        store, tmp_path, SESSION_A,
+        [{"role": "user", "content": "older"}],
+        "2026-12-27T10:00:00Z",
+    )
+    _seed_session(
+        store, tmp_path, SESSION_B,
+        [{"role": "user", "content": "newer"}],
+        "2026-12-27T10:05:00Z",
+    )
+    seen = {}
+
+    def fake_build_agent(
+        passed_settings, *, llm=None, approver=None, initial_history=None
+    ):
+        seen["initial"] = initial_history
+        return FakeAgent([])
+
+    monkeypatch.setattr(
+        cli_main, "load_settings", lambda *, workspace=None: settings
+    )
+    monkeypatch.setattr(cli_main, "build_agent", fake_build_agent)
+
+    inputs = iter(["2", "exit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
+    assert cli_main.main(["--resume"]) == 0
+    captured = capsys.readouterr()
+    assert "可恢复会话:" in captured.out
+    assert SESSION_A in captured.out and SESSION_B in captured.out
+    assert _header_session_id(captured.out) == SESSION_A
+    assert seen["initial"] == [{"role": "user", "content": "older"}]
+
+    inputs = iter(["", "exit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
+    assert cli_main.main(["--resume"]) == 0
+    captured = capsys.readouterr()
+    assert _header_session_id(captured.out) == SESSION_B
+    assert seen["initial"] == [{"role": "user", "content": "newer"}]
+
+
+def test_main_resume_picker_cancel_and_invalid(monkeypatch, capsys, tmp_path):
+    settings = _settings(tmp_path)
+    store = SessionStore(settings.session_dir)
+    _seed_session(
+        store, tmp_path, SESSION_A,
+        [{"role": "user", "content": "one"}],
+        "2026-12-27T10:00:00Z",
     )
     monkeypatch.setattr(
         cli_main, "load_settings", lambda *, workspace=None: settings
@@ -719,21 +1004,79 @@ def test_main_invalid_session_name_exits(monkeypatch, capsys, tmp_path):
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError()),
     )
 
-    assert cli_main.main(["--session", "bad/name"]) == 1
+    def eof_input(prompt=""):
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", eof_input)
+    assert cli_main.main(["--resume"]) == 1
     captured = capsys.readouterr()
-    assert "会话错误:" in captured.err
-    assert captured.out == ""
+    assert "已取消会话选择" in captured.err
+
+    monkeypatch.setattr("builtins.input", lambda prompt="": "oops")
+    assert cli_main.main(["--resume"]) == 1
+    captured = capsys.readouterr()
+    assert "无效的会话选择" in captured.err
+
+    monkeypatch.setattr("builtins.input", lambda prompt="": "99")
+    assert cli_main.main(["--resume"]) == 1
+    captured = capsys.readouterr()
+    assert "无效的会话选择" in captured.err
 
 
-def test_main_session_resume_end_to_end(monkeypatch, capsys, tmp_path):
-    workspace = tmp_path / "ws"
-    workspace.mkdir()
-    session_dir = tmp_path / "sessions"
-    settings = Settings(
-        api_key="k",
-        workspace_root=workspace,
-        session_dir=session_dir,
+def test_main_fork_session_creates_new_id_and_preserves_original(
+    monkeypatch, capsys, tmp_path
+):
+    settings = _settings(tmp_path)
+    store = SessionStore(settings.session_dir)
+    original = [
+        {"role": "user", "content": "old question"},
+        {"role": "assistant", "content": "old answer"},
+    ]
+    original_path = _seed_session(
+        store, tmp_path, SESSION_A, original, "2026-12-27T10:00:00Z"
     )
+    before = original_path.read_bytes()
+    scripted_llm = ScriptedLLM(
+        [ModelReply(raw={"role": "assistant", "content": "forked"}, text="forked")]
+    )
+    seen = {}
+
+    def fake_build_agent(
+        passed_settings, *, llm=None, approver=None, initial_history=None
+    ):
+        seen["initial"] = initial_history
+        return Agent(
+            scripted_llm,
+            workspace_root=passed_settings.workspace_root,
+            approver=approver,
+            initial_history=initial_history,
+        )
+
+    monkeypatch.setattr(
+        cli_main, "load_settings", lambda *, workspace=None: settings
+    )
+    monkeypatch.setattr(cli_main, "build_agent", fake_build_agent)
+    inputs = iter(["new question", "exit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
+
+    assert cli_main.main(["--resume", SESSION_A, "--fork-session"]) == 0
+    captured = capsys.readouterr()
+    new_id = _header_session_id(captured.out)
+    assert new_id != SESSION_A
+    assert seen["initial"] == original
+    assert original_path.read_bytes() == before
+    assert store.load_existing(SESSION_A, tmp_path) == original
+    assert store.load_existing(new_id, tmp_path) == [
+        *original,
+        {"role": "user", "content": "new question"},
+        {"role": "assistant", "content": "forked"},
+    ]
+
+
+def test_main_default_auto_save_and_continue_end_to_end(
+    monkeypatch, capsys, tmp_path
+):
+    settings = _settings(tmp_path)
     monkeypatch.setattr(
         cli_main, "load_settings", lambda *, workspace=None: settings
     )
@@ -746,12 +1089,10 @@ def test_main_session_resume_end_to_end(monkeypatch, capsys, tmp_path):
             )
         ]
     )
-    seen1 = {}
 
     def build1(
         passed_settings, *, llm=None, approver=None, initial_history=None
     ):
-        seen1["initial"] = initial_history
         return Agent(
             llm1,
             workspace_root=passed_settings.workspace_root,
@@ -763,13 +1104,11 @@ def test_main_session_resume_end_to_end(monkeypatch, capsys, tmp_path):
     inputs = iter(["第一轮问题", "exit"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
 
-    assert cli_main.main(["--session", "work"]) == 0
+    assert cli_main.main([]) == 0
     out1 = capsys.readouterr().out
-    assert (
-        f"HelloAgent · deepseek-flash · {workspace} · 会话: work\n\n" in out1
-    )
-    assert seen1["initial"] == []
-    saved = SessionStore(session_dir).load("work", workspace)
+    session_id = _header_session_id(out1)
+    store = SessionStore(settings.session_dir)
+    saved = store.load_existing(session_id, tmp_path)
     assert saved == [
         {"role": "user", "content": "第一轮问题"},
         {"role": "assistant", "content": "第一轮回答"},
@@ -800,16 +1139,16 @@ def test_main_session_resume_end_to_end(monkeypatch, capsys, tmp_path):
     inputs = iter(["追问", "exit"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
 
-    assert cli_main.main(["--session", "work"]) == 0
+    assert cli_main.main(["--continue"]) == 0
     out2 = capsys.readouterr().out
-    assert "会话: work" in out2
+    assert _header_session_id(out2) == session_id
     assert "第二轮回答" in out2
     assert seen2["initial"] == saved
     assert llm2.calls[0][0][1:] == [
         *saved,
         {"role": "user", "content": "追问"},
     ]
-    saved2 = SessionStore(session_dir).load("work", workspace)
+    saved2 = store.load_existing(session_id, tmp_path)
     assert saved2 == [
         *saved,
         {"role": "user", "content": "追问"},
@@ -820,18 +1159,9 @@ def test_main_session_resume_end_to_end(monkeypatch, capsys, tmp_path):
 def test_main_session_save_failure_reports_and_keeps_running(
     monkeypatch, capsys, tmp_path
 ):
-    settings = Settings(
-        api_key="k",
-        workspace_root=tmp_path,
-        session_dir=tmp_path / "sessions",
-    )
+    settings = _settings(tmp_path)
     scripted_llm = ScriptedLLM(
-        [
-            ModelReply(
-                raw={"role": "assistant", "content": "回答"},
-                text="回答",
-            )
-        ]
+        [ModelReply(raw={"role": "assistant", "content": "回答"}, text="回答")]
     )
 
     def build_agent(
@@ -855,7 +1185,7 @@ def test_main_session_save_failure_reports_and_keeps_running(
     inputs = iter(["hi", "exit"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
 
-    assert cli_main.main(["--session", "work"]) == 0
+    assert cli_main.main([]) == 0
     captured = capsys.readouterr()
     assert "回答" in captured.out
     assert "会话保存错误: disk full" in captured.err

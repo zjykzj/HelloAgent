@@ -1,34 +1,73 @@
 # Module Spec：CLI 交互层（helloagent/cli/）
 
-> **Version:** v4.0 | **Last Updated:** 2026-12-26
+> **Version:** v5.0 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
-提供 v3.0 命令行界面：解析工作区与会话参数、读取用户输入、在修改文件前展示确认提示、调用 Agent、打印最终回复与可读错误、在每轮调用结束后保存会话。
+提供 v3.0 命令行界面：按 Claude Code 风格管理自动会话（默认保存、继续最近会话、恢复/选择会话、分叉会话）、解析工作区与会话参数、读取用户输入、在修改文件前展示确认提示、调用 Agent、打印最终回复与可读错误、在每轮调用结束后保存会话。
 CLI 只依赖 `interfaces/spec_agent_facade.md`、`interfaces/spec_approval_contract.md` 与 `interfaces/spec_session_context_contract.md` 暴露的接口，不直接访问消息历史内部结构或 LLM 客户端内部。
 
 ## 2. 启动方式
 
-入口：`python -m helloagent [--workspace DIR] [--session NAME]`（在项目根目录执行）。
+入口：
 
-- 可选参数：
-  - `--workspace DIR`：工作区根目录（默认当前目录）；
-  - `--session NAME`：会话名；指定时读取并恢复已有会话（不存在则新会话），运行中每轮结束后保存；省略时保持临时会话行为，不读写会话文件；
-- 启动时解析参数并调用 `load_settings(workspace=args.workspace)` 读取配置；
-- 配置错误（`ConfigError`）输出 `配置错误: <消息>` 到标准错误并返回退出码 `1`；
-- 配置有效后，调用 `helloagent.startup.load_session(settings, args.session)` 加载会话：
-  - 会话加载失败（`SessionError`）输出 `会话错误: <消息>` 到标准错误并返回退出码 `1`；不输出启动信息、不进入交互循环、不覆盖会话文件；
-  - 未指定会话名时返回 `(None, [])`，不访问会话目录；
-- 创建终端确认器 `TerminalApprover()`；
-- 调用 `helloagent.startup.build_agent(settings, approver=approver, initial_history=initial_history)` 注册工作区文件工具并创建模型客户端、上下文管理与 Agent；
-- 配置与会话加载成功并构建好 Agent 后、进入交互循环前，向标准输出输出一行启动信息：
-  - 未指定会话名：`HelloAgent · <model> · <workspace_root>`；
-  - 指定会话名：`HelloAgent · <model> · <workspace_root> · 会话: <session_id>`；
-  - 后接一个空行；不包含 API Key；标准输出为 TTY 且支持颜色时产品名可加粗显示，否则使用纯文本；工作区路径展示 `Settings.workspace_root`（解析后的绝对路径）；
-- 若加载到会话存储（`store is not None`），构造保存回调：
-  `save_session(messages) -> store.save(args.session, settings.workspace_root, messages)`；
-  交给 `run_chat(..., save_session=save_session)`；未指定会话名时传递 `None`；
-- `run_chat` 的返回值作为进程退出码。
+```text
+python -m helloagent [--workspace DIR]
+                     [-c | --continue]
+                     [-r | --resume [SESSION_ID]]
+                     [--fork-session]
+                     [--session-id UUID]
+                     [--no-session-persistence]
+```
+
+参数说明：
+
+| 参数 | 说明 |
+|---|---|
+| `--workspace DIR` | 工作区根目录（默认当前目录） |
+| `-c` / `--continue` | 恢复当前工作区最近更新的合法会话 |
+| `-r` / `--resume [SESSION_ID]` | 带 ID 时恢复指定会话；不带 ID 时列出当前工作区会话并通过终端选择 |
+| `--fork-session` | 与 `--continue` 或 `--resume` 配合使用：把恢复出的历史复制到新的会话 UUID，原会话不变 |
+| `--session-id UUID` | 为新建会话指定 UUID；必须合法且当前工作区不存在同名会话 |
+| `--no-session-persistence` | 不读取、不保存会话文件；保持临时会话行为 |
+
+参数校验（argparse 使用错误，输出用法并以退出码 2 结束）：
+
+- `--continue` 与 `--resume` 不能同时使用；
+- `--fork-session` 只能与 `--continue` 或 `--resume` 一起使用；
+- `--session-id` 不能与 `--continue`、`--resume`、`--fork-session`、`--no-session-persistence` 同时使用；
+- `--no-session-persistence` 不能与 `--continue`、`--resume`、`--fork-session`、`--session-id` 同时使用；
+- 不提供 `--session NAME` 自定义命名会话参数。
+
+启动流程：
+
+1. 解析参数并调用 `load_settings(workspace=args.workspace)`；
+   - 配置错误（`ConfigError`）输出 `配置错误: <消息>` 到标准错误并返回退出码 `1`；
+2. 选择会话并加载初始历史（此阶段任何 `SessionError` 输出 `会话错误: <消息>` 到标准错误并返回退出码 `1`；不输出启动信息、不进入交互循环、不覆盖会话文件）：
+   - `--no-session-persistence`：`store = None`，`session_id = None`，`initial_history = []`；不访问会话目录；
+   - 否则创建 `SessionStore(settings.session_dir)`：
+     - `--continue`：调用 `store.latest_session(settings.workspace_root)`；返回 `None` 时抛 `SessionError("没有可恢复的会话")`；否则取摘要的 `session_id`，调用 `store.load_existing(session_id, settings.workspace_root)`；
+     - `--resume SESSION_ID`（带非空 ID）：校验并调用 `store.load_existing(args.resume, settings.workspace_root)`；
+     - `--resume`（不带 ID）：调用 `store.list_sessions(settings.workspace_root)`；列表为空时抛 `SessionError("没有可恢复的会话")`；向标准输出打印可恢复会话列表并读取选择：
+       ```text
+       可恢复会话:
+         [1] <session_id>  <updated_at>  <message_count> 条消息  <preview>
+         ...
+       选择会话 [1-N]（回车选择 1）: 
+       ```
+       输入空行选择第 1 项；输入整数 `1..N` 选择对应项；输入完整 `session_id` 选择对应会话；输入结束、中断、越界或无法识别时抛 `SessionError`（`已取消会话选择` 或 `无效的会话选择`）；选中后调用 `store.load_existing(session_id, settings.workspace_root)`；
+     - 默认（新建会话）：`session_id = args.session_id`（若提供则先 `validate_session_id`，并检查 `store.exists(session_id, workspace_root)`；已存在时抛 `SessionError("会话已存在: <session_id>")`），否则生成 `str(uuid.uuid4())`；`initial_history = []`；
+     - 若指定 `--fork-session`：在已成功加载旧会话历史后，生成新的 `session_id = str(uuid.uuid4())`；`initial_history` 保持为旧会话历史；原会话文件不修改；
+3. 创建终端确认器 `TerminalApprover()`；
+4. 调用 `helloagent.startup.build_agent(settings, approver=approver, initial_history=initial_history)` 注册工作区文件工具并创建模型客户端、上下文管理与 Agent；
+5. 配置与会话加载成功并构建好 Agent 后、进入交互循环前，向标准输出输出一行启动信息：
+   - 启用会话持久化（默认、新建、继续、恢复或分叉）：`HelloAgent · <model> · <workspace_root> · 会话: <session_id>`；
+   - `--no-session-persistence`：`HelloAgent · <model> · <workspace_root>`；
+   - 后接一个空行；不包含 API Key；标准输出为 TTY 且支持颜色时产品名可加粗显示，否则使用纯文本；工作区路径展示 `Settings.workspace_root`（解析后的绝对路径）；
+6. 若启用会话持久化（`store is not None` 且 `session_id is not None`），构造保存回调：
+   `save_session(messages) -> store.save(session_id, settings.workspace_root, messages)`；
+   交给 `run_chat(..., save_session=save_session)`；`--no-session-persistence` 时传递 `None`；
+7. `run_chat` 的返回值作为进程退出码。
 
 ## 3. 交互循环
 
@@ -106,13 +145,13 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 
 - `run_chat` 传入 `None` 时使用当前的 `input`、`sys.stdout`、`sys.stderr`；
 - `save_session` 为可选的保存回调：接收 `agent.conversation_messages()` 返回的消息列表；回调抛出 `SessionError` 时由 `run_chat` 输出 `会话保存错误: ...` 并继续；
-- `main` 解析命令行参数、加载配置、加载会话、构建确认器与 Agent，然后调用 `run_chat`；
+- `main` 解析命令行参数、加载配置、选择并加载会话、构建确认器与 Agent，然后调用 `run_chat`；
 - `helloagent/__main__.py` 调用 `main()` 并将返回值作为进程退出码。
 
 ## 4. 不包含
 
-- 除 `--workspace`、`--session` 外的命令行参数、非交互打印模式、斜杠命令体系；
-- 会话列表、重命名、分叉、搜索、云同步与非交互会话管理；
+- `--print` / 非交互批处理模式、`--output-format`、`--model`、`--name`、`--session NAME` 自定义命名会话；
+- 会话搜索、删除、重命名、云同步与非交互会话管理；
 - 多行编辑、自定义补全与语法高亮；
 - 流式输出、工具过程渲染、模型思考内容展示；
 - 会话级授权或“以后都允许”选项；

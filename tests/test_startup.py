@@ -8,7 +8,6 @@ from helloagent.agent import Agent
 from helloagent.approval import ApprovalDecision, ApprovalRequest
 from helloagent.config import Settings
 from helloagent.llm import ModelReply
-from helloagent.session import SessionError, SessionStore
 from helloagent.context import SUMMARY_HEADER
 from tools.registry import requires_approval, schemas
 
@@ -77,67 +76,6 @@ def test_build_agent_duplicate_registration_raises(tmp_path):
     startup.build_agent(settings, llm=FakeLLM())
     with pytest.raises(ValueError, match="工具名重复"):
         startup.build_agent(settings, llm=FakeLLM())
-
-
-def test_load_session_none_does_not_touch_disk(tmp_path):
-    settings = Settings(
-        api_key="k",
-        workspace_root=tmp_path,
-        session_dir=tmp_path / "sessions",
-    )
-    store, history = startup.load_session(settings, None)
-    assert store is None
-    assert history == []
-    assert not (tmp_path / "sessions").exists()
-
-
-def test_load_session_missing_then_saved_roundtrip(tmp_path):
-    settings = Settings(
-        api_key="k",
-        workspace_root=tmp_path,
-        session_dir=tmp_path / "sessions",
-    )
-    store, history = startup.load_session(settings, "work")
-    assert isinstance(store, SessionStore)
-    assert history == []
-
-    messages = [
-        {"role": "user", "content": "hi"},
-        {"role": "assistant", "content": "ok"},
-    ]
-    store.save("work", settings.workspace_root, messages)
-    store2, loaded = startup.load_session(settings, "work")
-    assert isinstance(store2, SessionStore)
-    assert loaded == messages
-
-
-def test_load_session_invalid_session_raises(tmp_path):
-    session_dir = tmp_path / "sessions"
-    session_dir.mkdir()
-    (session_dir / "work.json").write_text("{broken", encoding="utf-8")
-    settings = Settings(
-        api_key="k",
-        workspace_root=tmp_path,
-        session_dir=session_dir,
-    )
-    with pytest.raises(SessionError):
-        startup.load_session(settings, "work")
-
-
-def test_load_session_workspace_mismatch_raises(tmp_path):
-    workspace = tmp_path / "workspace"
-    other = tmp_path / "other"
-    workspace.mkdir()
-    other.mkdir()
-    settings = Settings(
-        api_key="k",
-        workspace_root=workspace,
-        session_dir=tmp_path / "sessions",
-    )
-    store, _ = startup.load_session(settings, "work")
-    store.save("work", other, [{"role": "user", "content": "hi"}])
-    with pytest.raises(SessionError, match="工作区"):
-        startup.load_session(settings, "work")
 
 
 def test_build_agent_wires_budget_and_llm_summarizer(tmp_path):

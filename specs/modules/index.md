@@ -20,7 +20,7 @@ helloagent/cli/ → helloagent/（agent / approval / startup / session / context
 - **core 前端无关**：核心不 import 任何前端；确认器由交互入口实现并通过接口注入
 - **权限与审批独立**：`helloagent/approval.py` 不依赖 CLI、模型客户端、会话存储或具体工具
 - **会话与上下文独立**：`helloagent/session.py`、`helloagent/context.py` 不依赖 CLI、Agent 核心或具体模型客户端；`context.py` 只通过 `Summarizer` 协议调用摘要能力
-- **核心不读写会话文件**：Agent 只维护完整历史并通过 `ContextManager.build` 构造模型上下文视图，提供不含系统指令的完整历史快照
+- **核心不读写会话文件**：Agent 只维护完整历史并通过 `ContextManager.build` 构造模型上下文视图，提供不含系统指令的完整历史快照；会话选择与保存由 CLI 通过 `SessionStore` 完成
 - **工作区固定**：文件工具接收启动时传入的工作区根目录，不接受模型提供的根目录
 - **不预留未实现结构**：当前版本不创建未使用的目录或空壳
 
@@ -29,13 +29,13 @@ helloagent/cli/ → helloagent/（agent / approval / startup / session / context
 | # | Document | Purpose |
 |---|----------|---------|
 | 1 | `spec_config.md` | 配置读取、默认值、工作区/会话目录/上下文预算校验与 `ConfigError` 契约 |
-| 2 | `spec_startup.md` | 启动装配：注册工作区工具、加载会话、创建客户端/上下文/Agent、注入确认器与初始历史 |
+| 2 | `spec_startup.md` | 启动装配：注册工作区工具、创建客户端/上下文/Agent、注入确认器与初始历史 |
 | 3 | `spec_llm.md` | `LLMClient` 非流式接口、回复解析与错误契约（含无工具请求复用） |
 | 4 | `spec_approval.md` | 权限与审批：确认请求构造、确认器接口调用与默认拒绝 |
 | 5 | `spec_agent_loop.md` | Agent 循环、完整历史、初始历史、模型上下文视图、确认步骤、拒绝结果、回滚与护栏契约 |
-| 6 | `spec_cli.md` | CLI 参数（工作区/会话）、启动、输入循环、终端确认器、每轮保存与错误处理契约 |
+| 6 | `spec_cli.md` | CLI 参数（工作区、`--continue` / `--resume` / `--fork-session` / `--session-id` / `--no-session-persistence`）、会话选择、启动、输入循环、终端确认器、每轮保存与错误处理契约 |
 | 7 | `spec_builtin_tools.md` | 内置工作区文件工具与 `count_words` 行为契约（v3.0 保持不变） |
-| 8 | `spec_session_context.md` | 会话存储（格式/校验/原子写入）与上下文管理（预算/分组/摘要/兜底/缓存）行为契约 |
+| 8 | `spec_session_context.md` | 会话存储（UUID/工作区项目目录/列表/最近会话/格式校验/原子写入）与上下文管理（预算/分组/摘要/兜底/缓存）行为契约 |
 
 ## Relationship to Other Layers
 

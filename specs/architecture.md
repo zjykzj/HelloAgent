@@ -1,6 +1,6 @@
 # Architecture：定位、原则与决策记录
 
-> **Version:** v4.0 | **Last Updated:** 2026-12-26
+> **Version:** v4.1 | **Last Updated:** 2026-12-27
 
 ## 1. 目的与边界
 
@@ -21,14 +21,14 @@
 
 v3.0 在 v2.0 工作区 Agent 的基础上增加会话保存与恢复、上下文压缩：
 
-- 会话文件按版本化 JSON 格式保存到本机，可通过会话名恢复；一个会话绑定一个工作区；
+- 按 Claude Code 的使用方式管理会话：默认自动创建 UUID 会话并保存；支持继续最近会话、按 ID 或交互式选择恢复会话、恢复时分叉新会话；
+- 会话文件按工作区隔离存放，带版本化 JSON 格式保存到本机；一个会话绑定一个工作区；
 - 会话文件不保存密钥、系统指令或确认授权；恢复历史不会恢复授权；
-- 默认不指定会话名时保持临时会话行为，不读写会话文件；
 - 完整历史与模型上下文视图分离：压缩只影响发给模型的内容，不修改完整历史与会话文件；
 - 上下文超过字符预算时按消息组摘要较早内容，摘要失败时按完整轮次/工具调用组兜底裁剪；
 - 文件工具、逐次确认、工作区路径边界、回滚与最大轮数语义保持不变。
 
-v3.0 保留纯计算工具 `count_words`；不包含系统命令执行（`run_command`）、网络访问、文件删除、流式输出、步骤过程可视化、项目记忆文件注入、向量记忆/RAG/MCP、会话列表/重命名/分叉/搜索/云同步与多 Agent。
+v3.0 保留纯计算工具 `count_words`；不包含系统命令执行（`run_command`）、网络访问、文件删除、流式输出、步骤过程可视化、项目记忆文件注入、向量记忆/RAG/MCP、会话搜索/重命名/删除/云同步与多 Agent。
 
 ## 3. 架构原则
 
@@ -45,9 +45,9 @@ v3.0 保留纯计算工具 `count_words`；不包含系统命令执行（`run_co
 
 | 层 | 职责 | 实现 | 契约 |
 |---|---|---|---|
-| 交互层（CLI） | 解析工作区与会话参数、读取输入、展示确认提示、调用 Agent、打印回复与错误、每轮后保存会话 | `helloagent/cli/` | `modules/spec_cli.md`、`interfaces/spec_agent_facade.md`、`interfaces/spec_approval_contract.md`、`interfaces/spec_session_context_contract.md` |
-| 任务编排层 | 配置、完整历史、Agent 循环、确认步骤、LLM 访问、护栏与回滚、启动装配、会话加载与保存编排 | `helloagent/` | `interfaces/spec_agent_facade.md`、`interfaces/spec_session_context_contract.md`、`modules/spec_agent_loop.md`、`modules/spec_approval.md`、`modules/spec_startup.md`、`modules/spec_llm.md`、`modules/spec_config.md` |
-| 会话与上下文 | 会话文件读写校验、工作区绑定、原子写入、上下文预算、消息分组、摘要与兜底裁剪 | `helloagent/session.py`、`helloagent/context.py` | `interfaces/spec_session_context_contract.md`、`modules/spec_session_context.md` |
+| 交互层（CLI） | 解析工作区与会话选项、选择/恢复/分叉会话、读取输入、展示确认提示、调用 Agent、打印回复与错误、每轮后保存会话 | `helloagent/cli/` | `modules/spec_cli.md`、`interfaces/spec_agent_facade.md`、`interfaces/spec_approval_contract.md`、`interfaces/spec_session_context_contract.md` |
+| 任务编排层 | 配置、完整历史、Agent 循环、确认步骤、LLM 访问、护栏与回滚、启动装配 | `helloagent/` | `interfaces/spec_agent_facade.md`、`interfaces/spec_session_context_contract.md`、`modules/spec_agent_loop.md`、`modules/spec_approval.md`、`modules/spec_startup.md`、`modules/spec_llm.md`、`modules/spec_config.md` |
+| 会话与上下文 | 会话文件读写校验、工作区项目目录、会话列表与摘要、原子写入、上下文预算、消息分组、摘要与兜底裁剪 | `helloagent/session.py`、`helloagent/context.py` | `interfaces/spec_session_context_contract.md`、`modules/spec_session_context.md` |
 | 权限与审批 | 确认请求、确认结果、确认器接口、默认拒绝 | `helloagent/approval.py` | `interfaces/spec_approval_contract.md`、`modules/spec_approval.md` |
 | 工具网关层 | 工具注册、Schema 汇总、确认要求查询、按名调度、结果截断 | `tools/registry.py`、`tools/__init__.py` | `interfaces/spec_tool_contract.md` |
 | 应用层 | 工作区文件工具、路径边界校验、纯计算工具 | `tools/workspace_tools.py`、`tools/paths.py`、`tools/count_words.py` | `interfaces/spec_tool_contract.md`、`modules/spec_builtin_tools.md` |
@@ -67,26 +67,28 @@ helloagent/cli/ → helloagent/（agent / approval / startup / session / context
 - 权限与审批不依赖终端、模型客户端、会话存储或工具实现；
 - 会话与上下文不依赖具体模型客户端、CLI、Agent 核心或工具实现；摘要通过注入的摘要器接口调用；
 - 文件工具不接受模型传入的工作区根目录；
-- Agent 核心不直接读写会话文件，只通过上下文管理构造模型视图并提供完整历史快照。
+- Agent 核心不直接读写会话文件，只通过上下文管理构造模型视图并提供完整历史快照；
+- CLI 通过 `SessionStore` 选择、加载与保存会话，启动装配只负责按初始历史与上下文管理创建 Agent。
 
 ## 5. 关键设计决策
 
 | 决策项 | 结论 | 理由 |
 |---|---|---|
-| 参考行为 | 《构建 Agent》主题 03 有记忆的 Agent | 与课程文档的 7 单元划分、能力边界和验收场景保持一致 |
+| 参考行为 | 《构建 Agent》主题 03 + Claude Code 风格的会话使用方式 | 与课程文档的 7 单元划分、能力边界和验收场景保持一致；会话命令贴近开发者熟悉的使用方式 |
 | LLM 服务商 | DeepSeek | OpenAI 兼容协议，便于用 `openai` SDK 封装 |
 | SDK | `openai` SDK | 支持 Function Calling；封装在 `helloagent/llm.py`，换 SDK 只改此模块 |
 | LLM 调用方式 | 非流式 | v3.0 一次调用返回完整文本或工具调用，摘要请求复用同一接口；不引入流式 |
 | 工具集 | 工作区文件工具 + `count_words` | 保持 v2.0 能力与安全边界；本主题不新增工具 |
 | 工作区边界 | 固定工作区根目录 + 应用层路径校验 | 每次访问前解析真实路径并检查包含关系；不是操作系统级沙箱 |
 | 确认策略 | 写入工具逐次确认，默认拒绝；确认结果不持久化 | 无确认器、EOF、中断、异常或回答不明确时拒绝；恢复历史不恢复授权 |
-| 状态范围 | 可选命名会话持久化 + 临时会话 | 指定会话名时读写本机会话文件；不指定时保持 v2.0 临时会话行为 |
-| 会话目录 | 默认用户目录 `~/.helloagent/sessions`，可由配置覆盖 | 默认位于工作区外，避免文件工具访问会话数据；不提供跨进程锁 |
+| 状态范围 | 自动 UUID 会话 + 默认逐轮保存；`--no-session-persistence` 保留临时模式 | 默认行为对齐 Claude Code：普通运行即可被 `--continue` / `--resume` 恢复；不提供自定义 `--session NAME` |
+| 会话恢复方式 | `--continue` 最近会话；`--resume [SESSION_ID]` 按 ID 恢复或打开交互选择器；`--fork-session` 复制为新会话 | 对齐 Claude Code 的会话命令与交互习惯；会话 ID 为规范小写 UUID |
+| 会话目录 | 默认会话根目录 `~/.helloagent/sessions`，其下按工作区哈希建立项目子目录 | 避免不同工作区会话混用，列表与最近会话查询只需扫描当前工作区目录；不提供跨进程锁 |
 | 会话文件写入 | 临时文件 + 原子替换 + 版本化 JSON | 避免中途失败破坏已有会话；加载失败不覆盖原文件 |
 | 上下文预算 | 按消息与工具说明序列化字符数近似估算，默认 32000 | 不引入 tokenizer 依赖；文档和错误信息明确其近似性质 |
 | 上下文压缩 | 完整历史与模型视图分离；优先 LLM 摘要，失败兜底裁剪 | 保留真实历史与工具配对；摘要失败不中断当前回答 |
 | 上下文存储 | 摘要缓存仅在内存，不写会话文件 | 原始消息完整保留；恢复后按需重新摘要 |
-| 配置方案 | `.env` + 环境变量 + 可选 `--workspace` / `--session` | Key 不入库；显式参数 > 环境变量 > 默认当前目录；会话目录与上下文预算可配置 |
+| 配置方案 | `.env` + 环境变量 + CLI 选项 | Key 不入库；显式参数 > 环境变量 > 默认当前目录；会话目录与上下文预算可配置 |
 | 工具注册方式 | 纯计算工具导入即注册；工作区文件工具启动时按根目录注册 | 文件工具需要绑定工作区根目录，不能无条件全局注册 |
 | 文档与契约分层 | `docs/` 课程与验收；`specs/` 契约与决策 | 单一事实源，课程文档与代码契约互不重复定义 |
 | 契约变更流程 | SDD：先更新 spec，再实现，最后做一致性核对 | 契约是目标状态，代码向契约看齐 |
@@ -94,7 +96,7 @@ helloagent/cli/ → helloagent/（agent / approval / startup / session / context
 ## 6. 错误处理原则
 
 - **配置错误**：`load_settings()` 抛出 `ConfigError`，CLI 打印可读提示并退出（退出码 1）。
-- **会话加载错误**：`SessionStore.load()` 抛出 `SessionError`；启动阶段输出可读提示并退出（退出码 1），不进入对话、不覆盖原文件。
+- **会话选择/加载错误**：`SessionStore.load_existing()` / 列表为空 / 选择无效 / 加载校验失败抛出 `SessionError`；启动阶段输出可读提示并退出（退出码 1），不进入对话、不覆盖原文件。
 - **会话保存错误**：`SessionStore.save()` 抛出 `SessionError`；CLI 输出独立错误提示后继续输入循环，内存完整历史保留，目标文件保持旧内容。
 - **模型/网络错误**：`LLMClient` 包装为 `LLMError`；Agent 核心回滚本轮新增历史后上抛，CLI 打印错误并继续。摘要请求中的模型错误由上下文管理捕获并转为兜底裁剪。
 - **工具业务错误**：工具返回失败 `ToolResult`，由编排层回传给模型解释；路径越界、文件不存在、替换失败均属此类。

@@ -1,9 +1,10 @@
-"""v3.0 有记忆的 Agent 交互式 CLI。"""
+"""v3.0 有记忆的 Agent 交互式 CLI（Claude Code 风格会话管理）。"""
 from __future__ import annotations
 
 import argparse
 import os
 import sys
+import uuid
 from typing import Callable, Sequence, TextIO
 
 try:
@@ -15,8 +16,13 @@ from helloagent.agent import Agent, AgentError
 from helloagent.cli.terminal_approver import TerminalApprover
 from helloagent.config import ConfigError, Settings, load_settings
 from helloagent.llm import LLMError
-from helloagent.session import SessionError
-from helloagent.startup import build_agent, load_session
+from helloagent.session import (
+    SessionError,
+    SessionStore,
+    SessionSummary,
+    validate_session_id,
+)
+from helloagent.startup import build_agent
 
 _PROMPT = "› "
 _COLOR_PROMPT = f"\033[1;36m{_PROMPT}\033[0m"
@@ -71,6 +77,81 @@ def _normalize_input(line: str) -> str:
     except UnicodeEncodeError:
         return line.encode("utf-8", errors="replace").decode("utf-8")
     return raw.decode("utf-8", errors="replace")
+
+
+def _pick_session(
+    store: SessionStore,
+    workspace_root,
+) -> tuple[str, list[dict]]:
+    sessions = store.list_sessions(workspace_root)
+    if not sessions:
+        raise SessionError("没有可恢复的会话")
+    out = sys.stdout
+    out.write("可恢复会话:\n")
+    for index, summary in enumerate(sessions, start=1):
+        preview = f"  {summary.preview}" if summary.preview else ""
+        out.write(
+            f"  [{index}] {summary.session_id}  {summary.updated_at}  "
+            f"{summary.message_count} 条消息{preview}\n"
+        )
+    out.flush()
+    try:
+        answer = input("选择会话 [1-N]（回车选择 1）: ")
+    except (EOFError, KeyboardInterrupt) as exc:
+        raise SessionError("已取消会话选择") from exc
+    text = answer.strip()
+    selected: SessionSummary | None = None
+    if not text:
+        selected = sessions[0]
+    elif text.isdigit():
+        index = int(text)
+        if 1 <= index <= len(sessions):
+            selected = sessions[index - 1]
+    else:
+        for summary in sessions:
+            if summary.session_id == text:
+                selected = summary
+                break
+    if selected is None:
+        raise SessionError("无效的会话选择")
+    return selected.session_id, store.load_existing(
+        selected.session_id, workspace_root
+    )
+
+
+def _select_session(
+    settings: Settings,
+    args: argparse.Namespace,
+) -> tuple[SessionStore | None, str | None, list[dict]]:
+    if args.no_session_persistence:
+        return None, None, []
+
+    store = SessionStore(settings.session_dir)
+    if args.continue_session:
+        summary = store.latest_session(settings.workspace_root)
+        if summary is None:
+            raise SessionError("没有可恢复的会话")
+        session_id = summary.session_id
+        messages = store.load_existing(session_id, settings.workspace_root)
+    elif args.resume is not None:
+        if args.resume:
+            session_id = args.resume
+            messages = store.load_existing(session_id, settings.workspace_root)
+        else:
+            session_id, messages = _pick_session(store, settings.workspace_root)
+    else:
+        if args.session_id is not None:
+            validate_session_id(args.session_id)
+            if store.exists(args.session_id, settings.workspace_root):
+                raise SessionError(f"会话已存在: {args.session_id}")
+            session_id = args.session_id
+        else:
+            session_id = str(uuid.uuid4())
+        messages = []
+
+    if args.fork_session:
+        session_id = str(uuid.uuid4())
+    return store, session_id, messages
 
 
 def run_chat(
@@ -155,12 +236,58 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="工作区根目录（默认当前目录）",
     )
     parser.add_argument(
-        "--session",
-        metavar="NAME",
+        "-c",
+        "--continue",
+        dest="continue_session",
+        action="store_true",
+        help="继续当前工作区最近一次会话",
+    )
+    parser.add_argument(
+        "-r",
+        "--resume",
+        nargs="?",
+        const="",
         default=None,
-        help="会话名（指定时加载并保存会话；省略则为临时会话）",
+        metavar="SESSION_ID",
+        help="恢复指定会话；省略 ID 时打开交互式会话选择器",
+    )
+    parser.add_argument(
+        "--fork-session",
+        action="store_true",
+        help="与 --continue 或 --resume 一起使用，复制到新会话 ID",
+    )
+    parser.add_argument(
+        "--session-id",
+        default=None,
+        metavar="UUID",
+        help="为新建会话指定 UUID",
+    )
+    parser.add_argument(
+        "--no-session-persistence",
+        action="store_true",
+        help="不读取或保存会话文件（临时会话）",
     )
     args = parser.parse_args(argv)
+
+    if args.continue_session and args.resume is not None:
+        parser.error("--continue 与 --resume 不能同时使用")
+    if args.fork_session and not (
+        args.continue_session or args.resume is not None
+    ):
+        parser.error("--fork-session 必须与 --continue 或 --resume 一起使用")
+    if args.no_session_persistence and (
+        args.continue_session
+        or args.resume is not None
+        or args.fork_session
+        or args.session_id is not None
+    ):
+        parser.error("--no-session-persistence 不能与其他会话选项一起使用")
+    if args.session_id is not None and (
+        args.continue_session
+        or args.resume is not None
+        or args.fork_session
+    ):
+        parser.error("--session-id 不能与恢复或分叉会话选项一起使用")
 
     try:
         settings = load_settings(workspace=args.workspace)
@@ -169,7 +296,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     try:
-        store, initial_history = load_session(settings, args.session)
+        store, session_id, initial_history = _select_session(settings, args)
     except SessionError as exc:
         print(f"会话错误: {exc}", file=sys.stderr)
         return 1
@@ -180,11 +307,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         approver=approver,
         initial_history=initial_history,
     )
-    _print_startup_header(settings, args.session)
+    _print_startup_header(settings, session_id)
 
     save_session = None
-    if store is not None and args.session is not None:
+    if store is not None and session_id is not None:
         def save_session(messages: list[dict]) -> None:
-            store.save(args.session, settings.workspace_root, messages)
+            store.save(session_id, settings.workspace_root, messages)
 
     return run_chat(agent, save_session=save_session)

@@ -2,7 +2,7 @@
 
 > 🧭 **A memory-enabled workspace agent CLI built from scratch in Python, aligned with the Build Agent course.**
 >
-> Learn foundational agent capabilities through an explicit tool-calling loop, per-call confirmation for file writes, named session persistence, automatic context compaction, and a clean layered architecture.
+> Learn foundational agent capabilities through an explicit tool-calling loop, per-call confirmation for file writes, Claude Code-style auto-saved sessions, automatic context compaction, and a clean layered architecture.
 
 <p align="center">
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.12+-blue.svg" alt="Python 3.12+"></a>
@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/specs-SDD-orange" alt="SDD">
 </p>
 
-HelloAgent is a learning-oriented agent project. It keeps a clean layered architecture and explicit contracts while implementing a runnable agent loop with controlled local file access, resumable named sessions, and automatic context management.
+HelloAgent is a learning-oriented agent project. It keeps a clean layered architecture and explicit contracts while implementing a runnable agent loop with controlled local file access, auto-saved resumable sessions, and automatic context management.
 
 ---
 
@@ -37,18 +37,28 @@ A DeepSeek API key is required. If it is missing, the CLI prints a configuration
 Run from the repository root; `python -m` relies on it:
 
 ```bash
-python -m helloagent --workspace /path/to/workspace --session work
+python -m helloagent --workspace /path/to/workspace
 ```
 
-- `--workspace` is optional; it defaults to the current directory and can also be set with `HELLOAGENT_WORKSPACE`.
-- `--session NAME` enables a named, resumable session; omit it for the previous ephemeral behavior.
-- Sessions are stored by default under `~/.helloagent/sessions` (`HELLOAGENT_SESSION_DIR` overrides it).
-- Context compaction uses an approximate character budget (`HELLOAGENT_CONTEXT_CHARS`, default `32000`).
+By default each run creates a new UUID session, prints its session ID, and saves the conversation after every turn. Sessions are stored per workspace under `~/.helloagent/sessions/` (`HELLOAGENT_SESSION_DIR` overrides the root).
+
+Resume and session options:
+
+```bash
+python -m helloagent --continue                    # continue the most recent session in this workspace
+python -m helloagent --resume                      # pick a session interactively
+python -m helloagent --resume <SESSION_ID>         # resume a specific session
+python -m helloagent --resume <SESSION_ID> --fork-session  # copy into a new session ID
+python -m helloagent --session-id <UUID>           # create a session with a specific UUID
+python -m helloagent --no-session-persistence      # temporary session, no files read or written
+```
+
+Context compaction uses an approximate character budget (`HELLOAGENT_CONTEXT_CHARS`, default `32000`).
 
 Example session:
 
 ```text
-HelloAgent · deepseek-flash · /path/to/workspace · 会话: work
+HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b-9b0a-1f2e3d4c5b6a
 
 › Please summarize notes/todo.md
 
@@ -66,7 +76,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: work
 › exit
 ```
 
-Start again with `--session work` to continue the same conversation. Different session names keep separate histories; a session is bound to one workspace, and a mismatched workspace is rejected at startup.
+Run `python -m helloagent --continue` to continue this conversation. Different workspaces keep separate session directories; a session file is bound to its workspace, and a mismatched or corrupt file is rejected with a clear error.
 
 Read/list/search tools run automatically; create/overwrite/replace tools always ask for confirmation. Only an explicit `y` or `yes` allows a write; anything else, EOF, or Ctrl+C denies it. The CLI prints only the final answer in normal input mode.
 Type `exit` or `quit` (or press `Ctrl+D` / `Ctrl+C`) to leave.
@@ -86,8 +96,9 @@ File tools only operate inside the configured workspace root; path escapes (incl
 
 ### 🧠 Sessions & Context
 
-- **Named sessions**: save conversations after each turn with a versioned JSON file written via temp file + atomic replace; resume later with the same session name.
-- **Workspace binding**: each session belongs to one workspace; corrupt, incompatible, or mismatched session files fail with a clear error and are never silently wiped.
+- **Auto-saved UUID sessions**: each run creates a UUID session by default and saves after every turn with a versioned JSON file written via temp file + atomic replace.
+- **Resume like Claude Code**: `--continue` resumes the latest session in the current workspace; `--resume` opens a picker or accepts a session ID; `--fork-session` copies into a new ID; `--session-id` creates a specific UUID.
+- **Workspace isolation**: session files live in a per-workspace project directory; a session belongs to one workspace, and corrupt, incompatible, or mismatched session files fail with a clear error and are never silently wiped.
 - **Context compaction**: when the serialized model context exceeds the character budget, older complete turns are summarized while preserving tool-call/result pairing; if summarization fails, deterministic trimming is used instead.
 - **Full history preserved**: compaction only changes the model-facing context view; the complete transcript stays in memory and in the session file.
 - **Safety unchanged**: restoring history never restores approvals; new writes still require per-call confirmation, and path boundaries are still enforced.
@@ -96,7 +107,7 @@ File tools only operate inside the configured workspace root; path escapes (incl
 
 - v1.0.0: minimal Agent released on 2026-12-26.
 - v2.0.0: workspace Agent released on 2026-12-26.
-- v3.0.0: memory Agent — development checkpoints through `v3.0.0-alpha.5`; official release pending manual review.
+- v3.0.0: memory Agent — development checkpoints through `v3.0.0-alpha.6`; official release pending manual review.
 
 See [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1), [ROADMAP v2.0.0](https://github.com/zjykzj/HelloAgent/issues/3), and [ROADMAP v3.0.0](https://github.com/zjykzj/HelloAgent/issues/4).
 

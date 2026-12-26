@@ -1,33 +1,47 @@
-"""会话存储：会话名校验、消息校验、版本化会话文件加载与原子保存。"""
+"""会话存储：UUID 会话校验、工作区项目目录、列表与原子保存。"""
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
-import re
 import tempfile
+import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 SESSION_FILE_VERSION = 1
-SESSION_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 DEFAULT_SESSION_DIR = (Path.home() / ".helloagent" / "sessions").resolve()
 
 
 class SessionError(ValueError):
-    """会话名非法、会话文件损坏、工作区不匹配、消息不合法或保存失败。"""
+    """会话 ID 非法、会话不存在、文件损坏、工作区不匹配、消息不合法或保存失败。"""
+
+
+@dataclass(frozen=True)
+class SessionSummary:
+    """会话列表展示用的摘要信息。"""
+
+    session_id: str
+    created_at: str
+    updated_at: str
+    message_count: int
+    preview: str
 
 
 def validate_session_id(session_id: str) -> str:
-    """校验会话名格式，避免名称被用作任意文件路径。"""
+    """校验会话 ID 为规范小写 UUID。"""
     if not isinstance(session_id, str):
-        raise SessionError("会话名必须是字符串")
-    if session_id in {".", ".."} or not SESSION_ID_PATTERN.fullmatch(session_id):
-        raise SessionError(
-            "会话名只允许 1-64 位字母、数字、点、下划线和短横线"
-        )
+        raise SessionError("会话 ID 必须是字符串")
+    try:
+        parsed = uuid.UUID(session_id)
+    except (ValueError, AttributeError, TypeError) as exc:
+        raise SessionError("会话 ID 必须是合法 UUID") from exc
+    if str(parsed) != session_id:
+        raise SessionError("会话 ID 必须是规范小写 UUID")
     return session_id
 
 
@@ -115,8 +129,18 @@ def _validate_timestamp(value: Any, field: str) -> str:
     return value
 
 
+def _preview_from_messages(messages: list[dict]) -> str:
+    for message in reversed(messages):
+        if message.get("role") == "user":
+            content = message.get("content")
+            if isinstance(content, str):
+                collapsed = " ".join(content.split())
+                return collapsed[:60]
+    return ""
+
+
 class SessionStore:
-    """按会话名读写会话目录下的版本化 JSON 文件。"""
+    """按工作区项目目录读写版本化 JSON 会话文件。"""
 
     def __init__(self, session_dir: Path | str) -> None:
         try:
@@ -131,15 +155,20 @@ class SessionStore:
     def session_dir(self) -> Path:
         return self._session_dir
 
-    def _path_for(self, session_id: str) -> Path:
-        return self._session_dir / f"{session_id}.json"
-
     @staticmethod
     def _resolve_workspace(workspace_root: Path | str) -> Path:
         try:
             return Path(workspace_root).expanduser().resolve()
         except (OSError, TypeError) as exc:
             raise SessionError(f"工作区路径无效: {workspace_root}") from exc
+
+    def project_dir(self, workspace_root: Path) -> Path:
+        workspace = self._resolve_workspace(workspace_root)
+        key = hashlib.sha256(str(workspace).encode("utf-8")).hexdigest()[:16]
+        return self._session_dir / key
+
+    def _path_for(self, session_id: str, workspace_root: Path) -> Path:
+        return self.project_dir(workspace_root) / f"{session_id}.json"
 
     def _read_record(
         self,
@@ -163,11 +192,9 @@ class SessionStore:
             or isinstance(version, bool)
             or version != SESSION_FILE_VERSION
         ):
-            raise SessionError(
-                f"不支持的会话文件版本: {version!r}"
-            )
+            raise SessionError(f"不支持的会话文件版本: {version!r}")
         if record.get("session_id") != session_id:
-            raise SessionError("会话文件中的会话名与请求不一致")
+            raise SessionError("会话文件中的会话 ID 与请求不一致")
         recorded_workspace = record.get("workspace_root")
         if not isinstance(recorded_workspace, str) or not recorded_workspace.strip():
             raise SessionError("会话文件缺少有效的 workspace_root")
@@ -189,13 +216,29 @@ class SessionStore:
             "messages": messages,
         }
 
+    def exists(self, session_id: str, workspace_root: Path) -> bool:
+        """检查当前工作区是否存在指定会话文件。"""
+        validate_session_id(session_id)
+        workspace = self._resolve_workspace(workspace_root)
+        return self._path_for(session_id, workspace).exists()
+
     def load(self, session_id: str, workspace_root: Path) -> list[dict]:
         """加载指定会话；文件不存在时返回空列表。"""
         validate_session_id(session_id)
         workspace = self._resolve_workspace(workspace_root)
-        path = self._path_for(session_id)
+        path = self._path_for(session_id, workspace)
         if not path.exists():
             return []
+        record = self._read_record(path, session_id, workspace)
+        return copy.deepcopy(record["messages"])
+
+    def load_existing(self, session_id: str, workspace_root: Path) -> list[dict]:
+        """加载必须存在的会话；文件不存在时抛出 SessionError。"""
+        validate_session_id(session_id)
+        workspace = self._resolve_workspace(workspace_root)
+        path = self._path_for(session_id, workspace)
+        if not path.exists():
+            raise SessionError(f"会话不存在: {session_id}")
         record = self._read_record(path, session_id, workspace)
         return copy.deepcopy(record["messages"])
 
@@ -209,17 +252,18 @@ class SessionStore:
         validate_session_id(session_id)
         workspace = self._resolve_workspace(workspace_root)
         copied_messages = validate_messages(messages)
+        project_dir = self.project_dir(workspace)
 
         try:
-            if self._session_dir.exists() and not self._session_dir.is_dir():
-                raise SessionError(f"会话目录不是目录: {self._session_dir}")
-            self._session_dir.mkdir(parents=True, exist_ok=True)
+            if project_dir.exists() and not project_dir.is_dir():
+                raise SessionError(f"会话目录不是目录: {project_dir}")
+            project_dir.mkdir(parents=True, exist_ok=True)
         except SessionError:
             raise
         except OSError as exc:
-            raise SessionError(f"创建会话目录失败: {self._session_dir}") from exc
+            raise SessionError(f"创建会话目录失败: {project_dir}") from exc
 
-        path = self._path_for(session_id)
+        path = project_dir / f"{session_id}.json"
         now = _utc_now()
         if path.exists():
             existing = self._read_record(path, session_id, workspace)
@@ -241,7 +285,7 @@ class SessionStore:
             fd, temp_name = tempfile.mkstemp(
                 prefix=f".{session_id}.",
                 suffix=".tmp",
-                dir=str(self._session_dir),
+                dir=str(project_dir),
             )
             temp_path = Path(temp_name)
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -258,3 +302,43 @@ class SessionStore:
                     temp_path.unlink(missing_ok=True)
                 except OSError:
                     pass
+
+    def list_sessions(self, workspace_root: Path) -> list[SessionSummary]:
+        """列出当前工作区的合法会话，按更新时间降序。"""
+        workspace = self._resolve_workspace(workspace_root)
+        project_dir = self.project_dir(workspace)
+        if not project_dir.is_dir():
+            return []
+
+        summaries: list[SessionSummary] = []
+        try:
+            entries = list(project_dir.iterdir())
+        except OSError:
+            return []
+        for entry in entries:
+            if not entry.is_file() or entry.suffix != ".json":
+                continue
+            session_id = entry.stem
+            try:
+                validate_session_id(session_id)
+                record = self._read_record(entry, session_id, workspace)
+            except SessionError:
+                continue
+            messages = record["messages"]
+            summaries.append(
+                SessionSummary(
+                    session_id=session_id,
+                    created_at=record["created_at"],
+                    updated_at=record["updated_at"],
+                    message_count=len(messages),
+                    preview=_preview_from_messages(messages),
+                )
+            )
+        summaries.sort(key=lambda item: item.session_id)
+        summaries.sort(key=lambda item: item.updated_at, reverse=True)
+        return summaries
+
+    def latest_session(self, workspace_root: Path) -> SessionSummary | None:
+        """返回当前工作区最近更新的合法会话。"""
+        sessions = self.list_sessions(workspace_root)
+        return sessions[0] if sessions else None
