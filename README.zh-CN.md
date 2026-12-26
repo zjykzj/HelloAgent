@@ -62,7 +62,7 @@ Agent 会在内部调用 `count_words`，CLI 只输出最终回答。
 
 ### 🗺️ 当前进度
 
-- v1.0：实现已完成，等待最终验收后发布 `v1.0.0`。
+- v1.0.0：已于 2026-12-26 发布。
 
 v1.0 范围与检查点见 [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1)。
 

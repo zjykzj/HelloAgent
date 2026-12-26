@@ -62,7 +62,7 @@ The built-in tool is pure computation: v1.0 does not read or modify files, execu
 
 ### 🗺️ Current Status
 
-- v1.0: implementation complete; pending final review before the `v1.0.0` release.
+- v1.0.0: released on 2026-12-26.
 
 See [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1) for the v1.0 scope and checkpoints.
 
