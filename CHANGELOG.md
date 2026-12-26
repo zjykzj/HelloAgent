@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-26
+
 ### Added
 
 - **Workspace file tools**: `list_files`, `read_file`, `search_text`, `write_file`, and `edit_file` operate only inside a configured workspace root, with per-call user confirmation before writes and failure results for path escapes.

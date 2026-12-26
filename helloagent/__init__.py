@@ -1,2 +1,2 @@
-"""HelloAgent：按《构建 Agent》主题 01 实现的最小 Agent CLI。"""
-__version__ = "1.0.0"
+"""HelloAgent：按《构建 Agent》主题 02 实现的工作区 Agent CLI。"""
+__version__ = "2.0.0"
