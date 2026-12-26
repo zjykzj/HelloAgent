@@ -82,7 +82,7 @@ HelloAgent · deepseek-flash · /path/to/workspace
 ### 🗺️ 当前进度
 
 - v1.0.0：已于 2026-12-26 发布。
-- v2.0.0：工作区 Agent 实现已完成，等待人工检查确认后再发布。
+- v2.0.0：工作区 Agent 已于 2026-12-26 发布。
 
 检查点见 [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1) 与 [ROADMAP v2.0.0](https://github.com/zjykzj/HelloAgent/issues/3)。
 

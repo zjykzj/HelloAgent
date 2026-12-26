@@ -82,7 +82,7 @@ File tools only operate inside the configured workspace root; path escapes (incl
 ### 🗺️ Current Status
 
 - v1.0.0: released on 2026-12-26.
-- v2.0.0: workspace Agent implementation ready for manual review; not yet released.
+- v2.0.0: workspace Agent released on 2026-12-26.
 
 See [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1) and [ROADMAP v2.0.0](https://github.com/zjykzj/HelloAgent/issues/3).
 
