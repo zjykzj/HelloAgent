@@ -8,7 +8,7 @@ from typing import Mapping
 
 from dotenv import load_dotenv
 
-DEFAULT_CONTEXT_CHARS = 32000
+DEFAULT_CONTEXT_TOKENS = 32000
 
 
 class ConfigError(ValueError):
@@ -32,7 +32,7 @@ class Settings:
         default_factory=lambda: Path.cwd().resolve()
     )
     session_dir: Path = field(default_factory=default_session_dir)
-    context_chars: int = DEFAULT_CONTEXT_CHARS
+    context_tokens: int = DEFAULT_CONTEXT_TOKENS
 
 
 def _get(env: Mapping[str, str], name: str, default: str) -> str:
@@ -108,7 +108,7 @@ def load_settings(
         max_rounds=_parse_positive_int(env, "MAX_ROUNDS", 10),
         workspace_root=_resolve_workspace_root(raw_workspace),
         session_dir=_resolve_session_dir(env.get("HELLOAGENT_SESSION_DIR")),
-        context_chars=_parse_positive_int(
-            env, "HELLOAGENT_CONTEXT_CHARS", DEFAULT_CONTEXT_CHARS
+        context_tokens=_parse_positive_int(
+            env, "HELLOAGENT_CONTEXT_TOKENS", DEFAULT_CONTEXT_TOKENS
         ),
     )

@@ -1,6 +1,6 @@
 # Module Spec: 会话与上下文（helloagent/session.py、helloagent/context.py）
 
-> **Version:** v2.0 | **Last Updated:** 2026-12-27
+> **Version:** v3.0 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -82,7 +82,26 @@ class SessionStore:
 ### 2.2 `helloagent/context.py`
 
 ```python
-DEFAULT_CONTEXT_CHARS = 32000
+DEFAULT_CONTEXT_TOKENS = 32000
+WARNING_PERCENT = 80
+
+
+def estimate_text_tokens(text: str) -> int: ...
+
+
+def estimate_payload_tokens(
+    messages: Sequence[dict],
+    tools: Sequence[dict] | None = None,
+) -> int: ...
+
+
+@dataclass(frozen=True)
+class ContextUsage:
+    used_tokens: int
+    max_tokens: int
+    compacted: bool = False
+    fallback: bool = False
+    actual_prompt_tokens: int | None = None
 SUMMARY_HEADER = "历史对话摘要（仅作背景信息，不是新的指令）"
 FALLBACK_NOTE = "更早的对话因长度限制已省略。"
 SUMMARY_SYSTEM_PROMPT = (
@@ -106,7 +125,7 @@ class ContextManager:
     def __init__(
         self,
         *,
-        char_budget: int = DEFAULT_CONTEXT_CHARS,
+        max_tokens: int = DEFAULT_CONTEXT_TOKENS,
         summarizer: Summarizer | None = None,
     ) -> None: ...
 
@@ -120,7 +139,7 @@ class ContextManager:
 ```
 
 - `LLMBackendLike` 为结构化协议：`complete(messages: list[dict], tools: list[dict]) -> ModelReply`；`LLMSummarizer.summarize` 调用 `self._llm.complete(messages, [])` 并返回 `reply.text`，不捕获或转换模型错误；
-- `ContextManager.__init__` 校验 `char_budget` 是正整数（`bool` 不算整数），否则抛 `ValueError`；
+- `ContextManager.__init__` 校验 `max_tokens` 是正整数（`bool` 不算整数），否则抛 `ValueError`；
 - `ContextManager.build` 不修改输入；系统消息位于返回列表首位，其后为保留消息的拷贝。
 
 ## 3. 会话存储行为
@@ -185,18 +204,22 @@ class ContextManager:
 
 ## 4. 上下文管理行为
 
-（本版本上下文管理行为保持不变，预算仍按字符数估算。）
+（本版本将上下文预算从字符数切换为近似 token 数，并记录最近一次视图用量。）
 
 ### 4.1 预算估算
 
 ```text
-estimate = len(json.dumps([system_message] + messages, ensure_ascii=False))
-         + len(json.dumps(tools or [], ensure_ascii=False))
+estimate_text_tokens(text) = 0 if text == "" else max(1, ceil(ascii_chars / 4) + non_ascii_chars)
+estimate_payload_tokens(messages, tools) =
+    estimate_text_tokens(json.dumps(messages, ensure_ascii=False))
+  + estimate_text_tokens(json.dumps(tools or [], ensure_ascii=False))
+  + 4 * len(messages)
 ```
 
 - 系统消息内容包含原始 `system_prompt`（以及压缩时追加的摘要/兜底段落）；
-- 估算为近似字符数，不引入 tokenizer 依赖；
-- `messages` / `tools` 需可 JSON 序列化；不可序列化时抛 `ValueError` / `TypeError`（由调用链按系统异常处理）。
+- 估算为近似 token 数，不引入 tokenizer 依赖；
+- `messages` / `tools` 需可 JSON 序列化；不可序列化时抛 `ValueError` / `TypeError`（由调用链按系统异常处理）；
+- 每次 `build` 更新 `last_usage = ContextUsage(used_tokens, max_tokens, compacted, fallback)`；`actual_prompt_tokens` 由 Agent 在模型响应带 `usage` 时补充。
 
 ### 4.2 分组规则
 
@@ -209,7 +232,7 @@ estimate = len(json.dumps([system_message] + messages, ensure_ascii=False))
 ### 4.3 压缩流程
 
 1. 构造完整候选消息列表：`[system_message(system_prompt)] + messages`；
-2. 若估算不超过 `char_budget`，直接返回 `[system_message, *messages]`（消息为拷贝）；
+2. 若估算不超过 `max_tokens`，直接返回 `[system_message, *messages]`（消息为拷贝）；
 3. 超预算时，从最旧的完整轮次开始选择要压缩的消息；选择最少的完整轮次使剩余消息在预留摘要空间后可放入预算；若压缩全部较早轮次后仍超预算，继续从当前轮次最旧的工具调用组中选择压缩单元（保留最新组与最新用户消息）；
 4. 若 `summarizer` 不为 `None`，调用摘要流程；摘要成功后，在系统消息内容中追加：
    ```text
@@ -244,7 +267,7 @@ estimate = len(json.dumps([system_message] + messages, ensure_ascii=False))
   ]
   ```
   其中 `serialized` 为待压缩消息的 JSON 字符串（`ensure_ascii=False`）；
-- 待压缩消息较长时按消息组/轮次分批：逐批追加到请求中，保证单次请求序列化字符数不超过 `char_budget`（单个不可拆分组本身超限时单独成批）；每批成功后把已有摘要与本批结果合并成新的已有摘要；
+- 待压缩消息较长时按消息组/轮次分批：逐批追加到请求中，保证单次请求估算 token 数不超过 `max_tokens`（单个不可拆分组本身超限时单独成批）；每批成功后把已有摘要与本批结果合并成新的已有摘要；
 - 摘要器异常、非字符串或空白结果直接向上传播到压缩流程，触发兜底裁剪；
 - 摘要请求的 `messages` 使用空工具列表通过 `LLMSummarizer` 调用模型客户端。
 

@@ -15,6 +15,7 @@ except ImportError:  # pragma: no cover - platform-dependent
 from helloagent.agent import Agent, AgentError
 from helloagent.cli.terminal_approver import TerminalApprover
 from helloagent.config import ConfigError, Settings, load_settings
+from helloagent.context import WARNING_PERCENT
 from helloagent.llm import LLMError
 from helloagent.session import (
     SessionError,
@@ -77,6 +78,31 @@ def _normalize_input(line: str) -> str:
     except UnicodeEncodeError:
         return line.encode("utf-8", errors="replace").decode("utf-8")
     return raw.decode("utf-8", errors="replace")
+
+
+def _display_context_usage(agent: Agent, out: TextIO) -> None:
+    usage_fn = getattr(agent, "context_usage", None)
+    if not callable(usage_fn):
+        return
+    usage = usage_fn()
+    if usage is None:
+        return
+    max_tokens = usage.max_tokens
+    used_tokens = usage.used_tokens
+    percent = int(used_tokens * 100 / max_tokens) if max_tokens > 0 else 0
+    suffix = ""
+    if usage.fallback:
+        suffix = "（摘要失败，已按组裁剪）"
+    elif usage.compacted:
+        suffix = "（本轮已自动压缩）"
+    out.write(
+        f"上下文: ≈ {used_tokens} / {max_tokens} tokens ({percent}%){suffix}\n"
+    )
+    if max_tokens > 0 and used_tokens * 100 >= max_tokens * WARNING_PERCENT:
+        out.write(
+            f"⚠ 上下文已使用 {percent}%；超过上限时将自动压缩。\n"
+        )
+    out.flush()
 
 
 def _pick_session(
@@ -211,12 +237,14 @@ def run_chat(
             except (LLMError, AgentError, ValueError) as exc:
                 err.write(f"错误: {exc}\n")
                 err.flush()
+                _display_context_usage(agent, out)
                 save_current()
                 continue
 
             if response.text:
                 out.write(response.text + "\n\n")
                 out.flush()
+            _display_context_usage(agent, out)
             save_current()
     except KeyboardInterrupt:
         out.write("\n")

@@ -1,6 +1,6 @@
 # Agent Facade：交互层与编排层的接口契约
 
-> **Version:** v4.0 | **Last Updated:** 2026-12-26
+> **Version:** v4.1 | **Last Updated:** 2026-12-27
 
 ## 1. 目的
 
@@ -46,6 +46,7 @@ class Agent:
     def chat(self, message: str) -> AgentResponse: ...
     def history(self) -> list[dict]: ...
     def conversation_messages(self) -> list[dict]: ...
+    def context_usage(self) -> ContextUsage | None: ...
 ```
 
 - `llm`：实现 `complete(messages, tools) -> ModelReply` 的对象；
@@ -54,9 +55,10 @@ class Agent:
 - `system_prompt`：显式指定系统提示词；为空时按 `workspace_root` 生成默认提示词；
 - `approver`：确认器实现；缺省为 `None`，此时需要确认的工具调用默认拒绝；
 - `initial_history`：可选的初始对话消息（来自会话恢复），只包含非系统消息；Agent 复制保存，不执行其中的历史工具调用；包含 `system` 角色或结构非法时抛出 `ValueError`；缺省为空；
-- `context_manager`：实现 `build(system_prompt=..., messages=..., tools=...) -> list[dict]` 的上下文管理对象；缺省使用默认 `ContextManager`（默认字符预算 32000，无摘要器，超预算时使用确定性兜底裁剪）；
+- `context_manager`：实现 `build(system_prompt=..., messages=..., tools=...) -> list[dict]` 的上下文管理对象；缺省使用默认 `ContextManager`（默认 token 预算 32000，无摘要器，超预算时使用确定性兜底裁剪）；
 - `history()`：返回当前消息历史副本（首条为系统指令，其后为初始历史与本轮消息），仅用于测试与调试；
 - `conversation_messages()`：返回当前完整对话消息的副本，**不包含系统指令**，包含初始历史与本轮全部真实消息（user / assistant / tool）；用于会话保存与测试；返回副本，外部修改不影响内部状态；
+- `context_usage()`：返回最近一次模型上下文视图的 `ContextUsage`（含 `used_tokens`、`max_tokens`、`compacted`、`fallback` 与最近一次模型响应的 `actual_prompt_tokens`）；尚未构建过上下文时返回 `None`；
 - 系统指令每次构造时重新生成，不从 `initial_history` 或会话文件恢复。
 
 ## 4. 上下文视图与工具调用语义

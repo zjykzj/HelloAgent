@@ -1,6 +1,6 @@
 # Module Spec: 配置（config）
 
-> **Version:** v4.1 | **Last Updated:** 2026-12-27
+> **Version:** v4.2 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -27,7 +27,7 @@ class Settings:
     max_rounds: int = 10
     workspace_root: Path = field(default_factory=lambda: Path.cwd().resolve())
     session_dir: Path = field(default_factory=default_session_dir)
-    context_chars: int = 32000
+    context_tokens: int = 32000
 
 
 def load_settings(
@@ -57,14 +57,14 @@ def load_settings(
 | `HELLOAGENT_WORKSPACE` | `workspace_root` | 当前目录（解析为绝对路径） | 必须存在且为目录；去除首尾空白；空白视为未指定 |
 | `load_settings(..., workspace=...)` 显式参数 | `workspace_root` | — | 优先于 `HELLOAGENT_WORKSPACE`；同样必须存在且为目录 |
 | `HELLOAGENT_SESSION_DIR` | `session_dir` | `~/.helloagent/sessions`（解析为绝对路径） | 去除首尾空白；空白视为未指定；`expanduser()` 后解析为绝对路径；已存在但不是目录时报配置错误；作为会话根目录，其下按工作区建立项目子目录 |
-| `HELLOAGENT_CONTEXT_CHARS` | `context_chars` | `32000` | 可解析为正整数（布尔值不适用）；空白视为未指定 |
+| `HELLOAGENT_CONTEXT_TOKENS` | `context_tokens` | `32000` | 可解析为正整数（布尔值不适用）；空白视为未指定 |
 
 优先级：显式 `workspace` 参数 > `HELLOAGENT_WORKSPACE` > 默认当前目录；其余配置沿用环境变量 > `.env` > 默认值。
 
 ## 4. 错误行为
 
 - 缺少 API Key：`ConfigError("缺少 DEEPSEEK_API_KEY...")`；
-- 整数字段（`MAX_ROUNDS`、`HELLOAGENT_CONTEXT_CHARS`）无法解析或非正数：`ConfigError`，消息包含环境变量名；
+- 整数字段（`MAX_ROUNDS`、`HELLOAGENT_CONTEXT_TOKENS`）无法解析或非正数：`ConfigError`，消息包含环境变量名；
 - 工作区目录不存在 / 不是目录 / 无法解析：`ConfigError`，消息包含工作区路径；
 - 会话目录无法解析或已存在但不是目录：`ConfigError`，消息包含会话目录路径；
 - 以上错误在 CLI 启动阶段捕获并输出，退出码为 `1`；

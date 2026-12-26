@@ -20,17 +20,28 @@ class ToolCall:
 
 
 @dataclass
+class ModelUsage:
+    """模型服务返回的 token 用量（字段缺失时为 None）。"""
+
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    total_tokens: int | None = None
+
+
+@dataclass
 class ModelReply:
     """一次模型回复。
 
     raw：可直接追加到消息历史的 assistant 消息；
     text：模型返回的文本（无文本时为空字符串）；
-    tool_calls：模型请求的工具调用列表。
+    tool_calls：模型请求的工具调用列表；
+    usage：模型服务返回的 token 用量（如有）。
     """
 
     raw: dict
     text: str = ""
     tool_calls: list[ToolCall] = field(default_factory=list)
+    usage: ModelUsage | None = None
 
 
 class LLMError(Exception):
@@ -114,7 +125,27 @@ class LLMClient:
         if raw_tool_calls:
             raw["tool_calls"] = raw_tool_calls
 
-        return ModelReply(raw=raw, text=text, tool_calls=tool_calls)
+        raw_usage = getattr(response, "usage", None)
+        usage = None
+        if raw_usage is not None:
+            def _token_value(name: str) -> int | None:
+                value = getattr(raw_usage, name, None)
+                if isinstance(value, int) and not isinstance(value, bool):
+                    return value
+                return None
+
+            usage = ModelUsage(
+                prompt_tokens=_token_value("prompt_tokens"),
+                completion_tokens=_token_value("completion_tokens"),
+                total_tokens=_token_value("total_tokens"),
+            )
+
+        return ModelReply(
+            raw=raw,
+            text=text,
+            tool_calls=tool_calls,
+            usage=usage,
+        )
 
     @staticmethod
     def _ensure_encodable(messages: list[dict], tools: list[dict]) -> None:

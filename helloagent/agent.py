@@ -8,7 +8,11 @@ from pathlib import Path
 from typing import Protocol, Sequence
 
 from helloagent.approval import Approver, request_approval
-from helloagent.context import ContextManager, DEFAULT_CONTEXT_CHARS
+from helloagent.context import (
+    ContextManager,
+    ContextUsage,
+    DEFAULT_CONTEXT_TOKENS,
+)
 from helloagent.llm import ModelReply
 from helloagent.session import validate_messages
 from helloagent.types import AgentResponse, ToolCallRecord
@@ -89,8 +93,9 @@ class Agent:
         self._context_manager = (
             context_manager
             if context_manager is not None
-            else ContextManager(char_budget=DEFAULT_CONTEXT_CHARS)
+            else ContextManager(max_tokens=DEFAULT_CONTEXT_TOKENS)
         )
+        self._last_prompt_tokens: int | None = None
         self._history: list[dict] = [
             {"role": "system", "content": self._system_prompt},
             *validated_initial,
@@ -118,6 +123,12 @@ class Agent:
                     tools=tool_schemas,
                 )
                 reply = self._llm.complete(context_messages, tool_schemas)
+                usage = getattr(reply, "usage", None)
+                self._last_prompt_tokens = (
+                    usage.prompt_tokens
+                    if usage is not None
+                    else None
+                )
                 self._history.append(reply.raw)
 
                 if not reply.tool_calls:
@@ -170,6 +181,19 @@ class Agent:
     def conversation_messages(self) -> list[dict]:
         """返回不含系统指令的完整对话消息副本，供会话保存与测试使用。"""
         return copy.deepcopy(self._history[1:])
+
+    def context_usage(self) -> ContextUsage | None:
+        """返回最近一次模型上下文视图的估算用量与阈值。"""
+        last = getattr(self._context_manager, "last_usage", None)
+        if last is None:
+            return None
+        return ContextUsage(
+            used_tokens=last.used_tokens,
+            max_tokens=last.max_tokens,
+            compacted=last.compacted,
+            fallback=last.fallback,
+            actual_prompt_tokens=self._last_prompt_tokens,
+        )
 
 
 def _serialize(result: ToolResult) -> str:

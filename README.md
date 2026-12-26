@@ -53,7 +53,7 @@ python -m helloagent --session-id <UUID>           # create a session with a spe
 python -m helloagent --no-session-persistence      # temporary session, no files read or written
 ```
 
-Context compaction uses an approximate character budget (`HELLOAGENT_CONTEXT_CHARS`, default `32000`).
+Context compaction uses an approximate character budget (`HELLOAGENT_CONTEXT_TOKENS`, default `32000`).
 
 Example session:
 
@@ -99,7 +99,7 @@ File tools only operate inside the configured workspace root; path escapes (incl
 - **Auto-saved UUID sessions**: each run creates a UUID session by default and saves after every turn with a versioned JSON file written via temp file + atomic replace.
 - **Resume like Claude Code**: `--continue` resumes the latest session in the current workspace; `--resume` opens a picker or accepts a session ID; `--fork-session` copies into a new ID; `--session-id` creates a specific UUID.
 - **Workspace isolation**: session files live in a per-workspace project directory; a session belongs to one workspace, and corrupt, incompatible, or mismatched session files fail with a clear error and are never silently wiped.
-- **Context compaction**: when the serialized model context exceeds the character budget, older complete turns are summarized while preserving tool-call/result pairing; if summarization fails, deterministic trimming is used instead.
+- **Context usage & compaction**: each turn shows estimated tokens vs max threshold and warns at 80%; when the token budget is exceeded, older complete turns are summarized while preserving tool-call/result pairing; if summarization fails, deterministic trimming is used instead.
 - **Full history preserved**: compaction only changes the model-facing context view; the complete transcript stays in memory and in the session file.
 - **Safety unchanged**: restoring history never restores approvals; new writes still require per-call confirmation, and path boundaries are still enforced.
 
@@ -107,7 +107,7 @@ File tools only operate inside the configured workspace root; path escapes (incl
 
 - v1.0.0: minimal Agent released on 2026-12-26.
 - v2.0.0: workspace Agent released on 2026-12-26.
-- v3.0.0: memory Agent — development checkpoints through `v3.0.0-alpha.6`; official release pending manual review.
+- v3.0.0: memory Agent — development checkpoints through `v3.0.0-alpha.7`; official release pending manual review.
 
 See [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1), [ROADMAP v2.0.0](https://github.com/zjykzj/HelloAgent/issues/3), and [ROADMAP v3.0.0](https://github.com/zjykzj/HelloAgent/issues/4).
 

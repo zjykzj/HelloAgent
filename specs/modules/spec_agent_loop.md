@@ -1,6 +1,6 @@
 # Module Spec: Agent 循环（helloagent/agent.py）
 
-> **Version:** v4.0 | **Last Updated:** 2026-12-26
+> **Version:** v4.1 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -57,9 +57,10 @@
 ## 4. 模型上下文视图
 
 - 每次调用模型前都通过注入的 `context_manager.build(...)` 构造模型上下文视图；
-- `context_manager` 缺省时使用默认 `ContextManager`（默认预算 32000 字符、无摘要器，超预算时确定性兜底裁剪）；
+- `context_manager` 缺省时使用默认 `ContextManager`（默认预算 32000 tokens、无摘要器，超预算时确定性兜底裁剪）；
 - 传入 `messages` 为不含系统指令的完整对话消息；传入 `tools` 为本次 `schemas()` 结果；
 - 上下文视图只用于本次模型调用，不追加到完整历史；摘要与兜底裁剪说明不进入完整历史快照；
+- 每次模型响应后，若 `reply.usage` 存在且含整数 `prompt_tokens`，记录为最近一次实际输入 token，供 `Agent.context_usage()` 展示；
 - 摘要失败由上下文管理内部处理为兜底裁剪，不作为异常触发回滚；上下文管理抛出的未预期异常属于系统级异常，按 §6 处理。
 
 ## 5. 工具结果序列化

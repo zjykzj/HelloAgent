@@ -24,7 +24,7 @@ def build_agent(
     backend = LLMClient(settings) if llm is None else llm
     if context_manager is None:
         context_manager = ContextManager(
-            char_budget=settings.context_chars,
+            max_tokens=settings.context_tokens,
             summarizer=LLMSummarizer(backend),
         )
     return Agent(

@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CLI session interaction**: `--session NAME` loads and resumes sessions, displays a session label, saves the conversation after each turn, and reports session load/save errors without corrupting stored files.
 - **Course topic 03**: memory Agent course under `docs/03-memory-agent/` with session persistence, context compaction, seven-unit architecture, test matrix, and acceptance checklist.
 - **Claude Code-style session management**: default auto-saved UUID sessions in workspace-scoped directories, `--continue`, `--resume` picker or ID, `--fork-session`, `--session-id`, and `--no-session-persistence`; removes custom `--session NAME`.
+- **Token accounting and context usage display**: approximate token budget (`HELLOAGENT_CONTEXT_TOKENS`), model usage parsing, per-turn usage vs threshold line, 80% warning, and compaction/fallback labels.
 
 ## [2.0.0] - 2026-12-26
 

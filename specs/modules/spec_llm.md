@@ -1,6 +1,6 @@
 # Module Spec: LLM 客户端（llm）
 
-> **Version:** v2.0 | **Last Updated:** 2026-12-26
+> **Version:** v2.1 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -20,10 +20,18 @@ class ToolCall:
 
 
 @dataclass
+class ModelUsage:
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    total_tokens: int | None = None
+
+
+@dataclass
 class ModelReply:
     raw: dict
     text: str = ""
     tool_calls: list[ToolCall] = field(default_factory=list)
+    usage: ModelUsage | None = None
 
 
 class LLMError(Exception):
@@ -64,6 +72,8 @@ class LLMClient:
   - 存在工具调用时包含 `tool_calls` 列表，每项包含
     `id`、`type="function"`、`function.name`、`function.arguments`
     （`arguments` 为规范化后的 JSON 字符串）。
+- `usage`：若响应包含 `usage` 对象，则解析其中的 `prompt_tokens`、`completion_tokens`、`total_tokens`；
+  字段缺失或不是整数（`bool` 不算整数）时对应字段为 `None`；响应不包含 `usage` 时 `usage=None`。
 
 ### 4.3 输入校验与错误包装
 

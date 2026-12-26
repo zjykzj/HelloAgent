@@ -9,6 +9,8 @@ from helloagent.context import (
     SUMMARY_HEADER,
     ContextManager,
     LLMSummarizer,
+    estimate_payload_tokens,
+    estimate_text_tokens,
 )
 from helloagent.session import validate_messages
 
@@ -69,11 +71,11 @@ class FakeLLM:
 @pytest.mark.parametrize("budget", [0, -1, True, False, "100", 1.5])
 def test_invalid_budget_raises(budget):
     with pytest.raises(ValueError):
-        ContextManager(char_budget=budget)
+        ContextManager(max_tokens=budget)
 
 
 def test_under_budget_returns_full_messages_with_copies():
-    manager = ContextManager(char_budget=1000)
+    manager = ContextManager(max_tokens=1000)
     messages = [_user("hello"), _assistant("world")]
     result = manager.build(system_prompt="sys", messages=messages)
 
@@ -85,7 +87,7 @@ def test_under_budget_returns_full_messages_with_copies():
 
 def test_over_budget_summarizes_old_turn_and_keeps_latest():
     summarizer = FakeSummarizer(result="short summary")
-    manager = ContextManager(char_budget=200, summarizer=summarizer)
+    manager = ContextManager(max_tokens=80, summarizer=summarizer)
     messages = [*_old_turn("old answer " + "x" * 120), _user("latest")]
 
     result = manager.build(system_prompt="sys", messages=messages)
@@ -107,7 +109,7 @@ def test_over_budget_summarizes_old_turn_and_keeps_latest():
 
 def test_tools_are_included_in_budget_estimate():
     summarizer = FakeSummarizer(result="s")
-    manager = ContextManager(char_budget=220, summarizer=summarizer)
+    manager = ContextManager(max_tokens=130, summarizer=summarizer)
     messages = [*_old_turn("old answer " + "x" * 120), _user("latest")]
     tools = [{"type": "function", "function": {"name": "t", "description": "x" * 200}}]
 
@@ -118,7 +120,7 @@ def test_tools_are_included_in_budget_estimate():
 
 
 def test_summary_none_uses_deterministic_fallback():
-    manager = ContextManager(char_budget=200)
+    manager = ContextManager(max_tokens=80)
     messages = [*_old_turn("old answer " + "x" * 120), _user("latest")]
 
     first = manager.build(system_prompt="sys", messages=messages)
@@ -140,7 +142,7 @@ def test_summary_none_uses_deterministic_fallback():
     ],
 )
 def test_summary_failure_falls_back_without_raising(summarizer):
-    manager = ContextManager(char_budget=200, summarizer=summarizer)
+    manager = ContextManager(max_tokens=80, summarizer=summarizer)
     messages = [*_old_turn("old answer " + "x" * 120), _user("latest")]
 
     result = manager.build(system_prompt="sys", messages=messages)
@@ -152,7 +154,7 @@ def test_summary_failure_falls_back_without_raising(summarizer):
 
 
 def test_latest_user_message_is_always_kept():
-    manager = ContextManager(char_budget=80)
+    manager = ContextManager(max_tokens=20)
     messages = [_user("q" * 300)]
 
     result = manager.build(system_prompt="sys", messages=messages)
@@ -163,7 +165,7 @@ def test_latest_user_message_is_always_kept():
 
 def test_current_turn_tool_groups_never_split():
     summarizer = FakeSummarizer(result="s")
-    manager = ContextManager(char_budget=380, summarizer=summarizer)
+    manager = ContextManager(max_tokens=140, summarizer=summarizer)
     messages = [
         _user("task"),
         _assistant_call("call_1"),
@@ -194,7 +196,7 @@ def test_current_turn_tool_groups_never_split():
 
 def test_old_tool_call_pair_removed_or_kept_together():
     summarizer = FakeSummarizer(result="s")
-    manager = ContextManager(char_budget=380, summarizer=summarizer)
+    manager = ContextManager(max_tokens=100, summarizer=summarizer)
     messages = [
         _user("old"),
         _assistant_call("call_1"),
@@ -212,7 +214,7 @@ def test_old_tool_call_pair_removed_or_kept_together():
 
 def test_summary_batches_long_input_with_previous_summary():
     summarizer = FakeSummarizer(result="S")
-    manager = ContextManager(char_budget=450, summarizer=summarizer)
+    manager = ContextManager(max_tokens=160, summarizer=summarizer)
     messages = [
         _user("old task"),
         _assistant_call("call_1"),
@@ -234,7 +236,7 @@ def test_summary_batches_long_input_with_previous_summary():
 
 def test_summary_cache_reused_for_same_history():
     summarizer = FakeSummarizer(result="S")
-    manager = ContextManager(char_budget=200, summarizer=summarizer)
+    manager = ContextManager(max_tokens=80, summarizer=summarizer)
     messages = [*_old_turn("old answer " + "x" * 120), _user("latest")]
 
     first = manager.build(system_prompt="sys", messages=messages)
@@ -248,7 +250,7 @@ def test_summary_cache_reused_for_same_history():
 
 def test_summary_cache_cleared_after_failure():
     failing = FakeSummarizer(error=RuntimeError("down"))
-    manager = ContextManager(char_budget=200, summarizer=failing)
+    manager = ContextManager(max_tokens=80, summarizer=failing)
     messages = [*_old_turn("old answer " + "x" * 120), _user("latest")]
     first = manager.build(system_prompt="sys", messages=messages)
     second = manager.build(system_prompt="sys", messages=messages)
@@ -260,7 +262,7 @@ def test_summary_cache_cleared_after_failure():
 
 def test_prior_summary_request_uses_text_messages_only():
     summarizer = FakeSummarizer(result="S")
-    manager = ContextManager(char_budget=450, summarizer=summarizer)
+    manager = ContextManager(max_tokens=160, summarizer=summarizer)
     messages = [
         _user("old"),
         _assistant_call("call_1"),
@@ -281,3 +283,49 @@ def test_llm_summarizer_uses_empty_tools():
 
     assert summarizer.summarize(request) == "model summary"
     assert llm.calls == [(request, [])]
+
+
+
+def test_estimate_text_and_payload_tokens():
+    assert estimate_text_tokens("") == 0
+    assert estimate_text_tokens("hello world") == 3
+    assert estimate_text_tokens("你好") == 2
+    assert estimate_text_tokens("hello你好") == 4
+    messages = [{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}]
+    tools = [{"type": "function", "function": {"name": "t"}}]
+    assert estimate_payload_tokens(messages, tools) > estimate_payload_tokens(messages)
+
+
+def test_build_records_usage_and_compaction_flags():
+    manager = ContextManager(max_tokens=1000)
+    manager.build(system_prompt="sys", messages=[_user("hi")])
+    normal = manager.last_usage
+    assert normal is not None
+    assert normal.max_tokens == 1000
+    assert normal.used_tokens < 1000
+    assert normal.compacted is False
+    assert normal.fallback is False
+
+    summarizer = FakeSummarizer(result="S")
+    compacting = ContextManager(max_tokens=80, summarizer=summarizer)
+    compacting.build(
+        system_prompt="sys",
+        messages=[*_old_turn("old answer " + "x" * 120), _user("latest")],
+    )
+    compacted = compacting.last_usage
+    assert compacted is not None
+    assert compacted.compacted is True
+    assert compacted.fallback is False
+
+    failing = ContextManager(
+        max_tokens=80,
+        summarizer=FakeSummarizer(error=RuntimeError("down")),
+    )
+    failing.build(
+        system_prompt="sys",
+        messages=[*_old_turn("old answer " + "x" * 120), _user("latest")],
+    )
+    fallback = failing.last_usage
+    assert fallback is not None
+    assert fallback.compacted is True
+    assert fallback.fallback is True

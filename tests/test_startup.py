@@ -82,7 +82,7 @@ def test_build_agent_wires_budget_and_llm_summarizer(tmp_path):
     settings = Settings(
         api_key="k",
         workspace_root=tmp_path,
-        context_chars=200,
+        context_tokens=250,
     )
     llm = FakeLLM()
     initial = [

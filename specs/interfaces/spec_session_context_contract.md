@@ -1,6 +1,6 @@
 # Session & Context Contract：会话文件 / 会话存储 / 上下文视图 / 摘要器
 
-> **Version:** v2.0 | **Last Updated:** 2026-12-27
+> **Version:** v3.0 | **Last Updated:** 2026-12-27
 
 ## 1. 目的
 
@@ -135,9 +135,31 @@ class SessionStore:
 - `latest_session` 返回 `list_sessions` 的第一项；没有任何合法会话时返回 `None`；
 - 两个接口都不创建目录或文件，不抛出损坏文件错误。
 
-## 5. ContextManager 与摘要器接口
+## 5. ContextManager、ContextUsage 与摘要器接口
 
 ```python
+DEFAULT_CONTEXT_TOKENS = 32000
+WARNING_PERCENT = 80
+
+
+def estimate_text_tokens(text: str) -> int: ...
+
+
+def estimate_payload_tokens(
+    messages: Sequence[dict],
+    tools: Sequence[dict] | None = None,
+) -> int: ...
+
+
+@dataclass(frozen=True)
+class ContextUsage:
+    used_tokens: int
+    max_tokens: int
+    compacted: bool = False
+    fallback: bool = False
+    actual_prompt_tokens: int | None = None
+
+
 class Summarizer(Protocol):
     def summarize(self, messages: list[dict]) -> str: ...
 
@@ -146,9 +168,15 @@ class ContextManager:
     def __init__(
         self,
         *,
-        char_budget: int = 32000,
+        max_tokens: int = DEFAULT_CONTEXT_TOKENS,
         summarizer: Summarizer | None = None,
     ) -> None: ...
+
+    @property
+    def max_tokens(self) -> int: ...
+
+    @property
+    def last_usage(self) -> ContextUsage | None: ...
 
     def build(
         self,
@@ -159,17 +187,24 @@ class ContextManager:
     ) -> list[dict]: ...
 ```
 
+### 估算函数
+
+- `estimate_text_tokens(text)`：空文本返回 0；否则按 `max(1, ceil(ascii_chars / 4) + non_ascii_chars)` 近似估算（ASCII 约 4 字符/token，非 ASCII 约 1 字符/token）；
+- `estimate_payload_tokens(messages, tools=None)`：对消息列表 JSON 与工具说明 JSON 分别调用 `estimate_text_tokens`，再为每条消息增加 4 token 开销后求和；
+- 估算为近似值，不保证等于模型服务的精确 token 数，也不引入 tokenizer 依赖。
+
 ### `ContextManager.build`
 
-- `char_budget` 必须是正整数，否则构造时抛出 `ValueError`；
+- `max_tokens` 必须是正整数，否则构造时抛出 `ValueError`；
 - `messages` 为完整对话消息（不含系统消息，顺序与工具调用配对合法）；
 - `tools` 为本次请求要发送给模型的工具说明列表，参与预算估算；
 - 返回值是可直接发送给模型客户端的消息列表：首个消息为 `role="system"`，其后为本次保留的对话消息副本；
-- 不得修改传入的 `messages` 或 `tools`；摘要与裁剪只影响返回值，不写回完整历史。
+- 不得修改传入的 `messages` 或 `tools`；摘要与裁剪只影响返回值，不写回完整历史；
+- 每次 `build` 更新 `last_usage`：`used_tokens` 为返回视图的估算 token 数，`max_tokens` 为阈值，`compacted` 表示发生摘要或裁剪，`fallback` 表示进入摘要失败兜底裁剪，`actual_prompt_tokens` 默认为 `None`（由 Agent 在调用模型后补充最近一次响应的实际输入 token）。
 
 ### 预算与压缩规则
 
-1. 预算按将发送的模型消息（含系统消息）与工具说明序列化后的字符数近似估算，不保证等于精确 token 数；
+1. 预算按将发送的模型消息（含系统消息）与工具说明的估算 token 数计算；
 2. 估算未超预算时：系统消息内容为原始 `system_prompt`，后接全部消息副本；
 3. 估算超预算时：按不可拆分的消息组压缩较早内容，保证：
    - 最新用户消息始终保留；
@@ -181,7 +216,7 @@ class ContextManager:
 5. 摘要器为 `None`、抛出异常、返回空字符串或非字符串时，改为确定性兜底裁剪：按消息组丢弃最旧可压缩内容，并在系统消息中追加固定说明：
    `更早的对话因长度限制已省略。`；
 6. 摘要生成与兜底裁剪均不得向模型发送不合法的消息序列；最新用户消息与最近工具调用组必须保留；
-7. 摘要请求通过摘要器接口发送，消息中不携带工具说明；`LLMSummarizer` 负责以空工具列表调用模型客户端并返回文字；摘要请求本身过长时按预算分批摘要；
+7. 摘要请求通过摘要器接口发送，消息中不携带工具说明；`LLMSummarizer` 负责以空工具列表调用模型客户端并返回文字；摘要请求本身过长时按 `max_tokens` 估算分批摘要；
 8. `ContextManager` 在内存中缓存已生成摘要及其覆盖的消息前缀；前缀未变化时复用，并在需要更多历史时增量摘要；缓存不写入会话文件，恢复会话后为空。
 
 ## 6. 不变量
@@ -191,7 +226,8 @@ class ContextManager:
 - 会话文件不含系统指令与密钥；
 - 加载失败不得覆盖原文件；保存失败不得破坏旧文件；
 - 通过确认的调用或拒绝的调用都只以工具结果消息形式进入历史；确认结果不持久化；
-- 摘要失败属于上下文管理的内部回退，不是系统级异常，不触发 Agent 回滚。
+- 摘要失败属于上下文管理的内部回退，不是系统级异常，不触发 Agent 回滚；
+- 上下文用量与阈值仅用于近似展示与压缩判断，不改变会话文件中保存的完整消息。
 
 ## 7. 稳定性承诺
 

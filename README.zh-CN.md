@@ -53,7 +53,7 @@ python -m helloagent --session-id <UUID>           # 用指定 UUID 新建会话
 python -m helloagent --no-session-persistence      # 临时会话，不读写会话文件
 ```
 
-上下文压缩使用近似字符预算，可通过 `HELLOAGENT_CONTEXT_CHARS` 调整（默认 `32000`）。
+上下文压缩使用近似 token 预算，可通过 `HELLOAGENT_CONTEXT_TOKENS` 调整（默认 `32000`）。每轮会显示估算用量与阈值，达到 80% 时警告；超过上限将自动压缩。
 
 示例会话：
 
@@ -99,7 +99,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 - **自动保存 UUID 会话**：默认启动即新建 UUID 会话，并在每轮结束后用带版本号的 JSON 文件通过临时文件加原子替换保存。
 - **Claude Code 风格恢复**：`--continue` 继续当前工作区最近会话；`--resume` 打开选择器或按会话 ID 恢复；`--fork-session` 复制为新会话；`--session-id` 新建指定 UUID 会话。
 - **工作区隔离**：会话文件放在按工作区生成的项目子目录中；一个会话只属于一个工作区，损坏、版本不支持或工作区不匹配时明确报错，不会悄悄清空原文件。
-- **上下文压缩**：发给模型的内容超过字符预算时，把较早的完整轮次整理成摘要，同时保留最近内容与工具调用/结果配对；摘要失败时回退为确定性的按组裁剪。
+- **上下文用量与压缩**：每轮显示估算 token 用量与最大阈值，达到 80% 时警告；超过 token 预算时把较早的完整轮次整理成摘要，同时保留最近内容与工具调用/结果配对；摘要失败时回退为确定性的按组裁剪。
 - **完整记录保留**：压缩只影响发给模型的上下文视图，完整对话仍保存在内存与会话文件中。
 - **安全边界不变**：恢复历史不会恢复授权；新的写入调用仍逐次确认，工作区路径边界仍由程序强制校验。
 
@@ -107,7 +107,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 
 - v1.0.0：最小 Agent，已于 2026-12-26 发布。
 - v2.0.0：工作区 Agent，已于 2026-12-26 发布。
-- v3.0.0：有记忆的 Agent，开发检查点已完成至 `v3.0.0-alpha.6`，正式发布等待人工验收。
+- v3.0.0：有记忆的 Agent，开发检查点已完成至 `v3.0.0-alpha.7`，正式发布等待人工验收。
 
 检查点见 [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1)、[ROADMAP v2.0.0](https://github.com/zjykzj/HelloAgent/issues/3) 与 [ROADMAP v3.0.0](https://github.com/zjykzj/HelloAgent/issues/4)。
 

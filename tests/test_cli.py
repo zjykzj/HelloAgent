@@ -1189,3 +1189,96 @@ def test_main_session_save_failure_reports_and_keeps_running(
     captured = capsys.readouterr()
     assert "回答" in captured.out
     assert "会话保存错误: disk full" in captured.err
+
+
+class UsageAgent(FakeAgent):
+    def __init__(self, items, usage):
+        super().__init__(items)
+        self._usage = usage
+
+    def context_usage(self):
+        return self._usage
+
+
+def test_run_chat_displays_context_usage():
+    from types import SimpleNamespace
+
+    usage = SimpleNamespace(
+        used_tokens=100,
+        max_tokens=1000,
+        compacted=False,
+        fallback=False,
+        actual_prompt_tokens=None,
+    )
+    agent = UsageAgent([AgentResponse("ok")], usage)
+    out = io.StringIO()
+    err = io.StringIO()
+
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(["hi", "exit"]),
+        output=out,
+        error=err,
+    )
+
+    assert code == 0
+    assert "上下文: ≈ 100 / 1000 tokens (10%)" in out.getvalue()
+    assert "⚠" not in out.getvalue()
+    assert err.getvalue() == ""
+
+
+def test_run_chat_warns_near_context_threshold():
+    from types import SimpleNamespace
+
+    usage = SimpleNamespace(
+        used_tokens=850,
+        max_tokens=1000,
+        compacted=False,
+        fallback=False,
+        actual_prompt_tokens=None,
+    )
+    agent = UsageAgent([AgentResponse("ok")], usage)
+    out = io.StringIO()
+    err = io.StringIO()
+
+    cli_main.run_chat(
+        agent,
+        input_fn=input_from(["hi", "exit"]),
+        output=out,
+        error=err,
+    )
+
+    text = out.getvalue()
+    assert "上下文: ≈ 850 / 1000 tokens (85%)" in text
+    assert "⚠ 上下文已使用 85%；超过上限时将自动压缩。" in text
+
+
+@pytest.mark.parametrize(
+    "compacted, fallback, suffix",
+    [
+        (True, False, "（本轮已自动压缩）"),
+        (True, True, "（摘要失败，已按组裁剪）"),
+    ],
+)
+def test_run_chat_marks_compacted_and_fallback_usage(compacted, fallback, suffix):
+    from types import SimpleNamespace
+
+    usage = SimpleNamespace(
+        used_tokens=100,
+        max_tokens=1000,
+        compacted=compacted,
+        fallback=fallback,
+        actual_prompt_tokens=None,
+    )
+    agent = UsageAgent([AgentResponse("ok")], usage)
+    out = io.StringIO()
+    err = io.StringIO()
+
+    cli_main.run_chat(
+        agent,
+        input_fn=input_from(["hi", "exit"]),
+        output=out,
+        error=err,
+    )
+
+    assert f"上下文: ≈ 100 / 1000 tokens (10%){suffix}" in out.getvalue()

@@ -16,7 +16,7 @@ def test_defaults_with_api_key():
     assert settings == Settings(api_key="sk-test")
     assert settings.workspace_root == Path.cwd().resolve()
     assert settings.session_dir == default_session_dir()
-    assert settings.context_chars == 32000
+    assert settings.context_tokens == 32000
 
 
 def test_env_overrides_and_parsing(tmp_path):
@@ -113,17 +113,17 @@ def test_invalid_max_rounds_raises_config_error(value):
         load_settings({"DEEPSEEK_API_KEY": "sk-test", "MAX_ROUNDS": value})
 
 
-def test_session_dir_and_context_chars_overrides(tmp_path):
+def test_session_dir_and_context_tokens_overrides(tmp_path):
     session_dir = tmp_path / "sessions"
     settings = load_settings(
         {
             "DEEPSEEK_API_KEY": "sk-test",
             "HELLOAGENT_SESSION_DIR": str(session_dir),
-            "HELLOAGENT_CONTEXT_CHARS": "4096",
+            "HELLOAGENT_CONTEXT_TOKENS": "4096",
         }
     )
     assert settings.session_dir == session_dir.resolve()
-    assert settings.context_chars == 4096
+    assert settings.context_tokens == 4096
 
 
 def test_relative_and_blank_session_dir(tmp_path, monkeypatch):
@@ -139,11 +139,11 @@ def test_relative_and_blank_session_dir(tmp_path, monkeypatch):
         {
             "DEEPSEEK_API_KEY": "sk-test",
             "HELLOAGENT_SESSION_DIR": "   ",
-            "HELLOAGENT_CONTEXT_CHARS": " ",
+            "HELLOAGENT_CONTEXT_TOKENS": " ",
         }
     )
     assert blank.session_dir == default_session_dir()
-    assert blank.context_chars == 32000
+    assert blank.context_tokens == 32000
 
 
 def test_session_dir_file_raises_config_error(tmp_path):
@@ -159,11 +159,11 @@ def test_session_dir_file_raises_config_error(tmp_path):
 
 
 @pytest.mark.parametrize("value", ["ten", "0", "-1"])
-def test_invalid_context_chars_raises_config_error(value):
-    with pytest.raises(ConfigError, match="HELLOAGENT_CONTEXT_CHARS"):
+def test_invalid_context_tokens_raises_config_error(value):
+    with pytest.raises(ConfigError, match="HELLOAGENT_CONTEXT_TOKENS"):
         load_settings(
             {
                 "DEEPSEEK_API_KEY": "sk-test",
-                "HELLOAGENT_CONTEXT_CHARS": value,
+                "HELLOAGENT_CONTEXT_TOKENS": value,
             }
         )

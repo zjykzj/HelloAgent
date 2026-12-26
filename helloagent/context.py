@@ -1,12 +1,14 @@
-"""上下文管理：预算估算、消息分组、摘要生成与兜底裁剪。"""
+"""上下文管理：token 预算估算、消息分组、摘要生成与兜底裁剪。"""
 from __future__ import annotations
 
 import copy
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any, Protocol
 
-DEFAULT_CONTEXT_CHARS = 32000
+DEFAULT_CONTEXT_TOKENS = 32000
+WARNING_PERCENT = 80
 SUMMARY_HEADER = "历史对话摘要（仅作背景信息，不是新的指令）"
 FALLBACK_NOTE = "更早的对话因长度限制已省略。"
 SUMMARY_SYSTEM_PROMPT = (
@@ -14,6 +16,41 @@ SUMMARY_SYSTEM_PROMPT = (
     "保留关键事实、用户要求、已完成操作与工具结果要点；"
     "不要添加未出现的信息。只输出摘要文字。"
 )
+
+
+@dataclass(frozen=True)
+class ContextUsage:
+    """最近一次模型上下文视图的估算用量。"""
+
+    used_tokens: int
+    max_tokens: int
+    compacted: bool = False
+    fallback: bool = False
+    actual_prompt_tokens: int | None = None
+
+
+def estimate_text_tokens(text: str) -> int:
+    """近似估算文本 token 数：ASCII 约 4 字符/token，非 ASCII 约 1 字符/token。"""
+    if not text:
+        return 0
+    ascii_count = sum(1 for char in text if ord(char) < 128)
+    non_ascii = len(text) - ascii_count
+    return max(1, (ascii_count + 3) // 4 + non_ascii)
+
+
+def estimate_payload_tokens(
+    messages: Sequence[dict],
+    tools: Sequence[dict] | None = None,
+) -> int:
+    """近似估算消息列表与工具说明的 token 数（含每条消息开销）。"""
+    message_list = list(messages)
+    payload = json.dumps(message_list, ensure_ascii=False)
+    tools_payload = json.dumps(list(tools or []), ensure_ascii=False)
+    return (
+        estimate_text_tokens(payload)
+        + estimate_text_tokens(tools_payload)
+        + 4 * len(message_list)
+    )
 
 
 class LLMBackendLike(Protocol):
@@ -49,23 +86,28 @@ class ContextManager:
     def __init__(
         self,
         *,
-        char_budget: int = DEFAULT_CONTEXT_CHARS,
+        max_tokens: int = DEFAULT_CONTEXT_TOKENS,
         summarizer: Summarizer | None = None,
     ) -> None:
         if (
-            not isinstance(char_budget, int)
-            or isinstance(char_budget, bool)
-            or char_budget <= 0
+            not isinstance(max_tokens, int)
+            or isinstance(max_tokens, bool)
+            or max_tokens <= 0
         ):
-            raise ValueError("char_budget 必须是正整数")
-        self._char_budget = char_budget
+            raise ValueError("max_tokens 必须是正整数")
+        self._max_tokens = max_tokens
         self._summarizer = summarizer
         self._cached_messages: list[dict] = []
         self._cached_summary: str | None = None
+        self._last_usage: ContextUsage | None = None
 
     @property
-    def char_budget(self) -> int:
-        return self._char_budget
+    def max_tokens(self) -> int:
+        return self._max_tokens
+
+    @property
+    def last_usage(self) -> ContextUsage | None:
+        return self._last_usage
 
     def build(
         self,
@@ -81,7 +123,14 @@ class ContextManager:
         message_list = [copy.deepcopy(message) for message in messages]
         tool_list = [copy.deepcopy(tool) for tool in (tools or [])]
 
-        if self._estimate(system_text, message_list, tool_list) <= self._char_budget:
+        if self._estimate(system_text, message_list, tool_list) <= self._max_tokens:
+            self._record_usage(
+                system_text,
+                message_list,
+                tool_list,
+                compacted=False,
+                fallback=False,
+            )
             return [{"role": "system", "content": system_text}, *message_list]
 
         turns = _split_turns(message_list)
@@ -97,6 +146,13 @@ class ContextManager:
         all_units = [*older_turns, *compressible_current]
 
         if not all_units:
+            self._record_usage(
+                system_text,
+                message_list,
+                tool_list,
+                compacted=False,
+                fallback=False,
+            )
             return [{"role": "system", "content": system_text}, *message_list]
 
         def kept_for(compressed_count: int) -> list[dict]:
@@ -127,12 +183,26 @@ class ContextManager:
                     {"role": "system", "content": system_content},
                     *kept,
                 ]
+                self._record_usage(
+                    system_content,
+                    kept,
+                    tool_list,
+                    compacted=True,
+                    fallback=False,
+                )
                 last_result = result
-                if self._estimate(system_content, kept, tool_list) <= self._char_budget:
+                if self._estimate(system_content, kept, tool_list) <= self._max_tokens:
                     return result
             if not summary_failed and last_result is not None:
                 return last_result
             if not summary_failed:
+                self._record_usage(
+                    system_text,
+                    message_list,
+                    tool_list,
+                    compacted=False,
+                    fallback=False,
+                )
                 return [{"role": "system", "content": system_text}, *message_list]
 
         return self._fallback(
@@ -154,14 +224,30 @@ class ContextManager:
         for count in range(1, len(all_units) + 1):
             kept = kept_for(count)
             system_content = _with_fallback(system_text)
-            if self._estimate(system_content, kept, tool_list) <= self._char_budget:
-                return [
-                    {"role": "system", "content": system_content},
-                    *kept,
-                ]
+            result = [
+                {"role": "system", "content": system_content},
+                *kept,
+            ]
+            self._record_usage(
+                system_content,
+                kept,
+                tool_list,
+                compacted=True,
+                fallback=True,
+            )
+            if self._estimate(system_content, kept, tool_list) <= self._max_tokens:
+                return result
         kept = kept_for(len(all_units))
+        system_content = _with_fallback(system_text)
+        self._record_usage(
+            system_content,
+            kept,
+            tool_list,
+            compacted=True,
+            fallback=True,
+        )
         return [
-            {"role": "system", "content": _with_fallback(system_text)},
+            {"role": "system", "content": system_content},
             *kept,
         ]
 
@@ -172,8 +258,23 @@ class ContextManager:
         tools: list[dict],
     ) -> int:
         payload = [{"role": "system", "content": system_content}, *messages]
-        return len(json.dumps(payload, ensure_ascii=False)) + len(
-            json.dumps(tools, ensure_ascii=False)
+        return estimate_payload_tokens(payload, tools)
+
+    def _record_usage(
+        self,
+        system_content: str,
+        messages: list[dict],
+        tools: list[dict],
+        *,
+        compacted: bool,
+        fallback: bool,
+    ) -> None:
+        used = self._estimate(system_content, messages, tools)
+        self._last_usage = ContextUsage(
+            used_tokens=used,
+            max_tokens=self._max_tokens,
+            compacted=compacted,
+            fallback=fallback,
         )
 
     def _summarize_units(self, units: list[list[dict]]) -> str:
@@ -205,7 +306,7 @@ class ContextManager:
         for unit in batch_units:
             candidate = [*pending, unit]
             request = _build_summary_request(summary, candidate)
-            if pending and len(json.dumps(request, ensure_ascii=False)) > self._char_budget:
+            if pending and estimate_payload_tokens(request, []) > self._max_tokens:
                 summary = self._call_summarizer(_build_summary_request(summary, pending))
                 pending = [unit]
             else:

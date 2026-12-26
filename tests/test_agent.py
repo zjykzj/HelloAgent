@@ -687,7 +687,7 @@ class TestSessionIntegration:
 
     def test_summarizer_compacts_model_view_but_preserves_full_history(self):
         summarizer = FakeSummarizer("S")
-        context = ContextManager(char_budget=200, summarizer=summarizer)
+        context = ContextManager(max_tokens=300, summarizer=summarizer)
         initial = [
             {"role": "user", "content": "旧问题"},
             {"role": "assistant", "content": "x" * 200},
@@ -709,3 +709,74 @@ class TestSessionIntegration:
             {"role": "user", "content": "新问题"},
             {"role": "assistant", "content": "回答"},
         ]
+
+
+class TestContextUsageFacade:
+    def test_context_usage_none_before_chat(self):
+        agent = Agent(ScriptedLLM([]))
+        assert agent.context_usage() is None
+
+    def test_context_usage_reports_estimate_and_actual_prompt_tokens(self):
+        from helloagent.llm import ModelUsage
+
+        reply = ModelReply(
+            raw={"role": "assistant", "content": "ok"},
+            text="ok",
+            usage=ModelUsage(prompt_tokens=123, completion_tokens=4, total_tokens=127),
+        )
+        agent = Agent(ScriptedLLM([reply]))
+
+        agent.chat("hello")
+        usage = agent.context_usage()
+
+        assert usage is not None
+        assert usage.max_tokens == 32000
+        assert usage.used_tokens > 0
+        assert usage.used_tokens < 32000
+        assert usage.compacted is False
+        assert usage.fallback is False
+        assert usage.actual_prompt_tokens == 123
+
+    def test_context_usage_reports_compacted_and_fallback(self):
+        class FakeSummarizer:
+            def __init__(self, result=None, error=None):
+                self.result = result
+                self.error = error
+
+            def summarize(self, messages):
+                if self.error is not None:
+                    raise self.error
+                return self.result
+
+        initial = [
+            {"role": "user", "content": "old"},
+            {"role": "assistant", "content": "x" * 200},
+        ]
+        summary_agent = Agent(
+            ScriptedLLM([final_reply("ok")]),
+            system_prompt="sys",
+            initial_history=initial,
+            context_manager=ContextManager(
+                max_tokens=25, summarizer=FakeSummarizer(result="S")
+            ),
+        )
+        summary_agent.chat("latest")
+        usage = summary_agent.context_usage()
+        assert usage is not None
+        assert usage.compacted is True
+        assert usage.fallback is False
+
+        fallback_agent = Agent(
+            ScriptedLLM([final_reply("ok")]),
+            system_prompt="sys",
+            initial_history=initial,
+            context_manager=ContextManager(
+                max_tokens=25,
+                summarizer=FakeSummarizer(error=RuntimeError("down")),
+            ),
+        )
+        fallback_agent.chat("latest")
+        usage = fallback_agent.context_usage()
+        assert usage is not None
+        assert usage.compacted is True
+        assert usage.fallback is True

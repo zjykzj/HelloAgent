@@ -1,6 +1,6 @@
 # Module Spec：CLI 交互层（helloagent/cli/）
 
-> **Version:** v5.0 | **Last Updated:** 2026-12-27
+> **Version:** v5.1 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -123,6 +123,13 @@ python -m helloagent [--workspace DIR]
   - 保存错误提示独立于本轮回复/错误提示，不吞掉二者；
   - 空行、退出命令与 EOF 不调用 Agent，也不触发保存。
 - 回复中的工具调用过程不单独打印；v3.0 只输出最终文本；使用者在确认提示中的拒绝不是程序错误，不打印错误堆栈；
+- **上下文用量提示**：每次 Agent 调用结束后（正常回复或运行期错误处理路径），若 Agent 提供 `context_usage()` 且结果非空，向标准输出写出一行上下文用量：
+  `上下文: ≈ <used_tokens> / <max_tokens> tokens (<percent>%)`
+  - `compacted=True, fallback=False` 时追加 `（本轮已自动压缩）`；
+  - `fallback=True` 时追加 `（摘要失败，已按组裁剪）`；
+  - 当估算用量达到阈值的 80% 及以上（`used_tokens * 100 >= max_tokens * 80`）时，再输出警告行：
+    `⚠ 上下文已使用 <percent>%；超过上限时将自动压缩。`
+  - 尚未产生上下文用量时不输出；用量为近似 token 估算值；
 - 确认提示输出到与普通输出相同的输出流（默认标准输出），与最终回复区分。
 
 ### 3.4 可测试接口

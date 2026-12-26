@@ -188,3 +188,44 @@ def test_malformed_response_wrapped(monkeypatch):
     client, _ = _make_client(monkeypatch, SimpleNamespace(choices=[]))
     with pytest.raises(LLMError, match="模型服务调用失败"):
         client.complete([{"role": "user", "content": "hi"}], [])
+
+
+def test_usage_is_parsed_when_present(monkeypatch):
+    message = SimpleNamespace(content="ok", tool_calls=None)
+    response = SimpleNamespace(
+        choices=[SimpleNamespace(message=message)],
+        usage=SimpleNamespace(
+            prompt_tokens=12,
+            completion_tokens=3,
+            total_tokens=15,
+        ),
+    )
+    client, _ = _make_client(monkeypatch, response)
+
+    reply = client.complete([{"role": "user", "content": "hi"}], [])
+
+    assert reply.usage is not None
+    assert reply.usage.prompt_tokens == 12
+    assert reply.usage.completion_tokens == 3
+    assert reply.usage.total_tokens == 15
+
+
+def test_usage_is_none_when_absent_or_invalid(monkeypatch):
+    client, _ = _make_client(monkeypatch, _response("ok"))
+    assert client.complete([{"role": "user", "content": "hi"}], []).usage is None
+
+    message = SimpleNamespace(content="ok", tool_calls=None)
+    response = SimpleNamespace(
+        choices=[SimpleNamespace(message=message)],
+        usage=SimpleNamespace(
+            prompt_tokens=True,
+            completion_tokens="3",
+            total_tokens=None,
+        ),
+    )
+    client, _ = _make_client(monkeypatch, response)
+    reply = client.complete([{"role": "user", "content": "hi"}], [])
+    assert reply.usage is not None
+    assert reply.usage.prompt_tokens is None
+    assert reply.usage.completion_tokens is None
+    assert reply.usage.total_tokens is None
