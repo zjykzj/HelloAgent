@@ -1,4 +1,4 @@
-"""CLI 单测：验证输入循环、退出、错误处理与配置错误。"""
+"""CLI 单测：输入循环、退出、错误处理、工作区参数与终端确认器。"""
 import importlib.util
 import io
 import json
@@ -8,10 +8,13 @@ from pathlib import Path
 import pytest
 
 import helloagent.cli.main as cli_main
-from helloagent.agent import AgentError
+from helloagent.agent import Agent, AgentError
+from helloagent.approval import ApprovalRequest
+from helloagent.cli.terminal_approver import TerminalApprover
 from helloagent.config import ConfigError, Settings
-from helloagent.llm import LLMError, ModelReply
+from helloagent.llm import LLMError, ModelReply, ToolCall
 from helloagent.types import AgentResponse
+from tools.workspace_tools import register_workspace_tools
 
 
 def input_from(values):
@@ -24,6 +27,28 @@ def input_from(values):
             raise EOFError from exc
 
     return read
+
+
+def tool_reply(calls):
+    tool_calls = [
+        ToolCall(id=f"c{index}", name=name, arguments=arguments)
+        for index, (name, arguments) in enumerate(calls, start=1)
+    ]
+    raw = {
+        "role": "assistant",
+        "tool_calls": [
+            {
+                "id": tc.id,
+                "type": "function",
+                "function": {
+                    "name": tc.name,
+                    "arguments": json.dumps(tc.arguments, ensure_ascii=False),
+                },
+            }
+            for tc in tool_calls
+        ],
+    }
+    return ModelReply(raw=raw, tool_calls=tool_calls)
 
 
 class FakeAgent:
@@ -286,30 +311,6 @@ def test_keyboard_interrupt_on_input_exits():
     assert out.getvalue().endswith("\n")
 
 
-def test_main_prints_startup_header(monkeypatch, capsys):
-    settings = Settings(api_key="k")
-    monkeypatch.setattr(cli_main, "load_settings", lambda: settings)
-    monkeypatch.setattr(cli_main, "LLMClient", lambda passed: None)
-    monkeypatch.setattr("builtins.input", lambda prompt="": "exit")
-
-    assert cli_main.main() == 0
-    captured = capsys.readouterr()
-    assert captured.out.startswith(
-        f"HelloAgent · {settings.model} · {Path.cwd()}\n\n"
-    )
-
-
-def test_main_config_error(monkeypatch, capsys):
-    def fail_settings():
-        raise ConfigError("缺少 DEEPSEEK_API_KEY，请在 .env 或环境变量中配置。")
-
-    monkeypatch.setattr(cli_main, "load_settings", fail_settings)
-
-    assert cli_main.main() == 1
-    captured = capsys.readouterr()
-    assert "配置错误: 缺少 DEEPSEEK_API_KEY" in captured.err
-
-
 class ScriptedLLM:
     def __init__(self, replies):
         self.replies = list(replies)
@@ -320,9 +321,65 @@ class ScriptedLLM:
         return self.replies.pop(0)
 
 
-def test_main_builds_agent_and_runs_chat(monkeypatch, capsys):
-    settings = Settings(api_key="k", max_rounds=3)
-    llm = ScriptedLLM(
+def test_main_prints_startup_header_with_workspace(monkeypatch, capsys, tmp_path):
+    settings = Settings(api_key="k", workspace_root=tmp_path)
+    seen = {}
+
+    def fake_load_settings(*, workspace=None):
+        return settings
+
+    def fake_build_agent(passed_settings, *, llm=None, approver=None):
+        seen["settings"] = passed_settings
+        seen["approver"] = approver
+        return FakeAgent([])
+
+    monkeypatch.setattr(cli_main, "load_settings", fake_load_settings)
+    monkeypatch.setattr(cli_main, "build_agent", fake_build_agent)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "exit")
+
+    assert cli_main.main([]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith(
+        f"HelloAgent · {settings.model} · {tmp_path}\n\n"
+    )
+    assert seen["settings"] is settings
+    assert isinstance(seen["approver"], TerminalApprover)
+
+
+def test_main_passes_workspace_option_to_settings(monkeypatch, tmp_path):
+    seen = {}
+    settings = Settings(api_key="k", workspace_root=tmp_path)
+
+    def fake_load_settings(*, workspace=None):
+        seen["workspace"] = workspace
+        return settings
+
+    monkeypatch.setattr(cli_main, "load_settings", fake_load_settings)
+    monkeypatch.setattr(
+        cli_main,
+        "build_agent",
+        lambda passed_settings, *, llm=None, approver=None: FakeAgent([]),
+    )
+    monkeypatch.setattr("builtins.input", lambda prompt="": "exit")
+
+    assert cli_main.main(["--workspace", str(tmp_path)]) == 0
+    assert seen["workspace"] == str(tmp_path)
+
+
+def test_main_config_error(monkeypatch, capsys):
+    def fail_settings(*, workspace=None):
+        raise ConfigError("缺少 DEEPSEEK_API_KEY，请在 .env 或环境变量中配置。")
+
+    monkeypatch.setattr(cli_main, "load_settings", fail_settings)
+
+    assert cli_main.main([]) == 1
+    captured = capsys.readouterr()
+    assert "配置错误: 缺少 DEEPSEEK_API_KEY" in captured.err
+
+
+def test_main_builds_agent_and_runs_chat(monkeypatch, capsys, tmp_path):
+    settings = Settings(api_key="k", max_rounds=3, workspace_root=tmp_path)
+    scripted_llm = ScriptedLLM(
         [
             ModelReply(
                 raw={"role": "assistant", "content": "世界"},
@@ -332,55 +389,182 @@ def test_main_builds_agent_and_runs_chat(monkeypatch, capsys):
     )
     seen = {}
 
-    def fake_llm_client(passed_settings):
+    def fake_build_agent(passed_settings, *, llm=None, approver=None):
         seen["settings"] = passed_settings
-        return llm
+        seen["approver"] = approver
+        return Agent(
+            scripted_llm if llm is None else llm,
+            max_rounds=passed_settings.max_rounds,
+            workspace_root=passed_settings.workspace_root,
+            approver=approver,
+        )
 
-    monkeypatch.setattr(cli_main, "load_settings", lambda: settings)
-    monkeypatch.setattr(cli_main, "LLMClient", fake_llm_client)
+    monkeypatch.setattr(
+        cli_main, "load_settings", lambda *, workspace=None: settings
+    )
+    monkeypatch.setattr(cli_main, "build_agent", fake_build_agent)
     inputs = iter(["hi", "exit"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
 
-    assert cli_main.main() == 0
+    assert cli_main.main([]) == 0
     captured = capsys.readouterr()
     assert "世界" in captured.out
     assert seen["settings"] is settings
-    assert len(llm.calls) == 1
-    assert llm.calls[0][0][-1] == {"role": "user", "content": "hi"}
+    assert isinstance(seen["approver"], TerminalApprover)
+    assert len(scripted_llm.calls) == 1
+    assert scripted_llm.calls[0][0][-1] == {"role": "user", "content": "hi"}
 
 
 def test_main_agent_max_rounds_from_settings(monkeypatch, capsys):
-    from helloagent.llm import ToolCall
-
     settings = Settings(api_key="k", max_rounds=1)
-    llm = ScriptedLLM(
-        [
-            ModelReply(
-                raw={
-                    "role": "assistant",
-                    "tool_calls": [
-                        {
-                            "id": "c1",
-                            "type": "function",
-                            "function": {
-                                "name": "count_words",
-                                "arguments": json.dumps({"text": "a b"}),
-                            },
-                        }
-                    ],
-                },
-                tool_calls=[
-                    ToolCall(id="c1", name="count_words", arguments={"text": "a b"})
-                ],
-            )
-        ]
+    scripted_llm = ScriptedLLM(
+        [tool_reply([("count_words", {"text": "a b"})])]
     )
 
-    monkeypatch.setattr(cli_main, "load_settings", lambda: settings)
-    monkeypatch.setattr(cli_main, "LLMClient", lambda passed: llm)
+    def fake_build_agent(passed_settings, *, llm=None, approver=None):
+        return Agent(
+            scripted_llm if llm is None else llm,
+            max_rounds=passed_settings.max_rounds,
+            workspace_root=passed_settings.workspace_root,
+            approver=approver,
+        )
+
+    monkeypatch.setattr(
+        cli_main, "load_settings", lambda *, workspace=None: settings
+    )
+    monkeypatch.setattr(cli_main, "build_agent", fake_build_agent)
     inputs = iter(["hi", "exit"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
 
-    assert cli_main.main() == 0
-    assert len(llm.calls) == 1
+    assert cli_main.main([]) == 0
+    assert len(scripted_llm.calls) == 1
     assert "达到最大轮数(1)" in capsys.readouterr().err
+
+
+def _request(target_path="/tmp/workspace/notes/todo.md"):
+    return ApprovalRequest(
+        tool_name="write_file",
+        summary="创建或覆盖文件",
+        target_path=target_path,
+        arguments={"path": "notes/todo.md"},
+    )
+
+
+class TestTerminalApprover:
+    @pytest.mark.parametrize("answer", ["y", "Y", "yes", " YES "])
+    def test_explicit_yes_allows_and_shows_request(self, answer):
+        out = io.StringIO()
+        approver = TerminalApprover(input_fn=lambda: answer, output=out)
+
+        decision = approver.approve(_request())
+
+        assert decision.allowed is True
+        text = out.getvalue()
+        assert "将执行: write_file" in text
+        assert "操作: 创建或覆盖文件" in text
+        assert "目标: /tmp/workspace/notes/todo.md" in text
+        assert "允许执行？[y/N]" in text
+
+    @pytest.mark.parametrize("answer", ["", "n", "no", "maybe"])
+    def test_other_answers_default_to_deny(self, answer):
+        out = io.StringIO()
+        approver = TerminalApprover(input_fn=lambda: answer, output=out)
+        decision = approver.approve(_request())
+        assert decision.allowed is False
+
+    @pytest.mark.parametrize("exc", [EOFError(), KeyboardInterrupt()])
+    def test_eof_or_interrupt_denies(self, exc):
+        def fail():
+            raise exc
+
+        out = io.StringIO()
+        approver = TerminalApprover(input_fn=fail, output=out)
+        decision = approver.approve(_request())
+        assert decision.allowed is False
+        assert out.getvalue().endswith("\n")
+
+    def test_empty_target_path_omits_target_line(self):
+        out = io.StringIO()
+        approver = TerminalApprover(input_fn=lambda: "n", output=out)
+        approver.approve(_request(target_path=""))
+        assert "目标:" not in out.getvalue()
+
+    def test_does_not_cache_decisions(self):
+        answers = iter(["y", "n"])
+        out = io.StringIO()
+        approver = TerminalApprover(
+            input_fn=lambda: next(answers), output=out
+        )
+        assert approver.approve(_request()).allowed is True
+        assert approver.approve(_request()).allowed is False
+
+
+def test_run_chat_confirmation_allow_end_to_end(tmp_path):
+    register_workspace_tools(tmp_path)
+    llm = ScriptedLLM(
+        [
+            tool_reply(
+                [("write_file", {"path": "a.txt", "content": "你好"})]
+            ),
+            ModelReply(
+                raw={"role": "assistant", "content": "已写入"},
+                text="已写入",
+            ),
+        ]
+    )
+    inputs = iter(["写文件", "y", "exit"])
+    out = io.StringIO()
+    err = io.StringIO()
+
+    def input_fn():
+        try:
+            return next(inputs)
+        except StopIteration as exc:
+            raise EOFError from exc
+
+    approver = TerminalApprover(input_fn=input_fn, output=out)
+    agent = Agent(llm, workspace_root=tmp_path, approver=approver)
+    code = cli_main.run_chat(
+        agent, input_fn=input_fn, output=out, error=err
+    )
+
+    assert code == 0
+    assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "你好"
+    assert "将执行: write_file" in out.getvalue()
+    assert "已写入" in out.getvalue()
+    assert err.getvalue() == ""
+
+
+def test_run_chat_confirmation_deny_leaves_file_unchanged(tmp_path):
+    register_workspace_tools(tmp_path)
+    llm = ScriptedLLM(
+        [
+            tool_reply(
+                [("write_file", {"path": "a.txt", "content": "你好"})]
+            ),
+            ModelReply(
+                raw={"role": "assistant", "content": "已取消"},
+                text="已取消",
+            ),
+        ]
+    )
+    inputs = iter(["写文件", "", "exit"])
+    out = io.StringIO()
+    err = io.StringIO()
+
+    def input_fn():
+        try:
+            return next(inputs)
+        except StopIteration as exc:
+            raise EOFError from exc
+
+    approver = TerminalApprover(input_fn=input_fn, output=out)
+    agent = Agent(llm, workspace_root=tmp_path, approver=approver)
+    code = cli_main.run_chat(
+        agent, input_fn=input_fn, output=out, error=err
+    )
+
+    assert code == 0
+    assert not (tmp_path / "a.txt").exists()
+    assert "已取消" in out.getvalue()
+    assert err.getvalue() == ""

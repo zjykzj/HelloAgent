@@ -1,10 +1,10 @@
-"""v1.0 最小交互式 CLI。"""
+"""v2.0 工作区 Agent 交互式 CLI。"""
 from __future__ import annotations
 
+import argparse
 import os
 import sys
-from pathlib import Path
-from typing import Callable, TextIO
+from typing import Callable, Sequence, TextIO
 
 try:
     import readline as _readline
@@ -12,8 +12,10 @@ except ImportError:  # pragma: no cover - platform-dependent
     _readline = None
 
 from helloagent.agent import Agent, AgentError
+from helloagent.cli.terminal_approver import TerminalApprover
 from helloagent.config import ConfigError, Settings, load_settings
-from helloagent.llm import LLMClient, LLMError
+from helloagent.llm import LLMError
+from helloagent.startup import build_agent
 
 _PROMPT = "› "
 _COLOR_PROMPT = f"\033[1;36m{_PROMPT}\033[0m"
@@ -39,11 +41,16 @@ def _prompt_for(out: TextIO, terminal_input: bool) -> str:
 
 def _print_startup_header(settings: Settings) -> None:
     out = sys.stdout
-    cwd = Path.cwd()
     if _supports_color(out):
-        out.write(f"\033[1mHelloAgent\033[0m · {settings.model} · {cwd}\n\n")
+        out.write(
+            f"\033[1mHelloAgent\033[0m · {settings.model} · "
+            f"{settings.workspace_root}\n\n"
+        )
     else:
-        out.write(f"HelloAgent · {settings.model} · {cwd}\n\n")
+        out.write(
+            f"HelloAgent · {settings.model} · "
+            f"{settings.workspace_root}\n\n"
+        )
     out.flush()
 
 
@@ -119,15 +126,26 @@ def run_chat(
         return 0
 
 
-def main() -> int:
-    """加载配置、构建 Agent 并启动交互循环。"""
+def main(argv: Sequence[str] | None = None) -> int:
+    """解析参数、加载配置、构建 Agent 并启动交互循环。"""
+    parser = argparse.ArgumentParser(
+        prog="helloagent", description="HelloAgent 工作区 Agent"
+    )
+    parser.add_argument(
+        "--workspace",
+        metavar="DIR",
+        default=None,
+        help="工作区根目录（默认当前目录）",
+    )
+    args = parser.parse_args(argv)
+
     try:
-        settings = load_settings()
+        settings = load_settings(workspace=args.workspace)
     except ConfigError as exc:
         print(f"配置错误: {exc}", file=sys.stderr)
         return 1
 
-    llm = LLMClient(settings)
-    agent = Agent(llm, max_rounds=settings.max_rounds)
+    approver = TerminalApprover()
+    agent = build_agent(settings, approver=approver)
     _print_startup_header(settings)
     return run_chat(agent)
