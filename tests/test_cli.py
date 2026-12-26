@@ -13,11 +13,7 @@ import helloagent.cli.main as cli_main
 from helloagent.agent import Agent, AgentError
 from helloagent.approval import ApprovalRequest
 from helloagent.cli.terminal_approver import TerminalApprover
-from helloagent.cli.transcript import (
-    TOOL_PREVIEW_CHARS,
-    TRUNCATION_MARKER,
-    render_session_transcript,
-)
+from helloagent.cli.transcript import render_session_transcript
 from helloagent.config import ConfigError, Settings
 import helloagent.session as session_module
 from helloagent.llm import LLMError, ModelReply, ToolCall
@@ -373,30 +369,23 @@ def test_render_session_transcript_empty_and_plain_messages():
 
     rendered = render_session_transcript(messages)
 
-    assert rendered == (
-        "── 恢复的会话历史 ──\n"
-        "用户: saved question\n"
-        "助手: saved answer\n"
-        "── 历史结束 ──"
-    )
+    assert rendered == "› saved question\nsaved answer\n\n"
     assert messages == before
 
 
-def test_render_session_transcript_tool_calls_and_truncated_results():
-    long_content = "x" * (TOOL_PREVIEW_CHARS + 40)
-    tool_result = json.dumps({"content": long_content}, ensure_ascii=False)
+def test_render_session_transcript_skips_tools_and_intermediate_assistant_messages():
     messages = [
         {"role": "user", "content": "读取文件"},
         {
             "role": "assistant",
-            "content": None,
+            "content": "我先读取文件",
             "tool_calls": [
                 {
                     "id": "call-1",
                     "type": "function",
                     "function": {
                         "name": "read_file",
-                        "arguments": '  {"path":\n"notes/todo.md"}  ',
+                        "arguments": '{"path": "notes/todo.md"}',
                     },
                 }
             ],
@@ -404,107 +393,58 @@ def test_render_session_transcript_tool_calls_and_truncated_results():
         {
             "role": "tool",
             "tool_call_id": "call-1",
-            "content": tool_result,
+            "content": '{"content": "hello"}',
         },
         {"role": "assistant", "content": "读取完成"},
+        {"role": "assistant", "content": "   "},
+        {"role": "assistant", "content": None},
+        {"role": "user", "content": "统计"},
+        {"role": "assistant", "content": "one two"},
     ]
 
     rendered = render_session_transcript(messages)
 
-    collapsed = " ".join(tool_result.split())
-    expected_preview = (
-        collapsed[:TOOL_PREVIEW_CHARS] + TRUNCATION_MARKER
-    )
     assert rendered == (
-        "── 恢复的会话历史 ──\n"
-        "用户: 读取文件\n"
-        '[工具调用] read_file {"path": "notes/todo.md"}\n'
-        f"[工具结果] read_file: {expected_preview}\n"
-        "助手: 读取完成\n"
-        "── 历史结束 ──"
+        "› 读取文件\n"
+        "读取完成\n\n"
+        "› 统计\n"
+        "one two\n\n"
+    )
+    assert "[工具调用]" not in rendered
+    assert "[工具结果]" not in rendered
+    assert "我先读取文件" not in rendered
+    assert "hello" not in rendered
+
+
+def test_render_session_transcript_custom_prompt_and_user_only():
+    messages = [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": "hello"},
+        {"role": "user", "content": "next"},
+    ]
+
+    assert render_session_transcript(messages, prompt="> ") == (
+        "> hi\nhello\n\n> next\n"
     )
 
 
-def test_render_session_transcript_handles_empty_args_and_unknown_tool_name():
+def test_render_session_transcript_tool_only_history_is_empty():
     messages = [
-        {"role": "user", "content": "统计"},
         {
             "role": "assistant",
-            "content": "",
+            "content": None,
             "tool_calls": [
                 {
                     "id": "call-1",
                     "type": "function",
-                    "function": {"name": "count_words", "arguments": ""},
+                    "function": {"name": "list_files", "arguments": "{}"},
                 }
             ],
         },
-        {
-            "role": "tool",
-            "tool_call_id": "missing-id",
-            "content": "  one\n  two  ",
-        },
+        {"role": "tool", "tool_call_id": "call-1", "content": "{}"},
     ]
 
-    rendered = render_session_transcript(messages)
-
-    assert rendered == (
-        "── 恢复的会话历史 ──\n"
-        "用户: 统计\n"
-        "[工具调用] count_words\n"
-        "[工具结果] one two\n"
-        "── 历史结束 ──"
-    )
-
-
-def test_render_session_transcript_compaction_shows_summary_and_active_only():
-    messages = [
-        {"role": "user", "content": "covered question"},
-        {"role": "assistant", "content": "covered answer"},
-        {"role": "user", "content": "active question"},
-        {"role": "assistant", "content": "active answer"},
-    ]
-    compaction = CompactionState(
-        covered_message_count=2,
-        summary="summary of earlier turns",
-        updated_at="2026-12-27T10:00:00Z",
-    )
-
-    rendered = render_session_transcript(messages, compaction)
-
-    assert rendered == (
-        "── 恢复的会话历史 ──\n"
-        "[已压缩历史摘要，覆盖前 2 条消息]\n"
-        "summary of earlier turns\n"
-        "用户: active question\n"
-        "助手: active answer\n"
-        "── 历史结束 ──"
-    )
-    assert "covered question" not in rendered
-    assert "covered answer" not in rendered
-
-    fully_compacted = render_session_transcript(
-        messages,
-        CompactionState(
-            covered_message_count=4,
-            summary="all summarized",
-            updated_at="2026-12-27T10:00:00Z",
-        ),
-    )
-    assert "[已压缩历史摘要，覆盖全部 4 条消息]" in fully_compacted
-    assert "用户:" not in fully_compacted
-    assert "all summarized" in fully_compacted
-
-    zero_covered = render_session_transcript(
-        messages,
-        CompactionState(
-            covered_message_count=0,
-            summary="summary without coverage",
-            updated_at="2026-12-27T10:00:00Z",
-        ),
-    )
-    assert "[已压缩历史摘要，覆盖 0 条消息]" in zero_covered
-    assert "用户: covered question" in zero_covered
+    assert render_session_transcript(messages) == ""
 
 
 def test_main_prints_startup_header_with_auto_session(monkeypatch, capsys, tmp_path):
@@ -530,10 +470,11 @@ def test_main_prints_startup_header_with_auto_session(monkeypatch, capsys, tmp_p
     captured = capsys.readouterr()
     session_id = _header_session_id(captured.out)
     uuid.UUID(session_id)
-    assert captured.out.startswith(
+    header = (
         f"HelloAgent · {settings.model} · {tmp_path} · 会话: {session_id}\n\n"
     )
-    assert "恢复的会话历史" not in captured.out
+    assert captured.out.startswith(header)
+    assert captured.out[len(header):].strip() == ""
     assert seen["settings"] is settings
     assert seen["initial_history"] == []
     assert isinstance(seen["approver"], TerminalApprover)
@@ -756,7 +697,7 @@ def test_main_without_session_persistence_does_not_touch_disk(
     )
     assert "会话:" not in captured.out
     assert "临时回答" in captured.out
-    assert "恢复的会话历史" not in captured.out
+    assert "›" not in captured.out
     assert seen["initial_history"] == []
     assert not (tmp_path / "sessions").exists()
 
@@ -1020,12 +961,7 @@ def test_main_continue_resumes_latest_session(
         {"role": "user", "content": "recent"},
         {"role": "assistant", "content": "answer"},
     ]
-    assert (
-        "── 恢复的会话历史 ──\n"
-        "用户: recent\n"
-        "助手: answer\n"
-        "── 历史结束 ──\n\n"
-    ) in captured.out
+    assert "› recent\nanswer\n\n" in captured.out
 
 
 def test_main_continue_without_sessions_errors(monkeypatch, capsys, tmp_path):
@@ -1074,12 +1010,7 @@ def test_main_resume_by_id(monkeypatch, capsys, tmp_path):
     captured = capsys.readouterr()
     assert _header_session_id(captured.out) == SESSION_A
     assert seen["initial"] == messages
-    assert (
-        "── 恢复的会话历史 ──\n"
-        "用户: saved question\n"
-        "助手: saved answer\n"
-        "── 历史结束 ──\n\n"
-    ) in captured.out
+    assert "› saved question\nsaved answer\n\n" in captured.out
 
 
 @pytest.mark.parametrize(
@@ -1145,7 +1076,7 @@ def test_main_resume_picker_selects_and_defaults_to_latest(
     assert SESSION_A in captured.out and SESSION_B in captured.out
     assert _header_session_id(captured.out) == SESSION_A
     assert seen["initial"] == [{"role": "user", "content": "older"}]
-    assert "用户: older" in captured.out
+    assert "› older" in captured.out
 
     inputs = iter(["", "exit"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
@@ -1153,7 +1084,7 @@ def test_main_resume_picker_selects_and_defaults_to_latest(
     captured = capsys.readouterr()
     assert _header_session_id(captured.out) == SESSION_B
     assert seen["initial"] == [{"role": "user", "content": "newer"}]
-    assert "用户: newer" in captured.out
+    assert "› newer" in captured.out
 
 
 def test_main_resume_picker_cancel_and_invalid(monkeypatch, capsys, tmp_path):
@@ -1233,8 +1164,7 @@ def test_main_fork_session_creates_new_id_and_preserves_original(
     new_id = _header_session_id(captured.out)
     assert new_id != SESSION_A
     assert seen["initial"] == original
-    assert "用户: old question" in captured.out
-    assert "助手: old answer" in captured.out
+    assert "› old question\nold answer\n\n" in captured.out
     assert original_path.read_bytes() == before
     assert store.load_existing(SESSION_A, tmp_path).messages == original
     assert store.load_existing(new_id, tmp_path).messages == [
@@ -1314,8 +1244,7 @@ def test_main_default_auto_save_and_continue_end_to_end(
     out2 = capsys.readouterr().out
     assert _header_session_id(out2) == session_id
     assert "第二轮回答" in out2
-    assert "用户: 第一轮问题" in out2
-    assert "助手: 第一轮回答" in out2
+    assert "› 第一轮问题\n第一轮回答\n\n" in out2
     assert seen2["initial"] == saved
     assert llm2.calls[0][0][1:] == [
         *saved,
@@ -1688,8 +1617,6 @@ def test_main_resume_restores_compaction_state(monkeypatch, capsys, tmp_path):
     captured = capsys.readouterr()
     assert seen["history"] == messages
     assert seen["compaction"] == state
-    assert "[已压缩历史摘要，覆盖前 2 条消息]" in captured.out
-    assert "old summary" in captured.out
-    assert "用户: old\n" not in captured.out
-    assert "助手: old answer\n" not in captured.out
-    assert "用户: new\n助手: new answer\n" in captured.out
+    assert "› old\nold answer\n\n› new\nnew answer\n\n" in captured.out
+    assert "已压缩历史摘要" not in captured.out
+    assert "old summary" not in captured.out

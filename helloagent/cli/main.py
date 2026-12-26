@@ -70,13 +70,14 @@ def _print_startup_header(
 
 
 def _print_resumed_transcript(session_data: SessionData) -> None:
+    out = sys.stdout
     rendered = render_session_transcript(
-        session_data.messages, session_data.compaction
+        session_data.messages,
+        prompt=_prompt_for(out, True),
     )
     if not rendered:
         return
-    out = sys.stdout
-    out.write(rendered + "\n\n")
+    out.write(rendered)
     out.flush()
 
 

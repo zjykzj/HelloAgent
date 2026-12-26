@@ -1,10 +1,10 @@
 # Module Spec：CLI 交互层（helloagent/cli/）
 
-> **Version:** v5.3 | **Last Updated:** 2026-12-27
+> **Version:** v5.4 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
-提供 v3.0 命令行界面：按 Claude Code 风格管理自动会话（默认保存、继续最近会话、恢复/选择会话、分叉会话）、在恢复已有会话时展示历史对话、解析工作区与会话参数、读取用户输入、在修改文件前展示确认提示、调用 Agent、打印最终回复与可读错误、在每轮调用结束后保存会话。
+提供 v3.0 命令行界面：按 Claude Code 风格管理自动会话（默认保存、继续最近会话、恢复/选择会话、分叉会话）、在恢复已有会话时按正常对话格式回放历史对话、解析工作区与会话参数、读取用户输入、在修改文件前展示确认提示、调用 Agent、打印最终回复与可读错误、在每轮调用结束后保存会话。
 CLI 只依赖 `interfaces/spec_agent_facade.md`、`interfaces/spec_approval_contract.md` 与 `interfaces/spec_session_context_contract.md` 暴露的接口，不直接访问消息历史内部结构或 LLM 客户端内部。
 
 ## 2. 启动方式
@@ -64,7 +64,7 @@ python -m helloagent [--workspace DIR]
    - 启用会话持久化（默认、新建、继续、恢复或分叉）：`HelloAgent · <model> · <workspace_root> · 会话: <session_id>`；
    - `--no-session-persistence`：`HelloAgent · <model> · <workspace_root>`；
    - 后接一个空行；不包含 API Key；标准输出为 TTY 且支持颜色时产品名可加粗显示，否则使用纯文本；工作区路径展示 `Settings.workspace_root`（解析后的绝对路径）；
-6. 若加载的 `session_data` 存在可展示历史（`messages` 非空或 `compaction` 非 `None`），在启动信息之后、进入交互循环前向标准输出展示恢复的会话历史（格式见 §3.4）；默认新建的空会话与 `--no-session-persistence` 无历史时不输出历史区块；
+6. 若加载的 `session_data.messages` 非空，在启动信息之后、进入交互循环前向标准输出按正常对话格式回放恢复历史（格式见 §3.4）；默认新建的空会话与 `--no-session-persistence` 无历史时不输出历史；
 7. 若启用会话持久化（`store is not None` 且 `session_id is not None`），构造保存回调：
    `save_session(messages, compaction) -> store.save(session_id, settings.workspace_root, messages, compaction)`；
    交给 `run_chat(..., save_session=save_session)`；`--no-session-persistence` 时传递 `None`；
@@ -139,26 +139,19 @@ python -m helloagent [--workspace DIR]
   - 尚未产生上下文用量时不输出；用量为近似 token 估算值；
 - 确认提示输出到与普通输出相同的输出流（默认标准输出），与最终回复区分。
 
-### 3.4 恢复会话历史展示
+### 3.4 恢复会话历史回放
 
-继续、按 ID 恢复、从列表选择恢复或分叉已有会话时，CLI 在启动信息之后、提示符之前，把 `SessionData` 中加载的历史只读渲染到标准输出，让使用者看见上次会话内容。展示不修改 `messages` / `compaction`，不重新执行历史工具调用，也不恢复历史授权。
+继续、按 ID 恢复、从列表选择恢复或分叉已有会话时，CLI 在启动信息之后、提示符之前，把 `SessionData.messages` 按与正常运行期间一致的对话格式只读回放到标准输出，使恢复后的界面与未中断的对话一致。回放不增加标题、角色标签、工具过程区块或压缩摘要，也不修改 `messages` / `compaction`、不重新执行历史工具调用、不恢复历史授权。
 
-- 触发条件：`session_data.messages` 非空或 `session_data.compaction` 非 `None`；默认新建空会话与 `--no-session-persistence` 无历史时不输出历史区块；
-- 输出区块（纯文本，标准输出；区块之后空一行再接提示符）：
-  ```text
-  ── 恢复的会话历史 ──
-  ...
-  ── 历史结束 ──
-  ```
-- 存在压缩检查点时，先输出摘要说明与摘要文本，不展示已被覆盖的原始消息；随后只渲染 `messages[covered_message_count:]` 中未压缩的消息。`covered_message_count > 0` 且小于消息总数时说明为 `[已压缩历史摘要，覆盖前 N 条消息]`；等于消息总数时说明为 `[已压缩历史摘要，覆盖全部 N 条消息]`；为 0 时说明为 `[已压缩历史摘要，覆盖 0 条消息]`；
-- 逐条渲染保留原始顺序：
-  - `user`：`用户: <content>`；
-  - `assistant`：`content` 非空时输出 `助手: <content>`；存在 `tool_calls` 时按顺序为每个调用输出 `[工具调用] <name> <arguments>`（`arguments` 为空时省略参数）；
-  - `tool`：输出 `[工具结果] <tool_name>: <content_preview>`；工具名由同一会话中提供该 `tool_call_id` 的 assistant 工具调用解析，找不到时省略工具名，输出 `[工具结果] <content_preview>`；
-- 工具调用 `arguments` 与工具结果内容先折叠空白，再截断到最多 160 个字符并追加 `...[已截断]`；用户与助手正文保持原文不截断；`content` 为空或仅空白且无 `tool_calls` 的 assistant 消息跳过；
-- 历史展示不包含系统指令、访问密钥或确认结果；不把压缩摘要写回完整历史或会话文件；
-- 实现由 `helloagent/cli/transcript.py` 的 `render_session_transcript(messages, compaction=None) -> str` 返回历史区块（无内容时返回空字符串）；`main` 在区块非空时写入标准输出并追加一个空行；
-- 测试通过标准输出捕获或直接调用渲染函数验证；渲染结果与历史消息、压缩检查点内容一致，且不修改输入数据。
+- 触发条件：`session_data.messages` 非空；默认新建空会话与 `--no-session-persistence` 无历史时不输出历史；即使存在压缩检查点，也回放完整会话消息，摘要只属于模型上下文视图，不在终端历史中显示；
+- 回放格式与正常对话一致：
+  - `user` 消息：以正常输入提示符前缀输出一行，如 `› <content>`；默认交互终端且支持颜色时提示符样式与正常输入一致，否则使用纯文本 `› `；
+  - 最终 `assistant` 消息（`content` 非空且无工具调用）：输出正文并追加一个空行，与正常回复后的输出一致；不显示 `助手:` 等角色标签；
+  - 含工具调用的 assistant 消息与 `tool` 结果消息不显示（正常运行期间同样只展示最终文本）；`content` 为空或仅空白且无工具调用的 assistant 消息跳过；
+- 按原始消息顺序输出，回放文本结束后直接接正常输入提示符，不添加分隔标题或“历史结束”标记；
+- 回放只输出用户消息与最终助手正文，不输出工具结果内容；不包含系统指令、访问密钥或确认结果；
+- 实现由 `helloagent/cli/transcript.py` 的 `render_session_transcript(messages, *, prompt="› ") -> str` 返回回放文本（无可见消息时返回空字符串）；`main` 在结果非空时直接写入标准输出，随后由输入循环显示正常提示符；
+- 测试通过标准输出捕获或直接调用渲染函数验证；回放结果与用户看到的正常对话文本一致，且不修改输入数据。
 
 ### 3.5 可测试接口
 
@@ -194,4 +187,4 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 - 流式输出、工具过程渲染、模型思考内容展示；
 - 会话级授权或“以后都允许”选项；
 - 系统命令执行、网络访问、文件删除；
-- 项目记忆文件注入、会话内搜索/摘要编辑与交互式 transcript viewer（例如按键展开完整工具输出）；恢复会话时只静态展示摘要与未压缩消息。
+- 项目记忆文件注入、会话内搜索/摘要编辑与交互式 transcript viewer（例如按键展开完整工具输出）；恢复会话只按正常对话格式回放用户消息与最终助手正文，不展示工具过程或压缩摘要。

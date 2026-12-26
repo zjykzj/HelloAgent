@@ -127,7 +127,7 @@ class SessionData:
 - `load_existing` 在会话文件不存在时抛出 `SessionError("会话不存在: ...")`（用于 `--continue` / `--resume` 等显式恢复场景）；
 - 会话文件存在时读取并校验：JSON 对象、版本为 1 或 2、`session_id` 一致、`workspace_root` 与传入工作区解析结果一致、`messages` 通过消息校验；版本 2 校验可选 `compaction`；
 - 返回 `SessionData`，其中 `messages` 为深拷贝，`compaction` 为 `CompactionState` 或 `None`；调用方修改返回值不影响存储或后续读取；
-- 调用方可将返回的 `messages` 与 `compaction` 只读用于展示恢复后的会话历史（交互入口的会话历史回放）；展示不得重新执行历史工具调用、恢复历史授权或改写会话文件；
+- 调用方可将返回的 `messages` 只读用于按正常对话格式回放恢复后的会话历史（交互入口的会话历史回放）；`compaction` 用于模型上下文视图；展示不得重新执行历史工具调用、恢复历史授权或改写会话文件；
 - 任何读取、解析或校验失败都抛出 `SessionError`，不修改、不覆盖原文件。
 
 ### `save(session_id, workspace_root, messages, compaction=None)`
