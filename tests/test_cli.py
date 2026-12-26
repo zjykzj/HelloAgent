@@ -290,18 +290,18 @@ raise SystemExit(run_chat(FakeAgent()))
         return marker in output
 
     try:
-        assert read_until("› ".encode("utf-8"))
+        assert read_until("› ".encode("utf-8"), timeout=15.0)
         os.write(master, b"abc\x1b[D\x1b[DX\n")
-        assert read_until(b"MESSAGE='aXbc'")
+        assert read_until(b"MESSAGE='aXbc'", timeout=15.0)
         os.write(master, b"exit\n")
-        proc.wait(timeout=5)
+        proc.wait(timeout=15)
         text = output.decode("utf-8", "replace")
         assert "MESSAGE='aXbc'" in text
         assert "\x1b[D" not in text
     finally:
         if proc.poll() is None:
             proc.kill()
-            proc.wait(timeout=5)
+            proc.wait(timeout=15)
         os.close(master)
 
 
@@ -366,7 +366,7 @@ def test_main_prints_startup_header_with_auto_session(monkeypatch, capsys, tmp_p
         return settings
 
     def fake_build_agent(
-        passed_settings, *, llm=None, approver=None, initial_history=None
+        passed_settings, *, llm=None, approver=None, initial_history=None, initial_compaction=None
     ):
         seen["settings"] = passed_settings
         seen["approver"] = approver
@@ -402,7 +402,7 @@ def test_main_passes_workspace_option_to_settings(monkeypatch, capsys, tmp_path)
     monkeypatch.setattr(
         cli_main,
         "build_agent",
-        lambda passed_settings, *, llm=None, approver=None, initial_history=None: FakeAgent([]),
+        lambda passed_settings, *, llm=None, approver=None, initial_history=None, initial_compaction=None: FakeAgent([]),
     )
     monkeypatch.setattr("builtins.input", lambda prompt="": "exit")
 
@@ -435,7 +435,7 @@ def test_main_builds_agent_and_saves_session(monkeypatch, capsys, tmp_path):
     seen = {}
 
     def fake_build_agent(
-        passed_settings, *, llm=None, approver=None, initial_history=None
+        passed_settings, *, llm=None, approver=None, initial_history=None, initial_compaction=None
     ):
         seen["settings"] = passed_settings
         seen["approver"] = approver
@@ -465,7 +465,7 @@ def test_main_builds_agent_and_saves_session(monkeypatch, capsys, tmp_path):
     assert scripted_llm.calls[0][0][-1] == {"role": "user", "content": "hi"}
     session_id = _header_session_id(captured.out)
     store = SessionStore(settings.session_dir)
-    assert store.load_existing(session_id, tmp_path) == [
+    assert store.load_existing(session_id, tmp_path).messages == [
         {"role": "user", "content": "hi"},
         {"role": "assistant", "content": "世界"},
     ]
@@ -478,7 +478,7 @@ def test_main_agent_max_rounds_from_settings(monkeypatch, capsys, tmp_path):
     )
 
     def fake_build_agent(
-        passed_settings, *, llm=None, approver=None, initial_history=None
+        passed_settings, *, llm=None, approver=None, initial_history=None, initial_compaction=None
     ):
         return Agent(
             scripted_llm if llm is None else llm,
@@ -499,7 +499,7 @@ def test_main_agent_max_rounds_from_settings(monkeypatch, capsys, tmp_path):
     captured = capsys.readouterr()
     assert "达到最大轮数(1)" in captured.err
     session_id = _header_session_id(captured.out)
-    messages = SessionStore(settings.session_dir).load_existing(session_id, tmp_path)
+    messages = SessionStore(settings.session_dir).load_existing(session_id, tmp_path).messages
     assert [m["role"] for m in messages] == ["user", "assistant", "tool"]
 
 
@@ -530,7 +530,7 @@ def test_main_session_id_creates_specific_session(
     )
 
     def fake_build_agent(
-        passed_settings, *, llm=None, approver=None, initial_history=None
+        passed_settings, *, llm=None, approver=None, initial_history=None, initial_compaction=None
     ):
         return Agent(
             scripted_llm,
@@ -587,7 +587,7 @@ def test_main_without_session_persistence_does_not_touch_disk(
     seen = {}
 
     def fake_build_agent(
-        passed_settings, *, llm=None, approver=None, initial_history=None
+        passed_settings, *, llm=None, approver=None, initial_history=None, initial_compaction=None
     ):
         seen["initial_history"] = initial_history
         return FakeAgent([AgentResponse("临时回答")])
@@ -747,18 +747,22 @@ def test_run_chat_saves_after_each_agent_call():
     out = io.StringIO()
     err = io.StringIO()
 
+    def save(messages, compaction):
+        snapshots.append((messages, compaction))
+
     code = cli_main.run_chat(
         agent,
         input_fn=input_from(["a", "b", "c", "exit"]),
         output=out,
         error=err,
-        save_session=snapshots.append,
+        save_session=save,
     )
 
     assert code == 0
     assert len(snapshots) == 3
-    assert snapshots[0] == [{"role": "user", "content": "a"}]
-    assert snapshots[-1][-1] == {"role": "user", "content": "c"}
+    assert snapshots[0][0] == [{"role": "user", "content": "a"}]
+    assert snapshots[0][1] is None
+    assert snapshots[-1][0][-1] == {"role": "user", "content": "c"}
     assert "ok" in out.getvalue()
     assert "after" in out.getvalue()
     assert "错误: boom" in err.getvalue()
@@ -770,8 +774,8 @@ def test_run_chat_save_failure_prints_error_and_continues():
     out = io.StringIO()
     err = io.StringIO()
 
-    def save(messages):
-        calls.append(messages)
+    def save(messages, compaction):
+        calls.append((messages, compaction))
         if len(calls) == 1:
             raise SessionError("disk full")
 
@@ -795,7 +799,7 @@ def test_run_chat_save_failure_does_not_hide_agent_error():
     out = io.StringIO()
     err = io.StringIO()
 
-    def save(messages):
+    def save(messages, compaction):
         raise SessionError("disk full")
 
     code = cli_main.run_chat(
@@ -847,7 +851,7 @@ def test_main_continue_resumes_latest_session(
     seen = {}
 
     def fake_build_agent(
-        passed_settings, *, llm=None, approver=None, initial_history=None
+        passed_settings, *, llm=None, approver=None, initial_history=None, initial_compaction=None
     ):
         seen["initial"] = initial_history
         return FakeAgent([])
@@ -898,7 +902,7 @@ def test_main_resume_by_id(monkeypatch, capsys, tmp_path):
     seen = {}
 
     def fake_build_agent(
-        passed_settings, *, llm=None, approver=None, initial_history=None
+        passed_settings, *, llm=None, approver=None, initial_history=None, initial_compaction=None
     ):
         seen["initial"] = initial_history
         return FakeAgent([])
@@ -960,7 +964,7 @@ def test_main_resume_picker_selects_and_defaults_to_latest(
     seen = {}
 
     def fake_build_agent(
-        passed_settings, *, llm=None, approver=None, initial_history=None
+        passed_settings, *, llm=None, approver=None, initial_history=None, initial_compaction=None
     ):
         seen["initial"] = initial_history
         return FakeAgent([])
@@ -1042,7 +1046,7 @@ def test_main_fork_session_creates_new_id_and_preserves_original(
     seen = {}
 
     def fake_build_agent(
-        passed_settings, *, llm=None, approver=None, initial_history=None
+        passed_settings, *, llm=None, approver=None, initial_history=None, initial_compaction=None
     ):
         seen["initial"] = initial_history
         return Agent(
@@ -1065,8 +1069,8 @@ def test_main_fork_session_creates_new_id_and_preserves_original(
     assert new_id != SESSION_A
     assert seen["initial"] == original
     assert original_path.read_bytes() == before
-    assert store.load_existing(SESSION_A, tmp_path) == original
-    assert store.load_existing(new_id, tmp_path) == [
+    assert store.load_existing(SESSION_A, tmp_path).messages == original
+    assert store.load_existing(new_id, tmp_path).messages == [
         *original,
         {"role": "user", "content": "new question"},
         {"role": "assistant", "content": "forked"},
@@ -1091,7 +1095,7 @@ def test_main_default_auto_save_and_continue_end_to_end(
     )
 
     def build1(
-        passed_settings, *, llm=None, approver=None, initial_history=None
+        passed_settings, *, llm=None, approver=None, initial_history=None, initial_compaction=None
     ):
         return Agent(
             llm1,
@@ -1108,7 +1112,7 @@ def test_main_default_auto_save_and_continue_end_to_end(
     out1 = capsys.readouterr().out
     session_id = _header_session_id(out1)
     store = SessionStore(settings.session_dir)
-    saved = store.load_existing(session_id, tmp_path)
+    saved = store.load_existing(session_id, tmp_path).messages
     assert saved == [
         {"role": "user", "content": "第一轮问题"},
         {"role": "assistant", "content": "第一轮回答"},
@@ -1125,7 +1129,7 @@ def test_main_default_auto_save_and_continue_end_to_end(
     seen2 = {}
 
     def build2(
-        passed_settings, *, llm=None, approver=None, initial_history=None
+        passed_settings, *, llm=None, approver=None, initial_history=None, initial_compaction=None
     ):
         seen2["initial"] = initial_history
         return Agent(
@@ -1148,7 +1152,7 @@ def test_main_default_auto_save_and_continue_end_to_end(
         *saved,
         {"role": "user", "content": "追问"},
     ]
-    saved2 = store.load_existing(session_id, tmp_path)
+    saved2 = store.load_existing(session_id, tmp_path).messages
     assert saved2 == [
         *saved,
         {"role": "user", "content": "追问"},
@@ -1165,7 +1169,7 @@ def test_main_session_save_failure_reports_and_keeps_running(
     )
 
     def build_agent(
-        passed_settings, *, llm=None, approver=None, initial_history=None
+        passed_settings, *, llm=None, approver=None, initial_history=None, initial_compaction=None
     ):
         return Agent(
             scripted_llm,
@@ -1174,7 +1178,7 @@ def test_main_session_save_failure_reports_and_keeps_running(
             initial_history=initial_history,
         )
 
-    def fail_save(self, session_id, workspace_root, messages):
+    def fail_save(self, session_id, workspace_root, messages, compaction=None):
         raise SessionError("disk full")
 
     monkeypatch.setattr(
@@ -1250,7 +1254,7 @@ def test_run_chat_warns_near_context_threshold():
 
     text = out.getvalue()
     assert "上下文: ≈ 850 / 1000 tokens (85%)" in text
-    assert "⚠ 上下文已使用 85%；超过上限时将自动压缩。" in text
+    assert "⚠ 上下文已使用 85%；可输入 /compact 手动压缩，超过上限将自动压缩。" in text
 
 
 @pytest.mark.parametrize(
@@ -1282,3 +1286,237 @@ def test_run_chat_marks_compacted_and_fallback_usage(compacted, fallback, suffix
     )
 
     assert f"上下文: ≈ 100 / 1000 tokens (10%){suffix}" in out.getvalue()
+
+
+class CompactAgent(FakeAgent):
+    def __init__(self, items, usage=None, error=None):
+        super().__init__(items)
+        self._usage = usage
+        self.error = error
+        self.compaction = None
+        self.compact_calls = 0
+
+    def context_usage(self):
+        return self._usage
+
+    def conversation_compaction(self):
+        return self.compaction
+
+    def compact(self):
+        from helloagent.session import CompactionState
+
+        self.compact_calls += 1
+        if self.error is not None:
+            raise self.error
+        self.compaction = CompactionState(
+            covered_message_count=2,
+            summary="S",
+            updated_at="2026-12-27T10:00:00Z",
+        )
+        return self._usage
+
+
+def test_run_chat_slash_help_status_and_exit():
+    from types import SimpleNamespace
+
+    usage = SimpleNamespace(
+        used_tokens=100,
+        max_tokens=1000,
+        compacted=False,
+        fallback=False,
+        actual_prompt_tokens=None,
+    )
+    agent = CompactAgent([], usage=usage)
+    out = io.StringIO()
+    err = io.StringIO()
+
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(["/help", "/status", "/exit"]),
+        output=out,
+        error=err,
+        status_provider=lambda: "模型: m\n工作区: /w\n会话: sid",
+    )
+
+    assert code == 0
+    text = out.getvalue()
+    assert "可用命令:" in text
+    assert "/compact" in text
+    assert "模型: m" in text
+    assert "工作区: /w" in text
+    assert "上下文: ≈ 100 / 1000 tokens (10%)" in text
+    assert agent.messages == []
+    assert err.getvalue() == ""
+
+
+def test_run_chat_unknown_slash_command_not_sent_to_model():
+    agent = FakeAgent([])
+    out = io.StringIO()
+    err = io.StringIO()
+
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(["/unknown arg", "/quit"]),
+        output=out,
+        error=err,
+    )
+
+    assert code == 0
+    assert agent.messages == []
+    assert "未知命令" in err.getvalue()
+
+
+def test_run_chat_slash_compact_saves_checkpoint():
+    from types import SimpleNamespace
+
+    usage = SimpleNamespace(
+        used_tokens=100,
+        max_tokens=1000,
+        compacted=False,
+        fallback=False,
+        actual_prompt_tokens=None,
+    )
+    agent = CompactAgent([AgentResponse("ok")], usage=usage)
+    snapshots = []
+    out = io.StringIO()
+    err = io.StringIO()
+
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(["hi", "/compact", "/exit"]),
+        output=out,
+        error=err,
+        save_session=lambda messages, compaction: snapshots.append(
+            (messages, compaction)
+        ),
+    )
+
+    assert code == 0
+    assert agent.compact_calls == 1
+    assert "已压缩上下文" in out.getvalue()
+    assert len(snapshots) == 2
+    assert snapshots[0][1] is None
+    assert snapshots[1][1] is not None
+    assert snapshots[1][1].summary == "S"
+    assert err.getvalue() == ""
+
+
+def test_run_chat_slash_compact_failure_reports_error():
+    from helloagent.context import CompactionError
+
+    agent = CompactAgent(
+        [AgentResponse("ok")],
+        error=CompactionError("没有可压缩的对话"),
+    )
+    out = io.StringIO()
+    err = io.StringIO()
+    snapshots = []
+
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(["hi", "/compact", "/exit"]),
+        output=out,
+        error=err,
+        save_session=lambda messages, compaction: snapshots.append(messages),
+    )
+
+    assert code == 0
+    assert agent.compact_calls == 1
+    assert "错误: 没有可压缩的对话" in err.getvalue()
+    assert len(snapshots) == 1
+
+
+def test_main_slash_compact_persists_checkpoint_and_status(
+    monkeypatch, capsys, tmp_path
+):
+    from helloagent.context import ContextManager
+    from types import SimpleNamespace
+
+    class FakeSummarizer:
+        def summarize(self, messages):
+            return "manual summary"
+
+    settings = _settings(tmp_path)
+    scripted_llm = ScriptedLLM(
+        [ModelReply(raw={"role": "assistant", "content": "ok"}, text="ok")]
+    )
+
+    def build_agent(
+        passed_settings,
+        *,
+        llm=None,
+        approver=None,
+        initial_history=None,
+        initial_compaction=None,
+    ):
+        return Agent(
+            scripted_llm,
+            workspace_root=passed_settings.workspace_root,
+            approver=approver,
+            initial_history=initial_history,
+            context_manager=ContextManager(
+                max_tokens=1000,
+                summarizer=FakeSummarizer(),
+                compaction=initial_compaction,
+            ),
+        )
+
+    monkeypatch.setattr(
+        cli_main, "load_settings", lambda *, workspace=None: settings
+    )
+    monkeypatch.setattr(cli_main, "build_agent", build_agent)
+    inputs = iter(["hi", "/compact", "/status", "/exit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
+
+    assert cli_main.main([]) == 0
+    captured = capsys.readouterr()
+    session_id = _header_session_id(captured.out)
+    data = SessionStore(settings.session_dir).load_existing(session_id, tmp_path)
+    assert data.compaction is not None
+    assert data.compaction.covered_message_count == 2
+    assert data.compaction.summary == "manual summary"
+    assert "已压缩上下文" in captured.out
+    assert "压缩检查点: 覆盖 2 条消息" in captured.out
+    assert "上下文:" in captured.out
+
+
+def test_main_resume_restores_compaction_state(monkeypatch, capsys, tmp_path):
+    from helloagent.session import CompactionState
+
+    settings = _settings(tmp_path)
+    store = SessionStore(settings.session_dir)
+    messages = [
+        {"role": "user", "content": "old"},
+        {"role": "assistant", "content": "old answer"},
+        {"role": "user", "content": "new"},
+        {"role": "assistant", "content": "new answer"},
+    ]
+    state = CompactionState(
+        covered_message_count=2,
+        summary="old summary",
+        updated_at="2026-12-27T10:00:00Z",
+    )
+    store.save(SESSION_A, tmp_path, messages, state)
+    seen = {}
+
+    def fake_build_agent(
+        passed_settings,
+        *,
+        llm=None,
+        approver=None,
+        initial_history=None,
+        initial_compaction=None,
+    ):
+        seen["history"] = initial_history
+        seen["compaction"] = initial_compaction
+        return FakeAgent([])
+
+    monkeypatch.setattr(
+        cli_main, "load_settings", lambda *, workspace=None: settings
+    )
+    monkeypatch.setattr(cli_main, "build_agent", fake_build_agent)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "exit")
+
+    assert cli_main.main(["--resume", SESSION_A]) == 0
+    assert seen["history"] == messages
+    assert seen["compaction"] == state

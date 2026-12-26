@@ -120,3 +120,40 @@ def test_build_agent_passes_initial_history_and_context_manager(tmp_path):
         "assistant",
     ]
     assert agent.conversation_messages()[: len(initial)] == initial
+
+
+def test_build_agent_accepts_initial_compaction(tmp_path):
+    from helloagent.session import CompactionState
+
+    state = CompactionState(
+        covered_message_count=0,
+        summary="old summary",
+        updated_at="2026-12-27T10:00:00Z",
+    )
+    settings = Settings(api_key="k", workspace_root=tmp_path)
+    agent = startup.build_agent(
+        settings,
+        llm=FakeLLM(),
+        initial_history=[],
+        initial_compaction=state,
+    )
+    assert agent.conversation_compaction() == state
+
+
+def test_build_agent_rejects_initial_compaction_with_context_manager(tmp_path):
+    from helloagent.context import ContextManager
+    from helloagent.session import CompactionState
+
+    settings = Settings(api_key="k", workspace_root=tmp_path)
+    state = CompactionState(
+        covered_message_count=0,
+        summary="old summary",
+        updated_at="2026-12-27T10:00:00Z",
+    )
+    with pytest.raises(ValueError, match="不能同时提供"):
+        startup.build_agent(
+            settings,
+            llm=FakeLLM(),
+            initial_compaction=state,
+            context_manager=ContextManager(max_tokens=1000),
+        )

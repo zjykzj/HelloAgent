@@ -21,7 +21,7 @@
 | 1 | `spec_tool_contract.md` | `ToolSpec`（含确认要求标记）/ `ToolResult` 契约类型 + 网关协议（`register` / `schemas` / `requires_approval` / `call`） |
 | 2 | `spec_agent_facade.md` | Agent facade：构造（含初始历史、上下文管理与确认器）、`chat`、历史快照与异常契约 |
 | 3 | `spec_approval_contract.md` | 确认请求、确认结果、确认器接口与默认拒绝规则 |
-| 4 | `spec_session_context_contract.md` | UUID 会话文件格式版本 1、按工作区隔离的 `SessionStore`（加载/保存/列表/最近会话）、`SessionSummary`、`ContextManager` 与 `Summarizer` 接口 |
+| 4 | `spec_session_context_contract.md` | UUID 会话文件格式版本 2（含压缩检查点，兼容读取 v1）、按工作区隔离的 `SessionStore`（加载/保存/列表/最近会话）、`SessionData`/`CompactionState`/`SessionSummary`、`ContextManager`（预算/压缩/`compact`）与 `Summarizer` 接口 |
 
 ## Relationship to Other Layers
 

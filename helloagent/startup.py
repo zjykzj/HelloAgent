@@ -8,6 +8,7 @@ from helloagent.approval import Approver
 from helloagent.config import Settings
 from helloagent.context import ContextManager, LLMSummarizer
 from helloagent.llm import LLMClient
+from helloagent.session import CompactionState
 from tools import register_workspace_tools
 
 
@@ -17,6 +18,7 @@ def build_agent(
     llm: LLMBackend | None = None,
     approver: Approver | None = None,
     initial_history: Sequence[dict] | None = None,
+    initial_compaction: CompactionState | None = None,
     context_manager: ContextManager | None = None,
 ) -> Agent:
     """按配置装配可运行的 Agent。"""
@@ -26,7 +28,10 @@ def build_agent(
         context_manager = ContextManager(
             max_tokens=settings.context_tokens,
             summarizer=LLMSummarizer(backend),
+            compaction=initial_compaction,
         )
+    elif initial_compaction is not None:
+        raise ValueError("initial_compaction 与 context_manager 不能同时提供")
     return Agent(
         backend,
         max_rounds=settings.max_rounds,

@@ -329,3 +329,85 @@ def test_build_records_usage_and_compaction_flags():
     assert fallback is not None
     assert fallback.compacted is True
     assert fallback.fallback is True
+
+
+def test_compaction_state_persists_and_is_reused():
+    from helloagent.session import CompactionState
+
+    summarizer = FakeSummarizer(result="S")
+    manager = ContextManager(max_tokens=80, summarizer=summarizer)
+    messages = [*_old_turn("old answer " + "x" * 120), _user("latest")]
+    manager.build(system_prompt="sys", messages=messages)
+    state = manager.compaction
+    assert state is not None
+    assert state.covered_message_count == 2
+    assert state.summary == "S"
+    assert state.updated_at
+
+    reuse_summarizer = FakeSummarizer(result="unused")
+    reused = ContextManager(
+        max_tokens=80,
+        summarizer=reuse_summarizer,
+        compaction=state,
+    )
+    result = reused.build(system_prompt="sys", messages=messages)
+    assert reuse_summarizer.calls == []
+    assert result[1:] == [_user("latest")]
+    assert "S" in result[0]["content"]
+    assert reused.compaction == state
+    assert reused.last_usage.compacted is False
+    assert reused.last_usage.fallback is False
+
+
+def test_manual_compact_requires_valid_state_and_all_messages():
+    from helloagent.session import CompactionState
+
+    summarizer = FakeSummarizer(result="manual summary")
+    manager = ContextManager(max_tokens=1000, summarizer=summarizer)
+    messages = [*_old_turn("old answer"), _user("latest")]
+    state = manager.compact(messages)
+
+    assert state.covered_message_count == len(messages)
+    assert state.summary == "manual summary"
+    assert manager.compaction == state
+    assert len(summarizer.calls) == 1
+    with pytest.raises(Exception):
+        manager.compact(messages)
+
+    with pytest.raises(Exception):
+        ContextManager(max_tokens=100, summarizer=None).compact(messages)
+    with pytest.raises(Exception):
+        ContextManager(max_tokens=100, summarizer=summarizer).compact([])
+    failing = ContextManager(
+        max_tokens=100,
+        summarizer=FakeSummarizer(error=RuntimeError("down")),
+    )
+    with pytest.raises(Exception):
+        failing.compact(messages)
+    assert failing.compaction is None
+
+
+def test_invalid_compaction_state_constructor_rejected():
+    from helloagent.session import CompactionState
+
+    for kwargs in [
+        {"covered_message_count": -1, "summary": "s", "updated_at": "2026-12-27T10:00:00Z"},
+        {"covered_message_count": True, "summary": "s", "updated_at": "2026-12-27T10:00:00Z"},
+        {"covered_message_count": 0, "summary": "", "updated_at": "2026-12-27T10:00:00Z"},
+        {"covered_message_count": 0, "summary": "s", "updated_at": ""},
+    ]:
+        with pytest.raises(ValueError):
+            ContextManager(max_tokens=100, compaction=CompactionState(**kwargs))
+
+
+def test_summary_failure_does_not_commit_compaction_state():
+    summarizer = FakeSummarizer(error=RuntimeError("down"))
+    manager = ContextManager(max_tokens=80, summarizer=summarizer)
+    messages = [*_old_turn("old answer " + "x" * 120), _user("latest")]
+    first = manager.build(system_prompt="sys", messages=messages)
+    assert manager.compaction is None
+    assert manager.last_usage.fallback is True
+    second = manager.build(system_prompt="sys", messages=messages)
+    assert manager.compaction is None
+    assert first == second
+    assert len(summarizer.calls) == 2

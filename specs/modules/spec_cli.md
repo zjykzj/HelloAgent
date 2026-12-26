@@ -1,6 +1,6 @@
 # Module Spec：CLI 交互层（helloagent/cli/）
 
-> **Version:** v5.1 | **Last Updated:** 2026-12-27
+> **Version:** v5.2 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -45,7 +45,7 @@ python -m helloagent [--workspace DIR]
    - 配置错误（`ConfigError`）输出 `配置错误: <消息>` 到标准错误并返回退出码 `1`；
 2. 选择会话并加载初始历史（此阶段任何 `SessionError` 输出 `会话错误: <消息>` 到标准错误并返回退出码 `1`；不输出启动信息、不进入交互循环、不覆盖会话文件）：
    - `--no-session-persistence`：`store = None`，`session_id = None`，`initial_history = []`；不访问会话目录；
-   - 否则创建 `SessionStore(settings.session_dir)`：
+   - 否则创建 `SessionStore(settings.session_dir)`（`load` / `load_existing` 返回 `SessionData`，含完整消息与可选压缩检查点）：
      - `--continue`：调用 `store.latest_session(settings.workspace_root)`；返回 `None` 时抛 `SessionError("没有可恢复的会话")`；否则取摘要的 `session_id`，调用 `store.load_existing(session_id, settings.workspace_root)`；
      - `--resume SESSION_ID`（带非空 ID）：校验并调用 `store.load_existing(args.resume, settings.workspace_root)`；
      - `--resume`（不带 ID）：调用 `store.list_sessions(settings.workspace_root)`；列表为空时抛 `SessionError("没有可恢复的会话")`；向标准输出打印可恢复会话列表并读取选择：
@@ -59,13 +59,13 @@ python -m helloagent [--workspace DIR]
      - 默认（新建会话）：`session_id = args.session_id`（若提供则先 `validate_session_id`，并检查 `store.exists(session_id, workspace_root)`；已存在时抛 `SessionError("会话已存在: <session_id>")`），否则生成 `str(uuid.uuid4())`；`initial_history = []`；
      - 若指定 `--fork-session`：在已成功加载旧会话历史后，生成新的 `session_id = str(uuid.uuid4())`；`initial_history` 保持为旧会话历史；原会话文件不修改；
 3. 创建终端确认器 `TerminalApprover()`；
-4. 调用 `helloagent.startup.build_agent(settings, approver=approver, initial_history=initial_history)` 注册工作区文件工具并创建模型客户端、上下文管理与 Agent；
+4. 调用 `helloagent.startup.build_agent(settings, approver=approver, initial_history=session_data.messages, initial_compaction=session_data.compaction)` 注册工作区文件工具并创建模型客户端、上下文管理（含压缩检查点）与 Agent；
 5. 配置与会话加载成功并构建好 Agent 后、进入交互循环前，向标准输出输出一行启动信息：
    - 启用会话持久化（默认、新建、继续、恢复或分叉）：`HelloAgent · <model> · <workspace_root> · 会话: <session_id>`；
    - `--no-session-persistence`：`HelloAgent · <model> · <workspace_root>`；
    - 后接一个空行；不包含 API Key；标准输出为 TTY 且支持颜色时产品名可加粗显示，否则使用纯文本；工作区路径展示 `Settings.workspace_root`（解析后的绝对路径）；
 6. 若启用会话持久化（`store is not None` 且 `session_id is not None`），构造保存回调：
-   `save_session(messages) -> store.save(session_id, settings.workspace_root, messages)`；
+   `save_session(messages, compaction) -> store.save(session_id, settings.workspace_root, messages, compaction)`；
    交给 `run_chat(..., save_session=save_session)`；`--no-session-persistence` 时传递 `None`；
 7. `run_chat` 的返回值作为进程退出码。
 
@@ -88,6 +88,12 @@ python -m helloagent [--workspace DIR]
 - 空行或仅包含空白字符的输入忽略，不调用 Agent、不触发保存；在默认交互 TTY 中清掉该空回车产生的提示符行
   后重新显示提示符，避免提示符堆叠；非 TTY 或注入输入流保持原行为；
 - `exit` / `quit`（忽略大小写与首尾空白）退出程序，不触发额外保存（已完成轮次已保存）；
+- 以 `/` 开头的输入按本地斜杠命令处理（不发送给模型，不写入对话历史）：
+  - `/help`：输出可用命令说明；
+  - `/status`：输出会话/模型/工作区状态（由 `status_provider` 提供，如有）并展示当前上下文用量；
+  - `/compact`：调用 `Agent.compact()` 手动压缩当前对话并刷新用量；成功输出 `已压缩上下文。` 并立即调用保存回调持久化压缩检查点；失败输出可读错误并保持原检查点，不退出循环；
+  - `/exit` / `/quit`：同 `exit` / `quit` 退出；
+  - 未知 `/xxx`：输出 `错误: 未知命令: ...`，不发送给模型；
 - EOF（Ctrl+D）或 Ctrl+C 退出程序；
 - 退出码为 `0`。
 
@@ -128,7 +134,7 @@ python -m helloagent [--workspace DIR]
   - `compacted=True, fallback=False` 时追加 `（本轮已自动压缩）`；
   - `fallback=True` 时追加 `（摘要失败，已按组裁剪）`；
   - 当估算用量达到阈值的 80% 及以上（`used_tokens * 100 >= max_tokens * 80`）时，再输出警告行：
-    `⚠ 上下文已使用 <percent>%；超过上限时将自动压缩。`
+    `⚠ 上下文已使用 <percent>%；可输入 /compact 手动压缩，超过上限将自动压缩。`
   - 尚未产生上下文用量时不输出；用量为近似 token 估算值；
 - 确认提示输出到与普通输出相同的输出流（默认标准输出），与最终回复区分。
 
@@ -143,7 +149,8 @@ def run_chat(
     input_fn: Callable[[], str] | None = None,
     output: TextIO | None = None,
     error: TextIO | None = None,
-    save_session: Callable[[list[dict]], None] | None = None,
+    save_session: Callable[[list[dict], CompactionState | None], None] | None = None,
+    status_provider: Callable[[], str] | None = None,
 ) -> int: ...
 
 
@@ -151,8 +158,9 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 ```
 
 - `run_chat` 传入 `None` 时使用当前的 `input`、`sys.stdout`、`sys.stderr`；
-- `save_session` 为可选的保存回调：接收 `agent.conversation_messages()` 返回的消息列表；回调抛出 `SessionError` 时由 `run_chat` 输出 `会话保存错误: ...` 并继续；
-- `main` 解析命令行参数、加载配置、选择并加载会话、构建确认器与 Agent，然后调用 `run_chat`；
+- `save_session` 为可选的保存回调：接收 `agent.conversation_messages()` 返回的消息列表与 `agent.conversation_compaction()` 返回的压缩检查点；回调抛出 `SessionError` 时由 `run_chat` 输出 `会话保存错误: ...` 并继续；
+- `status_provider` 为可选状态文本提供者，供 `/status` 使用；
+- `main` 解析命令行参数、加载配置、选择并加载会话（含压缩检查点）、构建确认器与 Agent，然后调用 `run_chat`；
 - `helloagent/__main__.py` 调用 `main()` 并将返回值作为进程退出码。
 
 ## 4. 不包含
@@ -160,6 +168,7 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 - `--print` / 非交互批处理模式、`--output-format`、`--model`、`--name`、`--session NAME` 自定义命名会话；
 - 会话搜索、删除、重命名、云同步与非交互会话管理；
 - 多行编辑、自定义补全与语法高亮；
+- 除 `/help`、`/status`、`/compact`、`/exit`、`/quit` 外的斜杠命令；
 - 流式输出、工具过程渲染、模型思考内容展示；
 - 会话级授权或“以后都允许”选项；
 - 系统命令执行、网络访问、文件删除；

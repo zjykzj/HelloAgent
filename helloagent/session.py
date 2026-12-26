@@ -13,7 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-SESSION_FILE_VERSION = 1
+SESSION_FILE_VERSION = 2
+SUPPORTED_SESSION_FILE_VERSIONS = {1, 2}
 DEFAULT_SESSION_DIR = (Path.home() / ".helloagent" / "sessions").resolve()
 
 
@@ -30,6 +31,23 @@ class SessionSummary:
     updated_at: str
     message_count: int
     preview: str
+
+
+@dataclass(frozen=True)
+class CompactionState:
+    """会话中已持久化的压缩检查点。"""
+
+    covered_message_count: int
+    summary: str
+    updated_at: str
+
+
+@dataclass
+class SessionData:
+    """会话加载结果：完整消息与可选压缩检查点。"""
+
+    messages: list[dict]
+    compaction: CompactionState | None = None
 
 
 def validate_session_id(session_id: str) -> str:
@@ -115,7 +133,7 @@ def validate_messages(messages: Sequence[dict]) -> list[dict]:
     return copied
 
 
-def _utc_now() -> str:
+def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
@@ -127,6 +145,46 @@ def _validate_timestamp(value: Any, field: str) -> str:
     except ValueError as exc:
         raise SessionError(f"会话文件的 {field} 不是合法时间") from exc
     return value
+
+
+def _validate_compaction(
+    raw: Any,
+    messages: list[dict],
+) -> CompactionState | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise SessionError("会话文件的 compaction 必须是对象或 null")
+    covered = raw.get("covered_message_count")
+    if (
+        not isinstance(covered, int)
+        or isinstance(covered, bool)
+        or covered < 0
+        or covered > len(messages)
+    ):
+        raise SessionError("压缩检查点的 covered_message_count 超出消息范围")
+    summary = raw.get("summary")
+    if not isinstance(summary, str) or not summary.strip():
+        raise SessionError("压缩检查点的 summary 必须是非空字符串")
+    updated_at = _validate_timestamp(raw.get("updated_at"), "compaction.updated_at")
+    try:
+        validate_messages(messages[:covered])
+        validate_messages(messages[covered:])
+    except SessionError as exc:
+        raise SessionError("压缩检查点不能拆分工具调用与结果") from exc
+    return CompactionState(
+        covered_message_count=covered,
+        summary=summary,
+        updated_at=updated_at,
+    )
+
+
+def _compaction_to_dict(compaction: CompactionState) -> dict:
+    return {
+        "covered_message_count": compaction.covered_message_count,
+        "summary": compaction.summary,
+        "updated_at": compaction.updated_at,
+    }
 
 
 def _preview_from_messages(messages: list[dict]) -> str:
@@ -190,7 +248,7 @@ class SessionStore:
         if (
             not isinstance(version, int)
             or isinstance(version, bool)
-            or version != SESSION_FILE_VERSION
+            or version not in SUPPORTED_SESSION_FILE_VERSIONS
         ):
             raise SessionError(f"不支持的会话文件版本: {version!r}")
         if record.get("session_id") != session_id:
@@ -207,6 +265,9 @@ class SessionStore:
         created_at = _validate_timestamp(record.get("created_at"), "created_at")
         updated_at = _validate_timestamp(record.get("updated_at"), "updated_at")
         messages = validate_messages(record.get("messages"))
+        compaction = None
+        if version == 2:
+            compaction = _validate_compaction(record.get("compaction"), messages)
         return {
             "version": SESSION_FILE_VERSION,
             "session_id": session_id,
@@ -214,6 +275,7 @@ class SessionStore:
             "created_at": created_at,
             "updated_at": updated_at,
             "messages": messages,
+            "compaction": compaction,
         }
 
     def exists(self, session_id: str, workspace_root: Path) -> bool:
@@ -222,17 +284,20 @@ class SessionStore:
         workspace = self._resolve_workspace(workspace_root)
         return self._path_for(session_id, workspace).exists()
 
-    def load(self, session_id: str, workspace_root: Path) -> list[dict]:
-        """加载指定会话；文件不存在时返回空列表。"""
+    def load(self, session_id: str, workspace_root: Path) -> SessionData:
+        """加载指定会话；文件不存在时返回空历史。"""
         validate_session_id(session_id)
         workspace = self._resolve_workspace(workspace_root)
         path = self._path_for(session_id, workspace)
         if not path.exists():
-            return []
+            return SessionData(messages=[])
         record = self._read_record(path, session_id, workspace)
-        return copy.deepcopy(record["messages"])
+        return SessionData(
+            messages=copy.deepcopy(record["messages"]),
+            compaction=record["compaction"],
+        )
 
-    def load_existing(self, session_id: str, workspace_root: Path) -> list[dict]:
+    def load_existing(self, session_id: str, workspace_root: Path) -> SessionData:
         """加载必须存在的会话；文件不存在时抛出 SessionError。"""
         validate_session_id(session_id)
         workspace = self._resolve_workspace(workspace_root)
@@ -240,18 +305,26 @@ class SessionStore:
         if not path.exists():
             raise SessionError(f"会话不存在: {session_id}")
         record = self._read_record(path, session_id, workspace)
-        return copy.deepcopy(record["messages"])
+        return SessionData(
+            messages=copy.deepcopy(record["messages"]),
+            compaction=record["compaction"],
+        )
 
     def save(
         self,
         session_id: str,
         workspace_root: Path,
         messages: Sequence[dict],
+        compaction: CompactionState | None = None,
     ) -> None:
         """校验并原子保存会话文件；失败时保持旧文件不变。"""
         validate_session_id(session_id)
         workspace = self._resolve_workspace(workspace_root)
         copied_messages = validate_messages(messages)
+        if compaction is not None:
+            if not isinstance(compaction, CompactionState):
+                raise SessionError("compaction 必须是 CompactionState 或 None")
+            _validate_compaction(_compaction_to_dict(compaction), copied_messages)
         project_dir = self.project_dir(workspace)
 
         try:
@@ -264,7 +337,7 @@ class SessionStore:
             raise SessionError(f"创建会话目录失败: {project_dir}") from exc
 
         path = project_dir / f"{session_id}.json"
-        now = _utc_now()
+        now = utc_now()
         if path.exists():
             existing = self._read_record(path, session_id, workspace)
             created_at = existing["created_at"]
@@ -277,6 +350,11 @@ class SessionStore:
             "created_at": created_at,
             "updated_at": now,
             "messages": copied_messages,
+            "compaction": (
+                _compaction_to_dict(compaction)
+                if compaction is not None
+                else None
+            ),
         }
         serialized = json.dumps(record, ensure_ascii=False, indent=2)
 

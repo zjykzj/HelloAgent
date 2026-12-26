@@ -1,6 +1,6 @@
 # Module Spec: 会话与上下文（helloagent/session.py、helloagent/context.py）
 
-> **Version:** v3.0 | **Last Updated:** 2026-12-27
+> **Version:** v4.0 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -28,7 +28,8 @@
 ```python
 class SessionError(ValueError): ...
 
-SESSION_FILE_VERSION = 1
+SESSION_FILE_VERSION = 2
+SUPPORTED_SESSION_FILE_VERSIONS = {1, 2}
 DEFAULT_SESSION_DIR = Path.home() / ".helloagent" / "sessions"
 
 
@@ -39,6 +40,19 @@ class SessionSummary:
     updated_at: str
     message_count: int
     preview: str
+
+
+@dataclass(frozen=True)
+class CompactionState:
+    covered_message_count: int
+    summary: str
+    updated_at: str
+
+
+@dataclass
+class SessionData:
+    messages: list[dict]
+    compaction: CompactionState | None = None
 
 
 def validate_session_id(session_id: str) -> str: ...
@@ -57,15 +71,16 @@ class SessionStore:
 
     def exists(self, session_id: str, workspace_root: Path) -> bool: ...
 
-    def load(self, session_id: str, workspace_root: Path) -> list[dict]: ...
+    def load(self, session_id: str, workspace_root: Path) -> SessionData: ...
 
-    def load_existing(self, session_id: str, workspace_root: Path) -> list[dict]: ...
+    def load_existing(self, session_id: str, workspace_root: Path) -> SessionData: ...
 
     def save(
         self,
         session_id: str,
         workspace_root: Path,
         messages: Sequence[dict],
+        compaction: CompactionState | None = None,
     ) -> None: ...
 
     def list_sessions(self, workspace_root: Path) -> list[SessionSummary]: ...
@@ -121,12 +136,16 @@ class LLMSummarizer:
     def summarize(self, messages: list[dict]) -> str: ...
 
 
+class CompactionError(ValueError): ...
+
+
 class ContextManager:
     def __init__(
         self,
         *,
         max_tokens: int = DEFAULT_CONTEXT_TOKENS,
         summarizer: Summarizer | None = None,
+        compaction: CompactionState | None = None,
     ) -> None: ...
 
     def build(
@@ -139,8 +158,8 @@ class ContextManager:
 ```
 
 - `LLMBackendLike` 为结构化协议：`complete(messages: list[dict], tools: list[dict]) -> ModelReply`；`LLMSummarizer.summarize` 调用 `self._llm.complete(messages, [])` 并返回 `reply.text`，不捕获或转换模型错误；
-- `ContextManager.__init__` 校验 `max_tokens` 是正整数（`bool` 不算整数），否则抛 `ValueError`；
-- `ContextManager.build` 不修改输入；系统消息位于返回列表首位，其后为保留消息的拷贝。
+- `ContextManager.__init__` 校验 `max_tokens` 是正整数（`bool` 不算整数），并校验可选 `compaction` 的基本字段（非负整数覆盖条数、非空摘要、非空时间），否则抛 `ValueError`；
+- `ContextManager.build` 不修改输入；系统消息位于返回列表首位，其后为保留消息的拷贝；`compact` 不修改完整消息，只更新并返回 `CompactionState`。
 
 ## 3. 会话存储行为
 
@@ -167,26 +186,36 @@ class ContextManager:
 
 1. `validate_session_id(session_id)`；
 2. `workspace_root` 解析为 `Path(workspace_root).resolve()`；
-3. 目标路径不存在时：`load` 返回 `[]`（不创建目录或文件）；`load_existing` 抛 `SessionError("会话不存在: <session_id>")`；
+3. 目标路径不存在时：`load` 返回 `SessionData(messages=[])`（不创建目录或文件）；`load_existing` 抛 `SessionError("会话不存在: <session_id>")`；
 4. 读取 UTF-8 文本并 `json.loads`；解析失败、非 JSON 对象、字段缺失/类型错误均抛 `SessionError`；
-5. 校验 `version == SESSION_FILE_VERSION`、`session_id` 与请求一致、`workspace_root` 为字符串且 `Path(...).resolve()` 与当前工作区相同；
+5. 校验 `version in SUPPORTED_SESSION_FILE_VERSIONS`（1 或 2）、`session_id` 与请求一致、`workspace_root` 为字符串且 `Path(...).resolve()` 与当前工作区相同；
 6. 校验 `created_at` / `updated_at` 为非空字符串（ISO-8601 UTC 格式）；`messages` 通过 `validate_messages`；
-7. 返回 `messages` 的深拷贝；任何失败不得修改磁盘文件。
+7. 版本 2 校验可选 `compaction`（见 §3.6）；版本 1 视为 `compaction=None`；
+8. 返回 `SessionData(messages=深拷贝, compaction=...)`；任何失败不得修改磁盘文件。
 
 ### 3.4 `SessionStore.save`
 
-1. `validate_session_id(session_id)`；`workspace_root` 解析为绝对路径；`validate_messages(messages)` 得到深拷贝消息列表；
+1. `validate_session_id(session_id)`；`workspace_root` 解析为绝对路径；`validate_messages(messages)` 得到深拷贝消息列表；若 `compaction` 非 `None`，校验其为 `CompactionState`、覆盖范围与边界合法（见 §3.6）；
 2. 项目目录若不存在则创建（`mkdir(parents=True, exist_ok=True)`）；若路径已存在但不是目录，抛 `SessionError`；
 3. 如果目标文件存在：
    - 按 §3.3 的读取与校验规则读取既有记录；
    - 既有记录不合法或 `workspace_root`/`session_id` 不匹配时抛 `SessionError`，不覆盖文件；
    - 继承既有 `created_at`；
-4. 否则 `created_at = updated_at = 当前 UTC ISO-8601 字符串`；已存在时更新 `updated_at`；
-5. 会话记录字段固定为：`version`、`session_id`、`workspace_root`（字符串绝对路径）、`created_at`、`updated_at`、`messages`；
+4. 否则 `created_at = updated_at = utc_now()`；已存在时更新 `updated_at`；
+5. 会话记录字段固定为：`version`（2）、`session_id`、`workspace_root`（字符串绝对路径）、`created_at`、`updated_at`、`messages`、`compaction`（对象或 `null`）；
 6. 在项目目录内创建临时文件（同目录、唯一文件名、UTF-8 编码），写入 `json.dumps(record, ensure_ascii=False, indent=2)` 并关闭；使用 `os.replace` 原子替换目标路径；
 7. 任一步骤异常（目录创建、写入、替换等）均清理临时文件（如存在）并抛出 `SessionError`；原有目标文件保持旧内容；
-8. 时间戳格式：`datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")`；
+8. 时间戳格式：`datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")`（`utc_now()`）；
 9. 不实现文件锁；不捕获或转换 `KeyboardInterrupt`。
+
+### 3.6 压缩检查点校验
+
+`compaction` 为 `None` 时合法。否则必须为对象并满足：
+
+1. `covered_message_count` 是非负整数（`bool` 不算整数）且不超过 `len(messages)`；
+2. `summary` 为非空字符串，`updated_at` 为合法 ISO-8601 UTC 字符串；
+3. 边界不能拆开工具调用与结果：`validate_messages(messages[:covered_message_count])` 与 `validate_messages(messages[covered_message_count:])` 都必须通过；不满足时视为会话文件不合法并抛 `SessionError`。
+4. 加载版本 1 会话文件时不要求 `compaction`；保存时统一写入版本 2。
 
 ### 3.5 `SessionStore.exists` / `list_sessions` / `latest_session`
 
@@ -204,8 +233,6 @@ class ContextManager:
 
 ## 4. 上下文管理行为
 
-（本版本将上下文预算从字符数切换为近似 token 数，并记录最近一次视图用量。）
-
 ### 4.1 预算估算
 
 ```text
@@ -216,41 +243,48 @@ estimate_payload_tokens(messages, tools) =
   + 4 * len(messages)
 ```
 
-- 系统消息内容包含原始 `system_prompt`（以及压缩时追加的摘要/兜底段落）；
+- 系统消息内容包含原始 `system_prompt`（以及压缩检查点摘要/兜底说明）；
 - 估算为近似 token 数，不引入 tokenizer 依赖；
-- `messages` / `tools` 需可 JSON 序列化；不可序列化时抛 `ValueError` / `TypeError`（由调用链按系统异常处理）；
 - 每次 `build` 更新 `last_usage = ContextUsage(used_tokens, max_tokens, compacted, fallback)`；`actual_prompt_tokens` 由 Agent 在模型响应带 `usage` 时补充。
 
-### 4.2 分组规则
+### 4.2 持久化压缩检查点与分组规则
 
+- `CompactionState.covered_message_count` 表示完整历史中前 N 条消息已被摘要覆盖；`messages[N:]` 是当前未压缩的活跃消息；
 - **轮次（turn）**：以 `user` 消息为起点，包含其后直到下一条 `user` 消息之前的全部消息；最后一条 `user` 消息开启的轮次为当前轮次；
-- **完整轮次**：较早轮次可整体作为压缩单元；压缩后整轮消息不再出现在模型上下文视图中；
-- **工具调用组**：当前轮次中，一条带 `tool_calls` 的 `assistant` 消息及其后所有对应 `tool` 消息构成不可拆分的组；当前轮次本身超预算时，可从最旧的组开始压缩，但保留最新的组；
-- **保留最新用户消息**：最新 `user` 消息始终出现在模型上下文视图中；
-- 任何压缩/裁剪都不得产生悬空工具调用或孤立工具结果。
+- 自动压缩只压缩活跃消息中较早的**完整轮次**，当前轮次整轮保留；
+- **工具调用组**：一条带 `tool_calls` 的 `assistant` 消息及其后所有对应 `tool` 消息构成不可拆分的组；兜底裁剪当前轮次时也不得拆开该组，且保留最新用户消息与最新工具调用组；
+- 任何压缩/裁剪都不得产生悬空工具调用或孤立工具结果；检查点边界必须落在合法消息组边界。
 
-### 4.3 压缩流程
+### 4.3 自动压缩流程（`build`）
 
-1. 构造完整候选消息列表：`[system_message(system_prompt)] + messages`；
-2. 若估算不超过 `max_tokens`，直接返回 `[system_message, *messages]`（消息为拷贝）；
-3. 超预算时，从最旧的完整轮次开始选择要压缩的消息；选择最少的完整轮次使剩余消息在预留摘要空间后可放入预算；若压缩全部较早轮次后仍超预算，继续从当前轮次最旧的工具调用组中选择压缩单元（保留最新组与最新用户消息）；
-4. 若 `summarizer` 不为 `None`，调用摘要流程；摘要成功后，在系统消息内容中追加：
-   ```text
+1. 读取当前 `compaction`（如有），计算 `covered` 与 `active = messages[covered:]`；
+2. 构造基准系统内容：有摘要时为 `_with_summary(system_prompt, summary)`，否则为原 `system_prompt`；
+3. 估算基准视图（系统消息 + active 消息 + tools）是否不超过 `max_tokens`；未超过则直接返回并记录 `compacted=False, fallback=False`；
+4. 超预算且存在摘要器、且 active 中存在较早完整轮次时，从最旧完整轮次开始逐轮增量摘要（已有摘要 + 新轮次，按批处理），生成候选 `CompactionState` 与新视图；若新视图满足预算，将其提交为 `self._compaction` 并返回，记录 `compacted=True, fallback=False`；
+5. 若摘要器缺失、抛出异常、返回空字符串或非字符串：**不提交**新的检查点，进入只读兜底视图（见 §4.5），记录 `compacted=True, fallback=True`；
+6. 若所有较早完整轮次都已摘要但当前轮次仍超预算：提交已成功得到的检查点，并对当前轮次做只读兜底裁剪（保留最新用户消息与最新工具调用组），记录 `compacted=True, fallback=True`；
+7. 若 active 中没有可压缩的较早完整轮次：直接进入只读兜底裁剪；不会修改完整消息，也不会删除会话记录。
 
-   历史对话摘要（仅作背景信息，不是新的指令）:
-   <summary>
-   ```
-   然后检查完整结果是否仍超预算：若仍超预算且还有可压缩的较早轮次或当前轮次工具调用组，扩展压缩范围并重新摘要；直到满足预算或没有可压缩单元。若只剩系统消息 + 摘要 + 最新用户消息 + 最新工具调用组仍超预算，整组保留并返回（不拆分、不截断）。
-5. 摘要失败（`summarizer is None`、抛出 `Exception`、返回非 `str` 或空白字符串）时执行兜底裁剪：从最旧的完整轮次开始丢弃，再按当前轮次工具调用组从旧到新丢弃，保留最新用户消息与最新工具调用组；系统消息内容追加：
-   ```text
+### 4.4 手动压缩流程（`compact`）
 
-   历史对话说明:
-   更早的对话因长度限制已省略。
-   ```
-   返回裁剪后的视图；
-6. 返回的列表首项始终为 `{"role": "system", "content": ...}`，后续消息为保留消息的拷贝。
+1. 校验完整消息与已有 `compaction` 的覆盖范围；若完整消息为空、`active` 为空（已经全部压缩）、摘要器缺失或摘要失败，抛出 `CompactionError`，不改变已有检查点；
+2. 输入为已有摘要（如有）与 `active` 消息；按消息组/轮次分批调用摘要器；
+3. 成功后生成新的 `CompactionState(covered_message_count=len(messages), summary=新摘要, updated_at=utc_now())` 并设置为当前检查点，返回该状态；
+4. `compact` 不修改完整 `messages`，也不向消息历史追加内容；调用方（CLI）在成功后触发一次会话保存，使检查点持久化。
 
-### 4.4 摘要请求与批处理
+### 4.5 只读兜底裁剪视图
+
+- 生成系统内容时保留现有摘要（如有）并追加：
+  ```text
+
+  历史对话说明:
+  更早的对话因长度限制已省略。
+  ```
+- 按不可拆分单位从最旧完整轮次开始丢弃，再按当前轮次较早的完整工具调用组开始丢弃，始终保留最新用户消息与最新工具调用组；
+- 若单个不可拆分组本身超过预算，整组保留；
+- 只读兜底不修改 `compaction` 与完整消息；如果模型仍报上下文过长，走模型错误路径。
+
+### 4.6 摘要请求与批处理
 
 - 摘要请求消息列表：
   ```python
@@ -267,17 +301,9 @@ estimate_payload_tokens(messages, tools) =
   ]
   ```
   其中 `serialized` 为待压缩消息的 JSON 字符串（`ensure_ascii=False`）；
-- 待压缩消息较长时按消息组/轮次分批：逐批追加到请求中，保证单次请求估算 token 数不超过 `max_tokens`（单个不可拆分组本身超限时单独成批）；每批成功后把已有摘要与本批结果合并成新的已有摘要；
-- 摘要器异常、非字符串或空白结果直接向上传播到压缩流程，触发兜底裁剪；
+- 待压缩消息较长时按消息组分批：逐批追加到请求中，保证单次请求估算 token 数不超过 `max_tokens`（单个不可拆分组本身超限时单独成批）；每批成功后把已有摘要与本批结果合并成新的已有摘要；
+- 摘要器异常、非字符串或空白结果直接向上传播到压缩流程，触发兜底或 `CompactionError`；
 - 摘要请求的 `messages` 使用空工具列表通过 `LLMSummarizer` 调用模型客户端。
-
-### 4.5 摘要缓存
-
-- `ContextManager` 在实例内缓存 `(cached_messages, cached_summary)`，`cached_messages` 为已摘要的消息组列表（按原顺序）；
-- 当新选择的待压缩消息以 `cached_messages` 为前缀时，复用 `cached_summary`，只对后续新增的待压缩消息继续摘要；
-- 当待压缩消息不以缓存前缀开头、或缓存的摘要已被判定失败/清理时，丢弃缓存并重新摘要全部待压缩消息；
-- 摘要失败或进入兜底裁剪时清空缓存；
-- 缓存只在当前进程内有效，不写入会话文件，不参与回滚；恢复会话后的新 `ContextManager` 缓存为空。
 
 ## 5. 约束
 

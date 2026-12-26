@@ -1,6 +1,6 @@
 # Module Spec: 启动装配（helloagent/startup.py）
 
-> **Version:** v3.1 | **Last Updated:** 2026-12-27
+> **Version:** v3.2 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -23,6 +23,7 @@ def build_agent(
     llm: LLMBackend | None = None,
     approver: Approver | None = None,
     initial_history: Sequence[dict] | None = None,
+    initial_compaction: CompactionState | None = None,
     context_manager: ContextManager | None = None,
 ) -> Agent: ...
 ```
@@ -33,6 +34,7 @@ def build_agent(
 - `llm`：可选，测试或调用方注入的模型后端；缺省创建 `LLMClient(settings)`；
 - `approver`：可选确认器实现；透传给 `Agent`，缺省为 `None`（需要确认的工具默认拒绝）；
 - `initial_history`：可选，从会话存储加载的非系统消息列表；透传给 `Agent`；
+- `initial_compaction`：可选，从会话存储加载的压缩检查点；注入到新建的 `ContextManager`；
 - `context_manager`：可选，测试或调用方注入的上下文管理对象；缺省创建使用 `settings.context_tokens` 与模型客户端摘要器的 `ContextManager`。
 
 ## 3. 行为约定
@@ -47,7 +49,7 @@ def build_agent(
 
 ## 4. 约束
 
-- 仅 import `helloagent/config.py`、`helloagent/llm.py`、`helloagent/agent.py`、`helloagent/approval.py`、`helloagent/context.py` 与 `tools` 包公开接口；不再 import `helloagent/session.py` 或执行会话加载；
+- 仅 import `helloagent/config.py`、`helloagent/llm.py`、`helloagent/agent.py`、`helloagent/approval.py`、`helloagent/context.py`、`helloagent/session.py`（仅 `CompactionState` 类型）与 `tools` 包公开接口；不执行会话加载或保存；
 - 不 import `helloagent/cli/`；终端确认器由交互入口实现并通过 `approver` 注入；
 - 不在模块级创建客户端、会话存储或 Agent，不保留全局状态；
 - 不把 `settings.api_key` 写入系统提示词、初始历史、上下文管理消息或日志。

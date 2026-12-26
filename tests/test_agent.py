@@ -750,14 +750,14 @@ class TestContextUsageFacade:
 
         initial = [
             {"role": "user", "content": "old"},
-            {"role": "assistant", "content": "x" * 200},
+            {"role": "assistant", "content": "x" * 300},
         ]
         summary_agent = Agent(
             ScriptedLLM([final_reply("ok")]),
             system_prompt="sys",
             initial_history=initial,
             context_manager=ContextManager(
-                max_tokens=25, summarizer=FakeSummarizer(result="S")
+                max_tokens=180, summarizer=FakeSummarizer(result="S")
             ),
         )
         summary_agent.chat("latest")
@@ -771,7 +771,7 @@ class TestContextUsageFacade:
             system_prompt="sys",
             initial_history=initial,
             context_manager=ContextManager(
-                max_tokens=25,
+                max_tokens=180,
                 summarizer=FakeSummarizer(error=RuntimeError("down")),
             ),
         )
@@ -780,3 +780,49 @@ class TestContextUsageFacade:
         assert usage is not None
         assert usage.compacted is True
         assert usage.fallback is True
+
+
+class TestManualCompaction:
+    def test_compact_persists_context_but_keeps_full_history(self):
+        from helloagent.session import CompactionState
+
+        class FakeSummarizer:
+            def summarize(self, messages):
+                return "summary"
+
+        context = ContextManager(
+            max_tokens=180,
+            summarizer=FakeSummarizer(),
+        )
+        initial = [
+            {"role": "user", "content": "old"},
+            {"role": "assistant", "content": "x" * 300},
+        ]
+        agent = Agent(
+            ScriptedLLM([final_reply("ok")]),
+            system_prompt="sys",
+            initial_history=initial,
+            context_manager=context,
+        )
+        agent.chat("latest")
+        before = agent.conversation_messages()
+        assert isinstance(agent.conversation_compaction(), CompactionState)
+
+        usage = agent.compact()
+
+        compaction = agent.conversation_compaction()
+        assert compaction is not None
+        assert compaction.covered_message_count == len(before)
+        assert compaction.summary == "summary"
+        assert agent.conversation_messages() == before
+        assert usage is not None
+        assert usage.max_tokens == 180
+
+    def test_compact_requires_context_manager_support(self):
+        class NoCompactContext:
+            def build(self, *, system_prompt, messages, tools=None):
+                return [{"role": "system", "content": system_prompt}, *messages]
+
+        agent = Agent(ScriptedLLM([]), context_manager=NoCompactContext())
+        with pytest.raises(ValueError, match="不支持手动压缩"):
+            agent.compact()

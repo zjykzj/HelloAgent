@@ -79,7 +79,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 Run `python -m helloagent --continue` to continue this conversation. Different workspaces keep separate session directories; a session file is bound to its workspace, and a mismatched or corrupt file is rejected with a clear error.
 
 Read/list/search tools run automatically; create/overwrite/replace tools always ask for confirmation. Only an explicit `y` or `yes` allows a write; anything else, EOF, or Ctrl+C denies it. The CLI prints only the final answer in normal input mode.
-Type `exit` or `quit` (or press `Ctrl+D` / `Ctrl+C`) to leave.
+Interactive commands: `/help`, `/status`, `/compact` (manual context compaction), `/exit`, `/quit`; unknown slash commands are handled locally without calling the model. Type `exit` or `quit` (or press `Ctrl+D` / `Ctrl+C`) to leave.
 
 ### 🛠️ Built-in Tools
 
@@ -99,15 +99,15 @@ File tools only operate inside the configured workspace root; path escapes (incl
 - **Auto-saved UUID sessions**: each run creates a UUID session by default and saves after every turn with a versioned JSON file written via temp file + atomic replace.
 - **Resume like Claude Code**: `--continue` resumes the latest session in the current workspace; `--resume` opens a picker or accepts a session ID; `--fork-session` copies into a new ID; `--session-id` creates a specific UUID.
 - **Workspace isolation**: session files live in a per-workspace project directory; a session belongs to one workspace, and corrupt, incompatible, or mismatched session files fail with a clear error and are never silently wiped.
-- **Context usage & compaction**: each turn shows estimated tokens vs max threshold and warns at 80%; when the token budget is exceeded, older complete turns are summarized while preserving tool-call/result pairing; if summarization fails, deterministic trimming is used instead.
-- **Full history preserved**: compaction only changes the model-facing context view; the complete transcript stays in memory and in the session file.
+- **Context usage & compaction**: each turn shows estimated tokens vs max threshold and warns at 80%; automatic compaction summarizes older complete turns at the limit while preserving tool-call/result pairing, and `/compact` compacts on demand and immediately saves a compaction checkpoint.
+- **Full transcript preserved**: compaction updates a versioned checkpoint (covered count + summary) without deleting raw messages; resume reuses the checkpoint directly, and session files remain backward-readable from v1.
 - **Safety unchanged**: restoring history never restores approvals; new writes still require per-call confirmation, and path boundaries are still enforced.
 
 ### 🗺️ Current Status
 
 - v1.0.0: minimal Agent released on 2026-12-26.
 - v2.0.0: workspace Agent released on 2026-12-26.
-- v3.0.0: memory Agent — development checkpoints through `v3.0.0-alpha.7`; official release pending manual review.
+- v3.0.0: memory Agent — development checkpoints through `v3.0.0-alpha.8`; official release pending manual review.
 
 See [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1), [ROADMAP v2.0.0](https://github.com/zjykzj/HelloAgent/issues/3), and [ROADMAP v3.0.0](https://github.com/zjykzj/HelloAgent/issues/4).
 

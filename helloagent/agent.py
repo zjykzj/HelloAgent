@@ -14,7 +14,7 @@ from helloagent.context import (
     DEFAULT_CONTEXT_TOKENS,
 )
 from helloagent.llm import ModelReply
-from helloagent.session import validate_messages
+from helloagent.session import CompactionState, validate_messages
 from helloagent.types import AgentResponse, ToolCallRecord
 from tools.registry import call, requires_approval, schemas
 from tools.spec import TRUNCATE_MARKER, ToolResult
@@ -194,6 +194,23 @@ class Agent:
             fallback=last.fallback,
             actual_prompt_tokens=self._last_prompt_tokens,
         )
+
+    def conversation_compaction(self) -> CompactionState | None:
+        """返回当前会话的压缩检查点，供持久化保存。"""
+        return getattr(self._context_manager, "compaction", None)
+
+    def compact(self) -> ContextUsage | None:
+        """手动压缩当前完整对话并刷新上下文用量。"""
+        compact_fn = getattr(self._context_manager, "compact", None)
+        if not callable(compact_fn):
+            raise ValueError("当前上下文管理不支持手动压缩")
+        compact_fn(self._history[1:])
+        self._context_manager.build(
+            system_prompt=self._system_prompt,
+            messages=self._history[1:],
+            tools=schemas(),
+        )
+        return self.context_usage()
 
 
 def _serialize(result: ToolResult) -> str:

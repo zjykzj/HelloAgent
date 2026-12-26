@@ -152,7 +152,7 @@ def test_project_dir_is_deterministic_and_workspace_scoped(tmp_path, store, work
 def test_load_missing_session_returns_empty_without_creating_files(tmp_path, workspace):
     session_dir = tmp_path / "sessions"
     store = SessionStore(session_dir)
-    assert store.load(SESSION_A, workspace) == []
+    assert store.load(SESSION_A, workspace).messages == []
     assert not session_dir.exists()
     with pytest.raises(SessionError, match="会话不存在"):
         store.load_existing(SESSION_A, workspace)
@@ -182,10 +182,10 @@ def test_save_and_load_roundtrip(store, workspace):
     assert "system" not in json.dumps(raw["messages"]).lower()
 
     messages[0]["content"] = "mutated after save"
-    loaded = store.load(SESSION_A, workspace)
+    loaded = store.load(SESSION_A, workspace).messages
     assert loaded[0]["content"] == "hello"
     loaded[0]["content"] = "mutated after load"
-    assert store.load_existing(SESSION_A, workspace)[0]["content"] == "hello"
+    assert store.load_existing(SESSION_A, workspace).messages[0]["content"] == "hello"
 
 
 def test_workspace_isolation(store, tmp_path, workspace):
@@ -193,8 +193,8 @@ def test_workspace_isolation(store, tmp_path, workspace):
     other.mkdir()
     store.save(SESSION_A, workspace, [_user("ws1")])
     store.save(SESSION_A, other, [_user("ws2")])
-    assert store.load(SESSION_A, workspace) == [_user("ws1")]
-    assert store.load(SESSION_A, other) == [_user("ws2")]
+    assert store.load(SESSION_A, workspace).messages == [_user("ws1")]
+    assert store.load(SESSION_A, other).messages == [_user("ws2")]
     assert [s.session_id for s in store.list_sessions(workspace)] == [SESSION_A]
     assert _session_path(store, SESSION_A, workspace) != _session_path(
         store, SESSION_A, other
@@ -203,7 +203,7 @@ def test_workspace_isolation(store, tmp_path, workspace):
 
 def test_save_preserves_created_at(store, workspace, monkeypatch):
     times = iter(["2026-12-27T10:00:00Z", "2026-12-27T10:05:00Z"])
-    monkeypatch.setattr(session_module, "_utc_now", lambda: next(times))
+    monkeypatch.setattr(session_module, "utc_now", lambda: next(times))
 
     store.save(SESSION_A, workspace, [_user("first")])
     first = json.loads(
@@ -217,7 +217,7 @@ def test_save_preserves_created_at(store, workspace, monkeypatch):
     assert first["created_at"] == "2026-12-27T10:00:00Z"
     assert second["created_at"] == "2026-12-27T10:00:00Z"
     assert second["updated_at"] == "2026-12-27T10:05:00Z"
-    assert store.load(SESSION_A, workspace) == [_user("second")]
+    assert store.load(SESSION_A, workspace).messages == [_user("second")]
 
 
 def _write_record(store, session_id, workspace, record):
@@ -243,7 +243,7 @@ def _base_record(workspace, session_id=SESSION_A):
     "mutate",
     [
         lambda r: "{not json",
-        lambda r: {**r, "version": 2},
+        lambda r: {**r, "version": 3},
         lambda r: {**r, "version": True},
         lambda r: {k: v for k, v in r.items() if k != "messages"},
         lambda r: {**r, "session_id": SESSION_B},
@@ -337,8 +337,8 @@ def test_list_sessions_sorted_and_preview(store, workspace):
             "2026-12-27T10:05:00Z",
         ]
     )
-    original = session_module._utc_now
-    session_module._utc_now = lambda: next(times)
+    original = session_module.utc_now
+    session_module.utc_now = lambda: next(times)
     try:
         store.save(SESSION_A, workspace, [_user("first")])
         store.save(
@@ -352,7 +352,7 @@ def test_list_sessions_sorted_and_preview(store, workspace):
         )
         store.save(SESSION_C, workspace, [])
     finally:
-        session_module._utc_now = original
+        session_module.utc_now = original
 
     sessions = store.list_sessions(workspace)
     assert [s.session_id for s in sessions] == [SESSION_B, SESSION_A, SESSION_C]
@@ -390,3 +390,79 @@ def test_list_sessions_skips_invalid_files_and_other_workspaces(
 def test_list_sessions_empty_when_no_project_directory(store, workspace):
     assert store.list_sessions(workspace) == []
     assert store.latest_session(workspace) is None
+
+
+def test_save_and_load_with_compaction_checkpoint(store, workspace):
+    from helloagent.session import CompactionState
+
+    messages = _valid_messages()
+    state = CompactionState(
+        covered_message_count=3,
+        summary="earlier summary",
+        updated_at="2026-12-27T10:03:00Z",
+    )
+    store.save(SESSION_A, workspace, messages, state)
+
+    raw = json.loads(
+        _session_path(store, SESSION_A, workspace).read_text(encoding="utf-8")
+    )
+    assert raw["version"] == SESSION_FILE_VERSION
+    assert raw["compaction"] == {
+        "covered_message_count": 3,
+        "summary": "earlier summary",
+        "updated_at": "2026-12-27T10:03:00Z",
+    }
+    loaded = store.load_existing(SESSION_A, workspace)
+    assert loaded.messages == messages
+    assert loaded.compaction == state
+
+
+def test_compaction_checkpoint_validation_errors(store, workspace):
+    from helloagent.session import CompactionState
+
+    messages = _valid_messages()
+    bad_states = [
+        CompactionState(-1, "s", "2026-12-27T10:00:00Z"),
+        CompactionState(len(messages) + 1, "s", "2026-12-27T10:00:00Z"),
+        CompactionState(True, "s", "2026-12-27T10:00:00Z"),
+        CompactionState(0, "", "2026-12-27T10:00:00Z"),
+        CompactionState(0, "s", "not-a-date"),
+        CompactionState(2, "splits tool call", "2026-12-27T10:00:00Z"),
+    ]
+    for state in bad_states:
+        with pytest.raises(SessionError):
+            store.save(SESSION_A, workspace, messages, state)
+
+    for raw_compaction in [
+        "not-an-object",
+        {"covered_message_count": 99, "summary": "s", "updated_at": "2026-12-27T10:00:00Z"},
+        {"covered_message_count": 1, "summary": "", "updated_at": "2026-12-27T10:00:00Z"},
+        {"covered_message_count": 1, "summary": "s", "updated_at": "bad"},
+        {"covered_message_count": 2, "summary": "s", "updated_at": "2026-12-27T10:00:00Z"},
+    ]:
+        record = {
+            **_base_record(workspace),
+            "compaction": raw_compaction,
+        }
+        path = _write_record(store, SESSION_A, workspace, record)
+        before = path.read_bytes()
+        with pytest.raises(SessionError):
+            store.load(SESSION_A, workspace)
+        assert path.read_bytes() == before
+
+
+def test_version_one_session_file_loads_without_compaction(store, workspace):
+    record = _base_record(workspace)
+    record["version"] = 1
+    _write_record(store, SESSION_A, workspace, record)
+
+    loaded = store.load(SESSION_A, workspace)
+    assert loaded.messages == [_user()]
+    assert loaded.compaction is None
+
+    store.save(SESSION_A, workspace, loaded.messages, None)
+    raw = json.loads(
+        _session_path(store, SESSION_A, workspace).read_text(encoding="utf-8")
+    )
+    assert raw["version"] == SESSION_FILE_VERSION
+    assert raw["compaction"] is None

@@ -18,6 +18,8 @@ from helloagent.config import ConfigError, Settings, load_settings
 from helloagent.context import WARNING_PERCENT
 from helloagent.llm import LLMError
 from helloagent.session import (
+    CompactionState,
+    SessionData,
     SessionError,
     SessionStore,
     SessionSummary,
@@ -100,7 +102,7 @@ def _display_context_usage(agent: Agent, out: TextIO) -> None:
     )
     if max_tokens > 0 and used_tokens * 100 >= max_tokens * WARNING_PERCENT:
         out.write(
-            f"⚠ 上下文已使用 {percent}%；超过上限时将自动压缩。\n"
+            f"⚠ 上下文已使用 {percent}%；可输入 /compact 手动压缩，超过上限将自动压缩。\n"
         )
     out.flush()
 
@@ -108,7 +110,7 @@ def _display_context_usage(agent: Agent, out: TextIO) -> None:
 def _pick_session(
     store: SessionStore,
     workspace_root,
-) -> tuple[str, list[dict]]:
+) -> tuple[str, SessionData]:
     sessions = store.list_sessions(workspace_root)
     if not sessions:
         raise SessionError("没有可恢复的会话")
@@ -148,9 +150,9 @@ def _pick_session(
 def _select_session(
     settings: Settings,
     args: argparse.Namespace,
-) -> tuple[SessionStore | None, str | None, list[dict]]:
+) -> tuple[SessionStore | None, str | None, SessionData]:
     if args.no_session_persistence:
-        return None, None, []
+        return None, None, SessionData(messages=[])
 
     store = SessionStore(settings.session_dir)
     if args.continue_session:
@@ -158,13 +160,13 @@ def _select_session(
         if summary is None:
             raise SessionError("没有可恢复的会话")
         session_id = summary.session_id
-        messages = store.load_existing(session_id, settings.workspace_root)
+        data = store.load_existing(session_id, settings.workspace_root)
     elif args.resume is not None:
         if args.resume:
             session_id = args.resume
-            messages = store.load_existing(session_id, settings.workspace_root)
+            data = store.load_existing(session_id, settings.workspace_root)
         else:
-            session_id, messages = _pick_session(store, settings.workspace_root)
+            session_id, data = _pick_session(store, settings.workspace_root)
     else:
         if args.session_id is not None:
             validate_session_id(args.session_id)
@@ -173,11 +175,21 @@ def _select_session(
             session_id = args.session_id
         else:
             session_id = str(uuid.uuid4())
-        messages = []
+        data = SessionData(messages=[])
 
     if args.fork_session:
         session_id = str(uuid.uuid4())
-    return store, session_id, messages
+    return store, session_id, data
+
+
+_HELP_TEXT = """可用命令:
+  /help      显示本帮助
+  /status    显示当前会话与上下文用量
+  /compact   手动压缩当前上下文
+  /exit      退出
+  /quit      退出
+输入 exit 或 quit 也可以退出。
+"""
 
 
 def run_chat(
@@ -186,7 +198,8 @@ def run_chat(
     input_fn: Callable[[], str] | None = None,
     output: TextIO | None = None,
     error: TextIO | None = None,
-    save_session: Callable[[list[dict]], None] | None = None,
+    save_session: Callable[[list[dict], CompactionState | None], None] | None = None,
+    status_provider: Callable[[], str] | None = None,
 ) -> int:
     """运行交互输入循环；返回进程退出码。"""
     reader = input if input_fn is None else input_fn
@@ -206,8 +219,10 @@ def run_chat(
     def save_current() -> None:
         if save_session is None:
             return
+        compaction_fn = getattr(agent, "conversation_compaction", None)
+        compaction = compaction_fn() if callable(compaction_fn) else None
         try:
-            save_session(agent.conversation_messages())
+            save_session(agent.conversation_messages(), compaction)
         except SessionError as exc:
             err.write(f"会话保存错误: {exc}\n")
             err.flush()
@@ -231,6 +246,45 @@ def run_chat(
                 out.write("\n")
                 out.flush()
                 return 0
+
+            if message.startswith("/"):
+                command = message.lower()
+                if command in {"/exit", "/quit"}:
+                    out.write("\n")
+                    out.flush()
+                    return 0
+                if command == "/help":
+                    out.write(_HELP_TEXT)
+                    out.flush()
+                    continue
+                if command == "/status":
+                    if status_provider is not None:
+                        status_text = status_provider().rstrip()
+                        if status_text:
+                            out.write(status_text + "\n")
+                    _display_context_usage(agent, out)
+                    out.flush()
+                    continue
+                if command == "/compact":
+                    compact_fn = getattr(agent, "compact", None)
+                    if not callable(compact_fn):
+                        err.write("错误: 当前 Agent 不支持压缩\n")
+                        err.flush()
+                        continue
+                    try:
+                        compact_fn()
+                    except Exception as exc:
+                        err.write(f"错误: {exc}\n")
+                        err.flush()
+                        continue
+                    out.write("已压缩上下文。\n")
+                    _display_context_usage(agent, out)
+                    out.flush()
+                    save_current()
+                    continue
+                err.write(f"错误: 未知命令: {message}（输入 /help 查看可用命令）\n")
+                err.flush()
+                continue
 
             try:
                 response = agent.chat(message)
@@ -324,7 +378,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     try:
-        store, session_id, initial_history = _select_session(settings, args)
+        store, session_id, session_data = _select_session(settings, args)
     except SessionError as exc:
         print(f"会话错误: {exc}", file=sys.stderr)
         return 1
@@ -333,13 +387,40 @@ def main(argv: Sequence[str] | None = None) -> int:
     agent = build_agent(
         settings,
         approver=approver,
-        initial_history=initial_history,
+        initial_history=session_data.messages,
+        initial_compaction=session_data.compaction,
     )
     _print_startup_header(settings, session_id)
 
     save_session = None
     if store is not None and session_id is not None:
-        def save_session(messages: list[dict]) -> None:
-            store.save(session_id, settings.workspace_root, messages)
+        def save_session(
+            messages: list[dict],
+            compaction: CompactionState | None,
+        ) -> None:
+            store.save(
+                session_id,
+                settings.workspace_root,
+                messages,
+                compaction,
+            )
 
-    return run_chat(agent, save_session=save_session)
+    def status_provider() -> str:
+        lines = [
+            f"模型: {settings.model}",
+            f"工作区: {settings.workspace_root}",
+            f"会话: {session_id or '临时会话'}",
+        ]
+        compaction_fn = getattr(agent, "conversation_compaction", None)
+        compaction = compaction_fn() if callable(compaction_fn) else None
+        if compaction is not None:
+            lines.append(
+                f"压缩检查点: 覆盖 {compaction.covered_message_count} 条消息"
+            )
+        return "\n".join(lines)
+
+    return run_chat(
+        agent,
+        save_session=save_session,
+        status_provider=status_provider,
+    )

@@ -26,7 +26,7 @@ HelloAgent 是一个学习型 Agent 工程:LLM(DeepSeek,OpenAI 兼容协议)作�
 - 工具契约与网关:`ToolSpec`(含 `requires_approval` 程序侧标记)/ `ToolResult`、注册、Schema 汇总、确认要求查询、按名调度、统一失败兜底与结果截断;
 - 内置工具:工作区文件工具 `list_files` / `read_file` / `search_text`(只读)与 `write_file` / `edit_file`(需要确认);保留纯计算工具 `count_words`;
 - 权限与审批:确认请求 / 确认结果 / 确认器接口,默认拒绝;无确认器、EOF、中断、异常或回答不明确一律拒绝;确认结果不持久化,恢复历史不恢复授权;
-- 会话与上下文:默认自动新建 UUID 会话、按工作区项目子目录存放、版本化会话文件、消息配对校验、原子保存、会话列表与最近会话摘要;支持继续最近会话、按 ID/列表恢复、分叉会话、指定会话 ID 与显式临时模式;上下文预算近似 token 估算、每轮用量与 80% 阈值提示、完整轮次/工具调用组压缩、摘要注入、摘要缓存与摘要失败兜底裁剪;
+- 会话与上下文:默认自动新建 UUID 会话、按工作区项目子目录存放、版本化会话文件、消息配对校验、原子保存、会话列表与最近会话摘要;支持继续最近会话、按 ID/列表恢复、分叉会话、指定会话 ID 与显式临时模式;上下文预算近似 token 估算、每轮用量与 80% 阈值提示、完整轮次自动摘要、压缩检查点持久化与恢复、手动 `/compact`、摘要注入与摘要失败兜底裁剪;
 - Agent 循环:系统提示词、完整历史(含初始历史)、模型上下文视图、多步工具调用、写入前确认、拒绝结果配对写回、最大轮数护栏、失败回滚;
 - 启动装配:`helloagent/startup.py` 注册工作区工具、创建客户端/上下文管理/Agent、注入确认器与初始历史;会话选择、加载与保存由 CLI 通过会话存储完成;
 - CLI:`python -m helloagent [--workspace DIR] [-c|--continue] [-r|--resume [SESSION_ID]] [--fork-session] [--session-id UUID] [--no-session-persistence]`,默认自动保存 UUID 会话、会话选择器、每轮保存、终端确认器、`exit` / `quit` / EOF、最终回复与错误恢复;
@@ -102,10 +102,10 @@ helloagent/cli/ → helloagent/(agent / approval / startup / session / context) 
 8. **系统提示词**(helloagent/agent.py `build_system_prompt`):角色 + 工作区根目录 + 平台 + 工具使用规则(`list_files`/`read_file`/`search_text`/`write_file`/`edit_file`/`count_words`);每次启动重新生成,不读取 `CLAUDE.md` 或项目记忆文件,也不从会话文件恢复。
 9. **权限与审批**(helloagent/approval.py):定义 `ApprovalRequest` / `ApprovalDecision` / `Approver` 协议;`build_approval_request` 为 `write_file` / `edit_file` 生成操作摘要并解析展示用目标路径;`request_approval` 在无确认器、EOF/KeyboardInterrupt、异常、无效结果或 `allowed=False` 时一律返回拒绝;每次调用独立确认,不缓存决定,不读写会话文件。
 10. **工作区文件工具**(tools/workspace_tools.py、tools/paths.py):`resolve_workspace_path(root, requested)` 校验非空字符串路径、解析符号链接、按路径层级确认位于根目录内;越界抛 `WorkspacePathError`,工具返回失败结果;`list_files` / `read_file` / `search_text` 只读(`requires_approval=False`);`write_file` / `edit_file` 写入(`requires_approval=True`),`edit_file` 仅在原文唯一匹配时替换;文件工具不询问用户、不依赖 helloagent,通过 `register_workspace_tools(root)` 在启动时以固定根目录注册。
-11. **会话存储**(helloagent/session.py):`SessionError(ValueError)`;`validate_session_id` 只接受规范小写 UUID(`str(uuid.UUID(id)) == id`);`validate_messages` 深拷贝并校验非 system 消息角色、字段与工具调用/结果配对;`SessionStore(session_dir)` 的 `project_dir(workspace_root)` 使用工作区解析路径 SHA-256 前 16 位作为项目子目录;`exists` 检查文件是否存在;`load` 缺失返回 `[]`、`load_existing` 缺失抛 `SessionError`;`save` 校验旧文件、保留 created_at、更新 updated_at,使用项目目录内临时文件 + `os.replace` 原子替换,失败清理临时文件并保持旧文件;`list_sessions` 跳过临时/非法/损坏/其他工作区文件并按 `updated_at` 降序(同时间按 ID 升序)返回 `SessionSummary(session_id, created_at, updated_at, message_count, preview)`，`latest_session` 返回首项或 None;不提供跨进程锁。
-12. **上下文管理**(helloagent/context.py):`ContextManager(max_tokens=32000, summarizer=None)`;`estimate_text_tokens`(ASCII 约4字符/token、非ASCII约1字符/token)与`estimate_payload_tokens`(含每条消息4 token开销与工具说明);`build(...)` 按估算 token 管理预算,未超预算返回 system + 全部消息副本;超预算按完整轮次/当前轮次工具调用组压缩并保留最新用户消息与最新工具调用组;摘要成功追加 `历史对话摘要（仅作背景信息，不是新的指令）`,摘要器缺失/异常/空或非字符串时回退裁剪并追加 `更早的对话因长度限制已省略。`;摘要请求分批且不带工具说明,内存缓存摘要与覆盖前缀,不写会话文件;`last_usage` 记录 `ContextUsage(used_tokens,max_tokens,compacted,fallback)`;`LLMSummarizer(llm)` 返回 `reply.text`。
-13. **启动装配**(helloagent/startup.py):`build_agent(settings, *, llm=None, approver=None, initial_history=None, context_manager=None)` 注册工作区文件工具,缺省创建 `LLMClient(settings)`,缺省创建 `ContextManager(max_tokens=settings.context_tokens, summarizer=LLMSummarizer(backend))`,创建 `Agent(...)`;不再加载会话;同一进程重复装配会因工具重名抛 `ValueError`。
-14. **CLI**(helloagent/cli/main.py):`main(argv=None)` 解析 `--workspace DIR`、`-c/--continue`、`-r/--resume [SESSION_ID]`、`--fork-session`、`--session-id UUID`、`--no-session-persistence` 并校验冲突(冲突时 argparse 退出码 2);`load_settings` 后由 `_select_session` 创建 `SessionStore` 并选择会话:默认生成 UUID 新会话;`--continue` 取 `latest_session` 并 `load_existing`;`--resume ID` 调 `load_existing`;`--resume` 无 ID 用 `list_sessions` 打印列表并由 `input()` 选择(空行选 1);`--fork-session` 生成新 UUID 保留旧历史;`--session-id` 校验 UUID 且文件不存在;`--no-session-persistence` 不创建 store;选择/加载 `SessionError` 输出 `会话错误: ...` 并返回 1;创建 `TerminalApprover`,调用 `build_agent`,输出 `HelloAgent · <model> · <workspace_root> · 会话: <session_id>`(临时模式无会话后缀);默认自动保存模式下每轮 Agent 调用结束后调用 `store.save(session_id, workspace, agent.conversation_messages())`;`run_chat(..., save_session=None)` 捕获 `SessionError` 输出 `会话保存错误: ...` 并继续;每轮结束后若 Agent 有 `context_usage()` 则输出 `上下文: ≈ <used> / <max> tokens (<percent>%)`，≥80% 追加警告（Step3 后再加入 `/compact` 提示），压缩/兜底追加标注;`helloagent/cli/terminal_approver.py` 展示确认提示(工具名、操作摘要、目标路径、`允许执行？[y/N] `),仅 `y`/`yes` 允许,默认拒绝,EOF/Ctrl-C 返回拒绝;
+11. **会话存储**(helloagent/session.py):`SessionError(ValueError)`;`validate_session_id` 只接受规范小写 UUID(`str(uuid.UUID(id)) == id`);`validate_messages` 深拷贝并校验非 system 消息角色、字段与工具调用/结果配对;`CompactionState(covered_message_count, summary, updated_at)` 与 `SessionData(messages, compaction)`;`SessionStore(session_dir)` 的 `project_dir(workspace_root)` 使用工作区解析路径 SHA-256 前 16 位作为项目子目录;`exists` 检查文件是否存在;`load` 缺失返回空 `SessionData`、`load_existing` 缺失抛 `SessionError`;`save(session_id, workspace_root, messages, compaction=None)` 校验旧文件、保留 created_at、更新 updated_at,写入 version=2(兼容读取 version=1) 并校验压缩检查点覆盖范围与工具调用边界,项目目录内临时文件 + `os.replace` 原子替换,失败清理临时文件并保持旧文件;`list_sessions` 跳过临时/非法/损坏/其他工作区文件并按 `updated_at` 降序(同时间按 ID 升序)返回 `SessionSummary(session_id, created_at, updated_at, message_count, preview)`，`latest_session` 返回首项或 None;不提供跨进程锁。
+12. **上下文管理**(helloagent/context.py):`ContextManager(max_tokens=32000, summarizer=None, compaction=None)`;`CompactionError`;`estimate_text_tokens` 与 `estimate_payload_tokens`;`build(...)` 先按当前压缩检查点构造 `system(含摘要)+messages[covered:]`,未超预算返回;超预算时只对剩余消息中的较早完整轮次逐轮增量摘要,成功后提交 `CompactionState(covered,summary,utc_now())`;摘要失败/缺失不提交检查点并进入只读兜底裁剪(保留最新用户消息与最新工具调用组,追加 `更早的对话因长度限制已省略。`);所有较早轮次摘要后当前轮次仍超预算则提交检查点并只读裁剪当前轮次;`compact(messages)` 手动摘要已有摘要+剩余消息并把覆盖范围设为全部消息,无内容/无摘要器/失败抛 `CompactionError` 且不改旧检查点;`last_usage` 记录 `ContextUsage`;摘要请求分批且不带工具说明;`LLMSummarizer(llm)` 返回 `reply.text`。
+13. **启动装配**(helloagent/startup.py):`build_agent(settings, *, llm=None, approver=None, initial_history=None, initial_compaction=None, context_manager=None)` 注册工作区文件工具,缺省创建 `LLMClient(settings)`,缺省创建 `ContextManager(max_tokens=settings.context_tokens, summarizer=LLMSummarizer(backend), compaction=initial_compaction)`,创建 `Agent(...)`;同时提供 `context_manager` 与 `initial_compaction` 抛 `ValueError`;不再加载会话;同一进程重复装配会因工具重名抛 `ValueError`。
+14. **CLI**(helloagent/cli/main.py):`main(argv=None)` 解析 `--workspace DIR`、`-c/--continue`、`-r/--resume [SESSION_ID]`、`--fork-session`、`--session-id UUID`、`--no-session-persistence` 并校验冲突(冲突时 argparse 退出码 2);`load_settings` 后由 `_select_session` 创建 `SessionStore` 并选择会话:默认生成 UUID 新会话;`--continue` 取 `latest_session` 并 `load_existing`;`--resume ID` 调 `load_existing`;`--resume` 无 ID 用 `list_sessions` 打印列表并由 `input()` 选择(空行选 1);`--fork-session` 生成新 UUID 保留旧历史;`--session-id` 校验 UUID 且文件不存在;`--no-session-persistence` 不创建 store;选择/加载 `SessionError` 输出 `会话错误: ...` 并返回 1;创建 `TerminalApprover`,调用 `build_agent`,输出 `HelloAgent · <model> · <workspace_root> · 会话: <session_id>`(临时模式无会话后缀);默认自动保存模式下每轮 Agent 调用结束后调用 `store.save(session_id, workspace, agent.conversation_messages(), agent.conversation_compaction())`;`run_chat(..., save_session=None, status_provider=None)` 的保存回调接收 `(messages, compaction)`，捕获 `SessionError` 输出 `会话保存错误: ...` 并继续;每轮结束后若 Agent 有 `context_usage()` 则输出 `上下文: ≈ <used> / <max> tokens (<percent>%)`，≥80% 追加 `⚠ 上下文已使用 <percent>%；可输入 /compact 手动压缩，超过上限将自动压缩。`，压缩/兜底追加标注;斜杠命令 `/help`、`/status`、`/compact`、`/exit`、`/quit` 本地处理不发送给模型，未知 `/xxx` 报错，`/compact` 成功输出 `已压缩上下文。` 并立即保存检查点，失败输出 `错误: ...` 保持旧检查点;`helloagent/cli/terminal_approver.py` 展示确认提示(工具名、操作摘要、目标路径、`允许执行？[y/N] `),仅 `y`/`yes` 允许,默认拒绝,EOF/Ctrl-C 返回拒绝;
     CLI 启动时条件导入 GNU `readline`;默认路径将提示符 `› ` 交给 `input()` 保留宽度,TTY 下使用 ANSI 提示符样式并清理空输入的提示符行;注入 `input_fn` 或自定义输出时保持纯文本;`run_chat()` 负责空行忽略、`exit`/`quit`/EOF 退出、输出最终回复(回复后追加空行);捕获 `LLMError` / `AgentError` / `ValueError` 输出 `错误: ...` 后继续。
 15. **内置工具登记**:`tools/__init__.py` 显式 import `count_words` 完成导入即注册,并导出 `register_workspace_tools`;启动装配注册 5 个文件工具;内置工具集合为 `count_words` + 5 个文件工具,本主题不新增工具。
 
@@ -119,11 +119,11 @@ helloagent/cli/ → helloagent/(agent / approval / startup / session / context) 
 | `python -m pytest tests/test_tools.py -v` | 工具契约、网关与 `count_words` 单测 |
 | `python -m pytest tests/test_workspace_tools.py -v` | 工作区文件工具与路径边界单测 |
 | `python -m pytest tests/test_approval.py -v` | 权限与审批单测 |
-| `python -m pytest tests/test_session.py -v` | UUID 校验、项目目录、会话列表/最近会话、消息校验、原子保存与加载错误单测 |
-| `python -m pytest tests/test_context.py -v` | 上下文预算、分组、摘要、缓存与兜底裁剪单测 |
+| `python -m pytest tests/test_session.py -v` | UUID 校验、项目目录、会话列表/最近会话、消息校验、压缩检查点、原子保存与加载错误单测 |
+| `python -m pytest tests/test_context.py -v` | token 预算、分组、自动摘要、压缩检查点、手动 compact 与兜底裁剪单测 |
 | `python -m pytest tests/test_agent.py -v` | Agent 循环、初始历史、上下文视图与确认流程单测 |
 | `python -m pytest tests/test_startup.py -v` | 启动装配与上下文/摘要器注入单测 |
-| `python -m pytest tests/test_cli.py -v` | CLI 默认自动会话、继续/恢复/选择/分叉、每轮保存与终端确认器单测 |
+| `python -m pytest tests/test_cli.py -v` | CLI 默认自动会话、继续/恢复/选择/分叉、斜杠命令、`/compact`、每轮保存与终端确认器单测 |
 | `python -m helloagent --workspace /path/to/workspace` | 启动交互式有记忆的 Agent CLI（默认自动保存 UUID 会话） |
 
 全部检查:`python -m pytest tests/ -v`
@@ -186,7 +186,7 @@ cp .env.example .env              # 填入 DEEPSEEK_API_KEY(必需;.env 不入�
 12. **工具调用配对不可拆**:压缩按完整轮次/工具调用组处理;保存、恢复、压缩都必须保证 assistant 的 `tool_calls` 与对应 `tool` 结果成对出现;会话文件校验拒绝悬空调用/孤立结果。
 13. **原子写入**:`SessionStore.save` 先校验既有文件、保留 `created_at`,写入同目录临时文件后 `os.replace`;失败清理临时文件并抛 `SessionError`,旧文件保持完整;不提供跨进程锁。
 14. **摘要失败兜底**:`ContextManager.build` 捕获摘要器缺失/异常/空或非字符串结果,回退到确定性裁剪并在 system 内容追加 `更早的对话因长度限制已省略。`;不得把摘要失败变成系统异常触发回滚。
-15. **摘要缓存**:仅在当前 `ContextManager` 实例内存中缓存摘要与覆盖前缀;恢复会话后新实例缓存为空;摘要不写入会话文件。
+15. **压缩检查点**:摘要与覆盖条数写入会话文件 `compaction` 字段(version 2)，完整 `messages` 始终保留；自动/手动压缩都只更新检查点；恢复会话时加载检查点直接复用；摘要失败不提交新检查点；`/compact` 由 CLI 本地命令调用 `Agent.compact()` 并立即保存。
 16. **v3.0 不读取项目记忆**:不包含 `HELLOAGENT_MEMORY_FILE` 或 `CLAUDE.md` 注入逻辑。
 
 ### [*] 依赖方向
@@ -222,11 +222,11 @@ tests/
 ├── test_tools.py          # 工具契约 / 网关兜底 / 截断 / requires_approval / count_words
 ├── test_workspace_tools.py # 文件工具 / 路径边界 / 搜索 / 编辑 / 失败结果
 ├── test_approval.py       # 确认请求 / 默认拒绝 / 确认器接口
-├── test_session.py        # UUID / 项目目录 / 列表与最近会话 / 消息校验 / 原子保存 / 加载错误
-├── test_context.py        # 预算估算 / 消息分组 / 摘要 / 缓存 / 兜底裁剪
+├── test_session.py        # UUID / 项目目录 / 列表与最近会话 / 消息校验 / 压缩检查点 / 原子保存 / 加载错误
+├── test_context.py        # token 预算 / 消息分组 / 自动摘要 / 压缩检查点 / 手动 compact / 兜底裁剪
 ├── test_agent.py          # 编排循环 / 初始历史 / 上下文视图 / 确认流程
 ├── test_startup.py        # 启动装配 / 上下文管理与摘要器注入
-└── test_cli.py            # 输入循环 / 自动会话 / 继续/恢复/选择/分叉 / 每轮保存 / 终端确认器 / 集成
+└── test_cli.py            # 输入循环 / 自动会话 / 继续/恢复/选择/分叉 / 斜杠命令 / /compact / 每轮保存 / 终端确认器 / 集成
 ```
 
 契约场景清单:docs/03-memory-agent/10-assembly-and-testing.md。

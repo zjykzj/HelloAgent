@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Course topic 03**: memory Agent course under `docs/03-memory-agent/` with session persistence, context compaction, seven-unit architecture, test matrix, and acceptance checklist.
 - **Claude Code-style session management**: default auto-saved UUID sessions in workspace-scoped directories, `--continue`, `--resume` picker or ID, `--fork-session`, `--session-id`, and `--no-session-persistence`; removes custom `--session NAME`.
 - **Token accounting and context usage display**: approximate token budget (`HELLOAGENT_CONTEXT_TOKENS`), model usage parsing, per-turn usage vs threshold line, 80% warning, and compaction/fallback labels.
+- **Persistent compaction and slash commands**: session format v2 stores a compaction checkpoint (covered count + summary) without deleting raw messages; `/compact` manually compacts and saves immediately; CLI handles `/help`, `/status`, `/compact`, `/exit`, `/quit` locally.
 
 ## [2.0.0] - 2026-12-26
 

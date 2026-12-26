@@ -35,7 +35,7 @@ helloagent/cli/ → helloagent/（agent / approval / startup / session / context
 | 5 | `spec_agent_loop.md` | Agent 循环、完整历史、初始历史、模型上下文视图、确认步骤、拒绝结果、回滚与护栏契约 |
 | 6 | `spec_cli.md` | CLI 参数（工作区、`--continue` / `--resume` / `--fork-session` / `--session-id` / `--no-session-persistence`）、会话选择、启动、输入循环、终端确认器、每轮保存与错误处理契约 |
 | 7 | `spec_builtin_tools.md` | 内置工作区文件工具与 `count_words` 行为契约（v3.0 保持不变） |
-| 8 | `spec_session_context.md` | 会话存储（UUID/工作区项目目录/列表/最近会话/格式校验/原子写入）与上下文管理（预算/分组/摘要/兜底/缓存）行为契约 |
+| 8 | `spec_session_context.md` | 会话存储（UUID/工作区项目目录/列表/最近会话/格式校验/原子写入/压缩检查点）与上下文管理（token 预算/分组/摘要/兜底/手动 `compact`）行为契约 |
 
 ## Relationship to Other Layers
 
