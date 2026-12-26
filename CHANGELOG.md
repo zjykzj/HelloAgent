@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Context compression unit**: `ContextManager` estimates character budgets, summarizes older complete turns while preserving tool-call pairing, batches long summary inputs, caches summaries, and falls back to deterministic trimming when summary generation fails.
 - **Agent and startup session integration**: `Agent` loads initial history, builds model context through `ContextManager`, and exposes a conversation snapshot; startup wires session loading, budgeted context management, and model-backed summarization while preserving rollback and max-rounds behavior.
 - **CLI session interaction**: `--session NAME` loads and resumes sessions, displays a session label, saves the conversation after each turn, and reports session load/save errors without corrupting stored files.
+- **Course topic 03**: memory Agent course under `docs/03-memory-agent/` with session persistence, context compaction, seven-unit architecture, test matrix, and acceptance checklist.
 
 ## [2.0.0] - 2026-12-26
 

@@ -1,8 +1,8 @@
 # HelloAgent
 
-> 🧭 **按《构建 Agent》课程实现、用 Python 从零编写的工作区 Agent CLI。**
+> 🧭 **按《构建 Agent》课程实现、用 Python 从零编写的、有记忆的工作区 Agent CLI。**
 >
-> 通过显式的工具调用循环、逐次确认的文件修改与清晰的分层架构，学习基础 Agent 能力。
+> 通过显式的工具调用循环、逐次确认的文件修改、命名会话保存与自动上下文整理，学习基础 Agent 能力。
 
 <p align="center">
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.12+-blue.svg" alt="Python 3.12+"></a>
@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/specs-SDD-orange" alt="SDD">
 </p>
 
-HelloAgent 是一个学习型 Agent 工程，保留清晰的分层结构与显式契约，实现可独立运行的最小 Agent 闭环，并支持在工作区内受控地读写文件。
+HelloAgent 是一个学习型 Agent 工程，保留清晰的分层结构与显式契约，实现可独立运行的最小 Agent 闭环，支持在工作区内受控地读写文件，并能在命名会话中保存、恢复对话和自动整理长上下文。
 
 ---
 
@@ -37,15 +37,18 @@ cp .env.example .env              # 然后填入 DEEPSEEK_API_KEY=sk-xxxx
 必须在仓库根目录运行；`python -m` 依赖这一点：
 
 ```bash
-python -m helloagent --workspace /path/to/workspace
+python -m helloagent --workspace /path/to/workspace --session work
 ```
 
-`--workspace` 可省略，默认使用当前目录；也可以通过环境变量 `HELLOAGENT_WORKSPACE` 指定。
+- `--workspace` 可省略，默认使用当前目录；也可以通过环境变量 `HELLOAGENT_WORKSPACE` 指定。
+- `--session NAME` 启用命名会话，可在下次启动时恢复；省略时保持上一版本的临时会话行为。
+- 会话文件默认位于 `~/.helloagent/sessions`，可通过 `HELLOAGENT_SESSION_DIR` 覆盖。
+- 上下文压缩使用近似字符预算，可通过 `HELLOAGENT_CONTEXT_CHARS` 调整（默认 `32000`）。
 
 示例会话：
 
 ```text
-HelloAgent · deepseek-flash · /path/to/workspace
+HelloAgent · deepseek-flash · /path/to/workspace · 会话: work
 
 › 请帮我总结 notes/todo.md 的内容
 
@@ -63,6 +66,8 @@ HelloAgent · deepseek-flash · /path/to/workspace
 › exit
 ```
 
+下次使用 `--session work` 再次启动即可继续同一段对话。不同会话名互不干扰；一个会话绑定一个工作区，工作区不匹配时启动会直接报错。
+
 查看、读取和搜索工作区的工具会自动执行；创建、覆盖或替换文件的工具在执行前一定会询问确认。只有明确输入 `y` 或 `yes` 才会允许，其他输入、空输入、EOF 或 Ctrl+C 都按拒绝处理。正常输入模式下 CLI 只输出最终回答。
 输入 `exit`、`quit`，或按 `Ctrl+D` / `Ctrl+C` 退出。
 
@@ -77,14 +82,23 @@ HelloAgent · deepseek-flash · /path/to/workspace
 | `edit_file` | 按唯一原文匹配替换工作区文件内容 | 是 |
 | `count_words` | 统计给定文本中的单词数量 | 否 |
 
-文件工具只在配置的工作区根目录内操作；路径越界（包括 `..`、工作区外的绝对路径以及指向工作区外的符号链接）由程序强制拒绝，即使已经确认也会被工具拒绝。工作区边界是应用层面的访问限制，不是操作系统级沙箱。v2.0 不执行系统命令、不访问网络，也不删除文件。
+文件工具只在配置的工作区根目录内操作；路径越界（包括 `..`、工作区外的绝对路径以及指向工作区外的符号链接）由程序强制拒绝，即使已经确认也会被工具拒绝。工作区边界是应用层面的访问限制，不是操作系统级沙箱。v3.0 不执行系统命令、不访问网络，也不删除文件。
+
+### 🧠 会话与上下文
+
+- **命名会话**：每轮调用结束后保存当前完整对话，使用带版本号的 JSON 文件并通过临时文件加原子替换写入；下次用相同会话名恢复。
+- **工作区绑定**：一个会话只属于一个工作区；会话文件损坏、版本不支持或工作区不匹配时明确报错，不会悄悄清空原文件。
+- **上下文压缩**：发给模型的内容超过字符预算时，把较早的完整轮次整理成摘要，同时保留最近内容与工具调用/结果配对；摘要失败时回退为确定性的按组裁剪。
+- **完整记录保留**：压缩只影响发给模型的上下文视图，完整对话仍保存在内存与会话文件中。
+- **安全边界不变**：恢复历史不会恢复授权；新的写入调用仍逐次确认，工作区路径边界仍由程序强制校验。
 
 ### 🗺️ 当前进度
 
-- v1.0.0：已于 2026-12-26 发布。
-- v2.0.0：工作区 Agent 已于 2026-12-26 发布。
+- v1.0.0：最小 Agent，已于 2026-12-26 发布。
+- v2.0.0：工作区 Agent，已于 2026-12-26 发布。
+- v3.0.0：有记忆的 Agent，开发检查点已完成至 `v3.0.0-alpha.5`，正式发布等待人工验收。
 
-检查点见 [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1) 与 [ROADMAP v2.0.0](https://github.com/zjykzj/HelloAgent/issues/3)。
+检查点见 [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1)、[ROADMAP v2.0.0](https://github.com/zjykzj/HelloAgent/issues/3) 与 [ROADMAP v3.0.0](https://github.com/zjykzj/HelloAgent/issues/4)。
 
 ---
 
@@ -92,7 +106,7 @@ HelloAgent · deepseek-flash · /path/to/workspace
 
 ### 🧪 测试
 
-单测由脚本化假 LLM 与假确认器驱动，不调用真实 API，也不依赖真实终端。
+单测由脚本化假 LLM、假确认器与假摘要器驱动，不调用真实 API，也不依赖真实终端。
 
 ```bash
 python -m pytest tests/ -v               # 全量单测（项目根目录执行）
@@ -107,5 +121,6 @@ python -m pytest tests/ -v               # 全量单测（项目根目录执行�
 - 构建 Agent 课程：[docs/index.md](docs/index.md) —— 能力、架构、单元原理与测试
 - 01 最小 Agent 实现：[docs/01-minimal-agent/index.md](docs/01-minimal-agent/index.md)
 - 02 工作区 Agent 实现：[docs/02-workspace-agent/index.md](docs/02-workspace-agent/index.md)
+- 03 有记忆的 Agent 实现：[docs/03-memory-agent/index.md](docs/03-memory-agent/index.md)
 - 使用说明：[USAGE.md](USAGE.md)
 - 契约与架构：[specs/architecture.md](specs/architecture.md) —— 设计决策与规格
