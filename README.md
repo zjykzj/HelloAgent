@@ -107,7 +107,7 @@ File tools only operate inside the configured workspace root; path escapes (incl
 
 - v1.0.0: minimal Agent released on 2026-12-26.
 - v2.0.0: workspace Agent released on 2026-12-26.
-- v3.0.0: memory Agent — development checkpoints through `v3.0.0-alpha.8`; official release pending manual review.
+- v3.0.0: memory Agent — development checkpoints through `v3.0.0-alpha.9`; official release pending manual review.
 
 See [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1), [ROADMAP v2.0.0](https://github.com/zjykzj/HelloAgent/issues/3), and [ROADMAP v3.0.0](https://github.com/zjykzj/HelloAgent/issues/4).
 
