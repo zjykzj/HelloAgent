@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Workspace root configuration**: `Settings.workspace_root` accepts `HELLOAGENT_WORKSPACE` or an explicit workspace path, validated as an existing directory and resolved to a fixed absolute path.
+- **Read-only workspace file tools**: `list_files`, `read_file`, and `search_text` operate only inside a configured workspace root, with bounded results and path-escape rejection.
 
 ## [1.0.0] - 2026-12-26
 
