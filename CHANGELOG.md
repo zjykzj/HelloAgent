@@ -7,17 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- **Rendered resumed transcript**: interactive terminals now replay saved history with the same Markdown assistant rendering and read-only tool call/result blocks as live turns; non-TTY output stays plain text and no historical timing or approval data is fabricated.
-- **Claude Code-style terminal layout**: interactive sessions show a three-line startup banner with a HelloAgent `HA` icon, a `❯` prompt frame with upper/lower horizontal rules, `●` assistant response bullets, and boxed Markdown tables.
-- **Read-only context breakdown**: `/context` reports approximate usage for system prompt, tools, summary, conversation messages, remaining budget, and latest actual prompt tokens without calling the model or triggering compaction.
-
-### Changed
-
-- **Quieter context notices**: normal turns no longer print raw `上下文:` usage lines; threshold warnings appear once until usage drops or `/compact` succeeds, while automatic compaction and fallback trimming emit short notices.
-- **Status and compact output**: `/status` no longer duplicates context usage or actual input tokens, and `/compact` succeeds with `已压缩上下文。` without an extra usage line.
-
 ## [3.2.0] - 2026-12-27
 
 ### Added
@@ -28,11 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Streaming Markdown rendering**: a pure-Python renderer handles headings, bold text, inline code, fenced code blocks, lists, and aligned tables (including wide CJK characters) without adding dependencies.
 - **Terminal degradation**: non-TTY, redirected, injected, or `TERM=dumb` output prints only plain final text; `NO_COLOR` disables ANSI styles while keeping readable structure; process events, timings, diffs, and colors are never persisted.
 - **Tool display metadata**: `ToolResult.metadata` carries diff inputs for successful file writes/edits without being serialized to the model or stored in history.
+- **Rendered resumed transcript**: interactive terminals now replay saved history with the same Markdown assistant rendering and read-only tool call/result blocks as live turns; non-TTY output stays plain text and no historical timing or approval data is fabricated.
+- **Claude Code-style terminal layout**: interactive sessions show a three-line startup banner with a HelloAgent `HA` icon, a `❯` prompt frame with upper/lower horizontal rules, `●` assistant response bullets, and boxed Markdown tables.
+- **Read-only context breakdown**: `/context` reports approximate usage for system prompt, tools, summary, conversation messages, remaining budget, and latest actual prompt tokens without calling the model or triggering compaction.
 
 ### Changed
 
 - **Interactive CLI output**: normal interactive sessions stream model text, render process blocks and Markdown, and fall back to the complete response when no deltas were emitted; non-interactive output remains plain final text.
 - **Documentation boundaries**: course topics anchor major-version Agent capability scopes (v3.x refinements such as terminal rendering do not rewrite the Build Agent course); detailed contracts live in specs and capability/usage docs record product changes.
+- **Quieter context notices**: normal turns no longer print raw `上下文:` usage lines; threshold warnings appear once until usage drops or `/compact` succeeds, while automatic compaction and fallback trimming emit short notices.
+- **Status and compact output**: `/status` no longer duplicates context usage or actual input tokens, and `/compact` succeeds with `已压缩上下文。` without an extra usage line.
 - **Documentation structure**: split documentation into the Build Agent course and the HelloAgent handbook (capability map and latest-release usage), and restore the book-style documentation site with navigation, favicon, and layout improvements.
 - **Reproducible documentation builds**: pin MkDocs, theme, and extension versions and keep theme overrides under `docs/` while excluding them from generated site output.
 - **Focused sidebar navigation**: keep only the active documentation branch expanded, allow section titles to toggle individually, and scroll the active item into view after navigation.
