@@ -1,10 +1,10 @@
 # Module Spec：CLI 交互层（helloagent/cli/）
 
-> **Version:** v6.2 | **Last Updated:** 2026-12-27
+> **Version:** v6.3 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
-提供 v3.2 命令行界面：按 Claude Code 风格管理自动会话（默认保存、继续最近会话、恢复/选择会话、分叉会话）、在恢复已有会话时按正常对话格式回放历史对话、解析工作区与会话参数、读取用户输入、在修改文件前展示确认提示、通过 Agent 事件回调渲染模型请求状态、文本增量、工具过程、文件差异与 Markdown 回复、按终端能力降级、调用 Agent、打印最终回复与可读错误、在每轮调用结束后保存会话。
+提供 v4.0 命令行界面：按 Claude Code 风格管理自动会话（默认保存、继续最近会话、恢复/选择会话、分叉会话）、在恢复已有会话时按正常对话格式回放历史对话、解析工作区与会话参数、读取用户输入、在修改文件或执行 `Bash` 命令前展示确认提示、通过 Agent 事件回调渲染模型请求状态、文本增量、工具过程、文件差异、`Bash` 命令输出摘要与 Markdown 回复、按终端能力降级、调用 Agent、打印最终回复与可读错误、在每轮调用结束后保存会话。
 CLI 只依赖 `interfaces/spec_agent_facade.md`、`interfaces/spec_agent_events.md`、`interfaces/spec_approval_contract.md` 与 `interfaces/spec_session_context_contract.md` 暴露的接口，不直接访问消息历史内部结构或 LLM 客户端内部。
 
 ## 2. 启动方式
@@ -126,9 +126,10 @@ python -m helloagent [--workspace DIR]
 - `approve(request)` 输出确认提示，包含：
   - 工具名：`将执行: <tool_name>`；
   - 操作摘要：`操作: <summary>`；
-  - 目标路径：`target_path` 非空时输出 `目标: <target_path>`；
-  - 操作预览：`request.preview` 非空时输出 `预览:`，随后按行输出 `  <预览行>`（每行前加两个空格）；
-  - 询问行：`允许执行？[y/N]（拒绝可输入 n <原因>） `（默认拒绝；输出流满足 TTY、未设置 `NO_COLOR` 且 `TERM` 不是 `dumb` 时可使用 ANSI 样式，否则纯文本）；
+  - 对 `Bash` 请求：输出 `命令:`，随后按完整命令原文逐行输出 `  <命令行>`（保留换行与空行，命令为空时输出 `  （空）`）；**不得截断、省略或改写命令**；`target_path` 与 `preview` 不输出；
+  - 对非 `Bash` 请求：`target_path` 非空时输出 `目标: <target_path>`；`request.preview` 非空时输出 `预览:`，随后按行输出 `  <预览行>`（每行前加两个空格）；
+  - 询问行：`允许执行？[y/N]（拒绝可输入 n <原因>） `（默认拒绝；输出流满足 TTY、未设置 `NO_COLOR` 且 `TERM` 不是 `dumb` 时可使用 ANSI 样式，否则纯文本）；不提供“不再询问/以后都允许”选项；
+- `Bash` 确认提示只展示操作摘要与完整命令；工作目录由命令执行单元维护，不在确认请求中伪造或改写；确认不是安全检查也不是沙箱；
 - 读取一行回答并去除首尾空白、忽略大小写：
   - 回答为 `y` 或 `yes` 时返回允许；
   - 回答为 `n`、`no`，或在 `n`/`no` 后以空格/`:`/`：` 跟随文本时返回拒绝（`reason="用户拒绝执行"`，跟随文本作为 `feedback`，去除首尾空白并截断到最多 200 字符；无跟随文本时 `feedback=""`）；
@@ -176,7 +177,8 @@ Markdown 渲染（增量或兜底）支持以下子集：
 
 - `ToolCallStarted`：
   - 保证从新行开始，输出 `● <name>(<args_summary>)`；
-  - `args_summary` 按参数插入顺序格式化为 `key=value` 并以 `, ` 连接；字符串值使用 JSON 字符串表示（转义换行），其他值使用紧凑 JSON 或 `str`；
+  - 对 `Bash`：`args_summary` 优先取 `description` 去除首尾空白并折叠换行/连续空白为单个空格；若为空则取 `command` 折叠空白后的文本；结果超过 160 字符时截断到 159 字符并追加 `…`；无 `command`/`description` 时输出 `Bash()`；不把 `command` 以 `command="..."` 的 JSON 参数形式显示；
+  - 对其他工具：`args_summary` 按参数插入顺序格式化为 `key=value` 并以 `, ` 连接；字符串值使用 JSON 字符串表示（转义换行），其他值使用紧凑 JSON 或 `str`；
   - 单个值文本超过 60 字符时截断到 59 字符并追加 `…`；完整参数摘要超过 160 字符时截断到 159 字符并追加 `…`；无参数时输出 `name()`；
   - 不打印模型内部思考或完整大文件内容；
 - `ToolCallFinished`：
@@ -190,6 +192,12 @@ Markdown 渲染（增量或兜底）支持以下子集：
       - `edit_file` → `已修改 <path> (+<added> -<removed>, <duration:.2f>s)`；
       - 详情输出发生变化的行：删除行以 `    - ` 开头，新增行以 `    + ` 开头；差异行超过 12 行时只输出前 12 行，再输出 `    … +<remaining> lines`；
       - 失败或被拒绝时不输出差异；
+    - `Bash` 成功：读取 `metadata["bash"]`（缺失时视为空字典）：
+      - 若 `result.data` 为非空字符串且不是 `(Bash completed with no output)`：取清洗后的文本行；摘要为第一行（超过 160 字符截断到 159 字符并追加 `…`），其余行作为详情（最多前 5 行，超过时追加 `    … +<remaining> lines`）；
+      - 若 `result.data` 为 `(Bash completed with no output)` 或空：若 `return_code_interpretation` 非空则摘要使用该解释文本，否则摘要为 `（无输出）`；无详情；
+      - 若 `metadata["bash"]["truncated"]` 或 `result.truncated` 为真：摘要末尾追加 `（结果已截断）`；
+      - 若 `result.data` 不是字符串：按其他工具未知形状处理；
+    - `Bash` 失败（含超时、非零退出码、启动失败、拒绝）：错误文本可能包含多行；摘要为第一行（可截断到 160 字符并追加 `…`；`Exit code <N>` / `Command timed out after ...` / `用户拒绝执行...` 等保留），其余行作为详情（最多前 5 行，超过时追加 `    … +<remaining> lines`）；`metadata["bash"]["truncated"]` 为真时摘要末尾追加 `（结果已截断）`；不输出命令差异；
     - `read_file` 成功：`已读取 <path>（第 <start>-<end> 行，共 <total> 行）`（空文件为 `已读取 <path>（空文件）`；`has_more=True` 时追加 `，还有更多`）；
     - `search_text` 成功：摘要 `找到 <len(matches)> 处匹配`（`has_more=True` 时追加 `，还有更多`），详情每行 `path:line: text`，最多显示前 5 行，超过时追加 `    … +<remaining> lines`；
     - `list_files` 成功：摘要 `共 <len(entries)> 项`，详情每个条目一行 `path`，最多前 5 行，超过时追加 `    … +<remaining> lines`；
@@ -237,7 +245,7 @@ Markdown 渲染（增量或兜底）支持以下子集：
 - 交互终端（标准输出是 TTY）通过 `TerminalRenderer.render_history(messages, prompt=...)` 渲染，规则与实时展示一致：
   - `user` 消息：以提示符 `❯ ` 前缀输出一行（颜色规则与输入提示符一致）；
   - `assistant` 正文：使用同一 Markdown 渲染器渲染（标题、粗体、行内代码、代码块、列表、盒式表格），首次可见正文前加 `● ` 前缀；`content` 为空或仅空白时跳过正文；
-  - `assistant` 的 `tool_calls`：逐个解析工具名与参数 JSON，输出 `● <name>(<args>)` 头；随后按 `tool_call_id` 查找紧随的 `tool` 结果消息，按其中序列化的结果内容（成功 JSON/文本或 `错误: ...`，含 `...[已截断]` 标记）调用与实时相同的摘要/差异/截断规则输出 `  ⎿ ...`；
+  - `assistant` 的 `tool_calls`：逐个解析工具名与参数 JSON，输出 `● <name>(<args>)` 头（`Bash` 使用与实时相同的描述/命令摘要规则，不使用 `command=...` 参数形式）；随后按 `tool_call_id` 查找紧随的 `tool` 结果消息，按其中序列化的结果内容（成功 JSON/文本或 `错误: ...`，含 `...[已截断]` 标记）调用与实时相同的摘要/差异/截断规则输出 `  ⎿ ...`；`Bash` 历史结果没有运行时 `metadata["bash"]`，按保存的文本内容解析输出摘要与详情（无耗时、不伪造解释信息）；
   - 历史结果没有持久化的耗时/确认记录，因此回放不显示 `(0.xxs)` 耗时（不伪造）；`write_file` 无展示元数据时以 `已写入` 展示参数内容的差异，`edit_file` 可从参数 `old_text`/`new_text` 重建差异；失败结果按 `✗` 展示错误文本；
   - 回放不输出模型请求等待/结束状态；运行期事件、耗时与颜色不写入会话文件，也不在回放中伪造；
 - 非 TTY 或注入输出流时保持纯文本回放：沿用 `helloagent/cli/transcript.py` 的 `render_session_transcript(messages, *, prompt="› ") -> str`，只输出用户消息与最终助手正文，不输出工具过程/Markdown 排版/ANSI；
@@ -279,6 +287,6 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 - 多行编辑、自定义补全、语法高亮、完整 TUI 与固定底部输入区；
 - 除 `/help`、`/status`、`/context`、`/compact`、`/exit`、`/quit` 外的斜杠命令；
 - 模型内部思考/推理内容展示、按键展开完整工具输出；
-- 会话级授权或“以后都允许”选项；
-- 系统命令执行、网络访问、文件删除；
+- 会话级授权或“以后都允许”选项（权限规则与“不再询问”属于后续版本）；
+- 后台任务、`run_in_background`、命令沙箱、命令白名单、交互式 TTY 命令、内置网络访问工具、文件删除工具；
 - 项目记忆文件注入、会话内搜索/摘要编辑与交互式 transcript viewer；恢复会话只按正常对话格式回放用户消息与最终助手正文，不展示运行期过程、工具过程或压缩摘要；

@@ -1,13 +1,13 @@
 # Tool Contract：ToolSpec / ToolResult / 网关协议
 
-> **Version:** v3.2 | **Last Updated:** 2026-12-27
+> **Version:** v3.3 | **Last Updated:** 2026-12-27
 
 ## 1. 目的
 
 定义编排层与应用层之间的唯一耦合点：每个工具以统一契约暴露，通过网关自注册、被查询、被调度。
 编排层只通过本契约接触应用层，不得接触工具实现细节。
 
-本版本增加 `ToolResult.metadata` 展示元数据字段（不进入模型结果），用于向前端提供如文件差异等展示材料；`requires_approval` 与工作区文件工具保持 v3.1 语义。
+本版本新增内置 `Bash` 命令执行工具（输入参数与 Claude Code 的 `Bash` 工具 schema 对齐，详见 `specs/modules/spec_command_execution.md`），并把网关统一结果上限调整为 30000 字符；`ToolResult.metadata` 继续用于向前端提供展示材料，不进入模型结果。
 
 ## 2. ToolSpec —— 工具元数据契约
 
@@ -23,6 +23,7 @@
   - `count_words`：`requires_approval=False`；
   - `list_files`、`read_file`、`search_text`：只读文件工具，`requires_approval=False`；
   - `write_file`、`edit_file`：写入文件工具，`requires_approval=True`；
+  - `Bash`：命令执行工具，`requires_approval=True`；
 - 工具说明中的确认要求由契约定义，模型不能通过参数或文字修改。
 
 ## 3. ToolResult —— 工具结果契约
@@ -30,18 +31,19 @@
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | ok | bool | 成功标志 |
-| data | Any | `ok=True` 时结果数据（可为标量、dict、list 或截断后的文本） |
+| data | Any | `ok=True` 时结果数据（可为标量、dict、list、截断后的文本或 `Bash` 的纯文本输出） |
 | error | str | `ok=False` 时错误消息，回传给 LLM 由其向用户解释 |
-| truncated | bool | 结果是否因超过长度上限被网关截断，默认 `False` |
+| truncated | bool | 结果是否因超过网关长度上限被网关截断，默认 `False` |
 | metadata | dict \| None | 可选的展示元数据，默认 `None`；不序列化给模型，不进入历史或会话文件，事件回调与前端渲染可使用 |
 
 - 构造：`ToolResult.success(data, *, truncated=False, metadata=None)` / `ToolResult.failure(error, *, truncated=False, metadata=None)`；
 - **错误不抛异常**：工具失败一律以 `ok=False` 返回，错误消息成为 LLM 上下文；路径越界、文件不存在、匹配失败等也是业务失败；
 - **使用者拒绝执行**同样以 `ToolResult.failure("用户拒绝执行")` 表示（若确认决定带非空 `feedback`，错误信息为 `"用户拒绝执行: <feedback>"`），由 Agent 核心生成并写回历史，不经过工具实现；
 - **截断由网关完成**：结果文本（成功时为 `data` 的 JSON/字符串表示，失败时为 `error`）
-  超过 `MAX_RESULT_CHARS`（12000 字符）时，网关截断该文本并返回 `truncated=True`；
+  超过 `MAX_RESULT_CHARS`（30000 字符）时，网关截断该文本并返回 `truncated=True`；
   成功结果被截断时 `data` 为截断后的文本，失败结果被截断时 `error` 为截断后的文本；
-- **`metadata` 仅用于展示**：网关截断结果时保留原 `metadata`；Agent 序列化回传给模型的工具结果时忽略 `metadata`，历史与步骤记录也不依赖它；事件回调收到的是快照副本，前端可以读取但不能依赖它做权限或执行决策；
+- **`Bash` 工具的输出截断属于工具自身输出上限**（默认 30000 字符，见 `spec_command_execution.md`），通过 `metadata["bash"]["truncated"]` 展示，不设置网关 `truncated`；
+- **`metadata` 仅用于展示**：网关截断结果时保留原 `metadata`；Agent 序列化回传给模型的工具结果时忽略 `metadata`，历史与步骤记录也不依赖它；事件回调收到的是快照副本，前端可以读取但不能依赖它做权限或执行决策。
 
 ## 4. 网关协议（register / schemas / requires_approval / call）
 
@@ -99,9 +101,12 @@ register(TOOL, mytool)   # import 时自注册
 
 工作区文件工具由 `tools/workspace_tools.py` 提供工厂/注册函数：启动装配传入固定的工作区根目录后注册，工具实现不读取环境变量、不接受模型传入的根目录。路径解析与边界校验使用 `tools/paths.py` 的纯函数完成。
 
+命令执行工具由 `tools/command_tools.py`（内部可使用 `tools/command_runner.py`）提供注册函数：启动装配传入固定工作区根目录、净化后的命令环境与执行策略后注册；参数与行为见 `specs/modules/spec_command_execution.md`，不 import `helloagent/`。
+
 ## 6. 调用方无关性
 
 - 编排层只通过本网关协议使用工具；
 - 工具不接受框架/UI 相关参数，不 import `helloagent/`；
 - 文件工具只接受启动时注入的工作区根目录作为参数，不接受模型修改根目录；
-- 内置工具清单与行为约定见 `specs/modules/spec_builtin_tools.md`。
+- 命令工具只接受启动时注入的工作区根目录、环境与策略，不接受模型传入工作目录；
+- 内置工具清单与行为约定见 `specs/modules/spec_builtin_tools.md` 与 `specs/modules/spec_command_execution.md`。

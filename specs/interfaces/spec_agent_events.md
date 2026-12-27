@@ -1,6 +1,6 @@
 # Agent Events：过程事件契约
 
-> **Version:** v1.0 | **Last Updated:** 2026-12-27
+> **Version:** v1.1 | **Last Updated:** 2026-12-27
 
 ## 1. 目的
 
@@ -97,5 +97,5 @@ EventCallback = Callable[[AgentEvent], None]
 
 - 产生方：Agent 核心（`helloagent/agent.py`）；
 - 消费方：交互入口（如 CLI renderer）或其他前端；消费方只读消费，不通过事件改变核心行为；
-- 事件可引用 `ToolResult`（见 `specs/interfaces/spec_tool_contract.md`），结果中的可选展示元数据只用于前端渲染，不序列化给模型；
+- 事件可引用 `ToolResult`（见 `specs/interfaces/spec_tool_contract.md`），结果中的可选展示元数据只用于前端渲染，不序列化给模型；`Bash` 执行结果的 `metadata["bash"]`（退出码、超时/截断标志、超时策略与退出码解释）供 CLI 渲染摘要，事件本身不新增字段类型；
 - 事件不改变 `AgentResponse`、`ToolCallRecord` 与异常契约（见 `specs/interfaces/spec_agent_facade.md`）。

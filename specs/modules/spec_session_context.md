@@ -1,10 +1,12 @@
 # Module Spec: 会话与上下文（helloagent/session.py、helloagent/context.py）
 
-> **Version:** v4.3 | **Last Updated:** 2026-12-27
+> **Version:** v4.4 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
 本单元由两个协作模块组成，对外契约见 `specs/interfaces/spec_session_context_contract.md`：
+
+- `Bash` 工具调用与普通工具调用一样按消息配对保存、加载、压缩与恢复；命令结果的模型可见文本进入 `role="tool"` 消息，展示元数据不持久化；命令执行器的 cwd 状态不写入会话文件；
 
 - `helloagent/session.py`：
   - 校验 UUID 会话 ID 与工作区绑定；

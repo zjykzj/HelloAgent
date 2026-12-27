@@ -1,10 +1,10 @@
-# Module Spec: 内置工具契约（v2.0 工具集）
+# Module Spec: 内置工具契约（工作区文件工具、Bash 与 count_words）
 
-> **Version:** v3.4 | **Last Updated:** 2026-12-27
+> **Version:** v4.0 | **Last Updated:** 2026-12-27
 
 ## 1. 范围
 
-v2.0 的内置工具位于 `tools/`，包括工作区文件工具与保留的纯计算工具：
+当前版本内置工具位于 `tools/`，包括工作区文件工具、`Bash` 命令执行工具与保留的纯计算工具：
 
 | 工具 | 用途 | `requires_approval` |
 |---|---|---|
@@ -13,18 +13,20 @@ v2.0 的内置工具位于 `tools/`，包括工作区文件工具与保留的纯
 | `search_text` | 在工作区文件内搜索文本（支持字面/正则与路径过滤） | `False` |
 | `write_file` | 在工作区内创建或覆盖文件 | `True` |
 | `edit_file` | 按精确原文替换工作区文件中的文本 | `True` |
+| `Bash` | 通过系统 shell 非交互执行本地命令（参数与行为见 `spec_command_execution.md`） | `True` |
 | `count_words` | 统计给定文本中的单词数量 | `False` |
 
 通用约定：
 
-- 工具函数不执行系统命令、不访问网络、不删除文件；
-- 所有失败（参数缺失、类型不符、路径越界、文件错误等）以 `ToolResult.failure(...)` 返回，不抛异常；
-- 工具结果过长时由工具网关按 `specs/interfaces/spec_tool_contract.md` 统一截断并标记；
+- 文件工具不执行系统命令、不访问网络、不删除文件；`Bash` 工具的完整行为、工作目录持久化、超时、输出限制、退出码语义与安全边界见 `specs/modules/spec_command_execution.md`；
+- 所有失败（参数缺失、类型不符、路径越界、文件错误、命令参数错误等）以 `ToolResult.failure(...)` 返回，不抛异常；命令非零退出码与超时同样以 `ToolResult.failure(...)` 返回；
+- 工具结果过长时由工具网关按 `specs/interfaces/spec_tool_contract.md` 统一截断并标记；`Bash` 自身先按 `spec_command_execution.md` 的输出上限截断并标记；
 - 工具函数不 import `helloagent/`，可独立调用与测试；
 - 文件工具在启动注册时共享一个内存中的文件读取状态跟踪器（`FileSnapshotTracker`）：`read_file` 成功后记录目标文件完整内容的哈希；`write_file`/`edit_file` 修改已存在文件前检查必须先读取且文件内容未在读取后被外部修改；状态不写入会话文件，不跨进程/重启保留；
 - `count_words` 在 `tools/__init__.py` 中显式 import，导入即注册；
 - 工作区文件工具由 `tools/workspace_tools.py` 的 `register_workspace_tools(workspace_root)` 在启动时注册；文件工具创建时绑定固定工作区根目录，不接受模型在参数中指定根目录；
-- 路径解析与边界校验由 `tools/paths.py` 完成，所有文件工具在每次访问前调用；`write_file`、`edit_file` 的 `ToolSpec.requires_approval=True`，由 Agent 核心负责确认，工具自身不询问用户。
+- 命令执行工具由 `tools/command_tools.py` 的 `register_command_tools(workspace_root, ...)` 在启动时注册；其 `Bash` 工具绑定固定工作区根目录的初始 cwd、净化后的命令环境与执行策略，不接受模型传入工作目录；
+- 路径解析与边界校验由 `tools/paths.py` 完成，所有文件工具在每次访问前调用；`write_file`、`edit_file` 与 `Bash` 的 `ToolSpec.requires_approval=True`，由 Agent 核心负责确认，工具自身不询问用户；文件工具的路径边界不适用于 `Bash` 命令。
 
 ## 2. 工作区路径边界
 

@@ -12,7 +12,7 @@
 - **新增工具**:普通纯计算工具在 `tools/` 新文件(函数 + `TOOL = ToolSpec(...)` + `register(TOOL, fn)`),并在 `tools/__init__.py` 中 import;工作区文件工具在 `tools/workspace_tools.py` 中通过 `register_workspace_tools(workspace_root)` 在启动时注册;写入类工具设置 `requires_approval=True`
 - **文档修改先对齐**:修改任何文档(`docs/`、`README*`、`CLAUDE.md`、`specs/` 等)前,必须先与用户对齐修改思路,等用户确认后再实施
 - **提交语言**:git commit message 与 CHANGELOG.md 一律使用英文;详见 `/maestro:commit`
-- **标签与发布**:功能/修复检查点完成后按用户指示提交、创建 annotated tag 并推送;GitHub Release 仅在用户明确指示后创建;详见 §Tagging & Release Workflow
+- **标签与发布**:大版本开发开始时先创建 GitHub `ROADMAP vX.Y.0` issue,检查点完成后更新其阶段/复选框;功能/修复检查点完成后按用户指示提交、创建 annotated tag 并推送;GitHub Release 仅在用户明确指示后创建;详见 §Tagging & Release Workflow
 
 ## Project Overview
 
@@ -34,7 +34,7 @@ v3.1/v3.2 在同一能力范围内增强文件工具、审批交互、请求取�
 - 启动装配:`helloagent/startup.py` 注册工作区工具、创建客户端/上下文管理/Agent、注入确认器与初始历史;会话选择、加载与保存由 CLI 通过会话存储完成;
 - 假 LLM(含流式) / 假确认器 / 假摘要器 / 渲染器与 Markdown 单元测试。
 
-当前进度与路线见 `docs/handbook/capabilities.md` 与本地 `PLANS/ROADMAP_FUTURE.md`;历史进度见 GitHub issues #1、#3、#4;架构原理与决策记录见 `specs/architecture.md`;学习文档见 `docs/build-agent/`,能力与使用文档见 `docs/handbook/`。
+当前进度与路线见 `docs/handbook/capabilities.md` 与本地 `PLANS/ROADMAP_FUTURE.md`;历史进度见 GitHub issues #1、#3、#4,v4.0 规划见 GitHub issue #5 (`ROADMAP v4.0.0`);架构原理与决策记录见 `specs/architecture.md`;学习文档见 `docs/build-agent/`,能力与使用文档见 `docs/handbook/`。
 
 ## Specifications
 
@@ -49,7 +49,7 @@ v3.1/v3.2 在同一能力范围内增强文件工具、审批交互、请求取�
 | 每次改动都要读:红线、命令、坑 | CLAUDE.md(本文件) |
 | 契约权威定义(签名 / 协议 / 语义) | specs/(interfaces/ WHAT、modules/ HOW) |
 | 为什么(架构原理、决策记录) | specs/architecture.md |
-| 什么时候做(版本范围、开发检查点) | `docs/handbook/capabilities.md`、本地 `PLANS/ROADMAP_FUTURE.md`；历史见 GitHub issues #1/#3/#4 |
+| 什么时候做(版本范围、开发检查点) | `docs/handbook/capabilities.md`、本地 `PLANS/ROADMAP_FUTURE.md`；历史见 GitHub issues #1/#3/#4,v4.0 见 #5 |
 | 怎么学(课程) | `docs/build-agent/`（《构建 Agent》课程，当前主题为 `03-memory-agent/`） |
 | 看能力、怎么用 | `docs/handbook/`（《HelloAgent 实践手册》：`capabilities.md`、`usage.md`） |
 | 怎么验收(场景清单) | `docs/build-agent/03-memory-agent/10-assembly-and-testing.md` |
@@ -179,6 +179,8 @@ cp .env.example .env              # 填入 DEEPSEEK_API_KEY(必需;.env 不入�
 ```
 
 ## Tagging & Release Workflow
+
+**Roadmap issue（大版本）**：每个新大版本开始开发前在 GitHub 创建新的 `ROADMAP vX.Y.0` issue（不复用旧大版本 issue），记录确认的范围决策、阶段 tag 线（`vX.Y.0-alpha.N`）与开发检查点复选框；每个检查点按“实现 → 测试通过 → 提交 → annotated tag → 推送代码与 tag（不创建 GitHub Release）→ 更新 issue”更新；正式发布后关闭 issue。小版本/补丁不单独新建 ROADMAP issue，除非用户明确要求。
 
 1. **检查点标签**:功能或修复达到检查点且测试通过后,按“短分支提交 → ff 合并到 `main` → 删除分支”完成 commit;随后按用户指示创建 annotated tag 并推送(GitHub Release 仅在用户明确指示后创建)。
 2. **推送与记录**:推送 `main` 和对应 tag;升级/发布记录同步更新 `CHANGELOG.md`、`README*`、`docs/handbook/` 与路线说明。

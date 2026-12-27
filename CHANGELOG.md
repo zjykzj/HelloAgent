@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Command execution course topic**: added the v4.0 Build Agent topic covering fixed-workspace non-interactive commands, per-call approval, timeouts, output limits, structured results, and non-sandbox boundaries; the capability map marks v4.0 as in development.
+- **Command execution course topic**: added the v4.0 Build Agent topic and Claude Code-aligned `Bash` specs covering session cwd persistence/reset, timeout and process-group cleanup, 30000-character output truncation, exit-code semantics, per-call full-command approval, and non-sandbox boundaries; the capability map marks v4.0 as in development.
 
 ## [3.2.0] - 2026-12-27
 
