@@ -95,7 +95,7 @@ Interactive commands: `/help`, `/status`, `/compact [instructions]` (manual cont
 | `edit_file` | Replace a unique literal match in a workspace file | Yes |
 | `count_words` | Count the words in a given text | No |
 
-File tools only operate inside the configured workspace root; path escapes (including `..`, absolute outside paths, and symlink targets outside the workspace) are rejected by the program even after confirmation. The workspace boundary is an application-level restriction, not an OS sandbox. v3.0 does not execute shell commands, access the network, or delete files. Modifying an existing file requires reading it first in the current process; if the file changes after it was read, writes are rejected until it is read again (new files do not require a prior read).
+File tools only operate inside the configured workspace root; path escapes (including `..`, absolute outside paths, and symlink targets outside the workspace) are rejected by the program even after confirmation. The workspace boundary is an application-level restriction, not an OS sandbox. v3.1 does not execute shell commands, access the network, or delete files. Modifying an existing file requires reading it first in the current process; if the file changes after it was read, writes are rejected until it is read again (new files do not require a prior read).
 
 ### 🧠 Sessions & Context
 
@@ -112,6 +112,7 @@ File tools only operate inside the configured workspace root; path escapes (incl
 - v1.0.0: minimal Agent released on 2026-12-26.
 - v2.0.0: workspace Agent released on 2026-12-26.
 - v3.0.0: memory Agent released on 2026-12-27.
+- v3.1.0: file-tool, approval, CLI, and context-compaction refinements released on 2026-12-27.
 
 See [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1), [ROADMAP v2.0.0](https://github.com/zjykzj/HelloAgent/issues/3), and [ROADMAP v3.0.0](https://github.com/zjykzj/HelloAgent/issues/4).
 
