@@ -1033,6 +1033,45 @@ class TestTerminalApprover:
         approver.approve(_request())
         assert "\033[1;33m允许执行？[y/N]" in tty_out.getvalue()
 
+    def test_bash_confirmation_shows_full_command_and_description(self):
+        command = "echo first\n\necho " + "x" * 500
+        out = io.StringIO()
+        approver = TerminalApprover(input_fn=lambda: "n", output=out)
+        request = ApprovalRequest(
+            tool_name="Bash",
+            summary="运行多行命令",
+            target_path="/ignored/path",
+            preview="should not show",
+            command=command,
+        )
+
+        decision = approver.approve(request)
+
+        assert decision.allowed is False
+        text = out.getvalue()
+        assert "将执行: Bash" in text
+        assert "操作: 运行多行命令" in text
+        assert "命令:\n  echo first\n  \n  echo " in text
+        assert "x" * 500 in text
+        assert "目标:" not in text
+        assert "预览:" not in text
+        assert "不再询问" not in text
+        assert "以后都允许" not in text
+        assert "允许执行？[y/N]（拒绝可输入 n <原因>）" in text
+
+    def test_bash_confirmation_empty_command_placeholder(self):
+        out = io.StringIO()
+        approver = TerminalApprover(input_fn=lambda: "y", output=out)
+        request = ApprovalRequest(
+            tool_name="Bash",
+            summary="执行命令",
+            command="",
+        )
+
+        assert approver.approve(request).allowed is True
+        text = out.getvalue()
+        assert "命令:\n  （空）\n" in text
+
 
 def test_run_chat_confirmation_allow_end_to_end(tmp_path):
     register_workspace_tools(tmp_path)

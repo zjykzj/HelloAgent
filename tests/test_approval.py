@@ -32,6 +32,64 @@ def test_build_request_summary_and_resolved_target(tmp_path):
     assert request.summary == "创建或覆盖文件"
     assert request.target_path == str((tmp_path / "notes" / "todo.md").resolve())
     assert request.arguments == {"path": "notes/todo.md", "content": "x"}
+    assert request.command == ""
+
+
+def test_build_request_bash_uses_full_command_and_description_summary():
+    command = "echo first\n\n" + "x" * 5000 + "\necho last"
+    request = build_approval_request(
+        "Bash",
+        {
+            "command": command,
+            "description": "  运行 命令  ",
+            "timeout": 1500,
+        },
+    )
+    assert request.tool_name == "Bash"
+    assert request.summary == "运行 命令"
+    assert request.command == command
+    assert request.target_path == ""
+    assert request.preview == ""
+    assert request.arguments == {
+        "command": command,
+        "description": "  运行 命令  ",
+        "timeout": 1500,
+    }
+
+
+def test_build_request_bash_default_summary_and_invalid_shapes():
+    assert build_approval_request("Bash", {"command": "ls"}).summary == "执行命令"
+    assert (
+        build_approval_request(
+            "Bash", {"command": "ls", "description": "   "}
+        ).summary
+        == "执行命令"
+    )
+    assert (
+        build_approval_request(
+            "Bash", {"command": "ls", "description": 123}
+        ).summary
+        == "执行命令"
+    )
+    missing = build_approval_request("Bash", {})
+    assert missing.command == ""
+    assert missing.summary == "执行命令"
+    non_string = build_approval_request("Bash", {"command": ["ls"]})
+    assert non_string.command == ""
+
+
+def test_request_approval_forwards_untruncated_bash_command():
+    command = "echo line1\n" + "y" * 4000
+    approver = ScriptedApprover([ApprovalDecision.allow()])
+    decision = request_approval(
+        "Bash",
+        {"command": command, "description": "长命令"},
+        approver=approver,
+    )
+    assert decision.allowed is True
+    assert len(approver.requests) == 1
+    assert approver.requests[0].command == command
+    assert approver.requests[0].summary == "长命令"
 
 
 def test_build_request_edit_summary_and_other_fallback(tmp_path):

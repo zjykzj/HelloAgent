@@ -466,3 +466,213 @@ def test_history_replay_noop_when_not_interactive():
         prompt="❯ ",
     )
     assert out.getvalue() == ""
+
+
+def test_bash_tool_call_header_prefers_description_and_collapses_whitespace():
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(
+        ToolCallStarted(
+            "c1",
+            "Bash",
+            {
+                "command": "pytest -q",
+                "description": "  Run\n  tests\tnow  ",
+            },
+            True,
+        )
+    )
+    assert out.getvalue() == "● Bash(Run tests now)\n"
+
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(
+        ToolCallStarted(
+            "c1",
+            "Bash",
+            {"command": "echo   a\n echo b"},
+            True,
+        )
+    )
+    assert out.getvalue() == "● Bash(echo a echo b)\n"
+
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(ToolCallStarted("c1", "Bash", {}, True))
+    assert out.getvalue() == "● Bash()\n"
+
+
+def test_bash_long_description_is_truncated_in_header():
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    long_description = "描述" * 100
+    renderer.on_event(
+        ToolCallStarted(
+            "c1",
+            "Bash",
+            {"command": "true", "description": long_description},
+            True,
+        )
+    )
+    text = out.getvalue().strip()
+    assert text == "● Bash(" + long_description[:159] + "…)"
+    assert 'command=' not in text
+
+
+def test_bash_success_result_renders_output_details_and_truncation():
+    output = "first line\n" + "\n".join(f"detail {i}" for i in range(7))
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(
+        ToolCallFinished(
+            call_id="c1",
+            name="Bash",
+            arguments={"command": "cmd", "description": "运行"},
+            result=ToolResult.success(
+                output,
+                metadata={
+                    "bash": {
+                        "exit_code": 0,
+                        "timed_out": False,
+                        "truncated": True,
+                        "return_code_interpretation": None,
+                    }
+                },
+            ),
+            approval="approved",
+            duration_seconds=0.05,
+        )
+    )
+    text = out.getvalue()
+    assert "  ⎿ first line（结果已截断） (0.05s)\n" in text
+    assert "    detail 0\n" in text
+    assert "    detail 4\n" in text
+    assert "    detail 5" not in text
+    assert "    … +2 lines\n" in text
+
+
+def test_bash_empty_output_uses_interpretation_or_default():
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(
+        ToolCallFinished(
+            call_id="c1",
+            name="Bash",
+            arguments={"command": "test -f missing"},
+            result=ToolResult.success(
+                "(Bash completed with no output)",
+                metadata={
+                    "bash": {
+                        "return_code_interpretation": "Condition is false",
+                        "truncated": False,
+                    }
+                },
+            ),
+            approval="approved",
+            duration_seconds=0.01,
+        )
+    )
+    assert "  ⎿ Condition is false (0.01s)\n" in out.getvalue()
+
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(
+        ToolCallFinished(
+            call_id="c1",
+            name="Bash",
+            arguments={"command": "true"},
+            result=ToolResult.success("(Bash completed with no output)"),
+            approval="approved",
+            duration_seconds=0.01,
+        )
+    )
+    assert "  ⎿ （无输出） (0.01s)\n" in out.getvalue()
+
+
+def test_bash_failure_renders_multiline_error_and_truncation_marker():
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(
+        ToolCallFinished(
+            call_id="c1",
+            name="Bash",
+            arguments={"command": "cmd"},
+            result=ToolResult.failure(
+                "Exit code 3\nout\nerr",
+                metadata={"bash": {"truncated": True}},
+            ),
+            approval="approved",
+            duration_seconds=0.02,
+        )
+    )
+    text = out.getvalue()
+    assert "  ⎿ ✗ Exit code 3（结果已截断） (0.02s)\n" in text
+    assert "    out\n" in text
+    assert "    err\n" in text
+
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(
+        ToolCallFinished(
+            call_id="c1",
+            name="Bash",
+            arguments={"command": "cmd"},
+            result=ToolResult.failure("Command timed out after 0.1s\npartial"),
+            approval="approved",
+            duration_seconds=0.10,
+        )
+    )
+    text = out.getvalue()
+    assert "  ⎿ ✗ Command timed out after 0.1s (0.10s)\n" in text
+    assert "    partial\n" in text
+
+
+def test_bash_history_replay_uses_description_and_saved_text():
+    messages = [
+        {"role": "user", "content": "跑命令"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "type": "function",
+                    "function": {
+                        "name": "Bash",
+                        "arguments": json.dumps(
+                            {
+                                "command": "echo hola",
+                                "description": "打印问候",
+                            }
+                        ),
+                    },
+                },
+                {
+                    "id": "c2",
+                    "type": "function",
+                    "function": {
+                        "name": "Bash",
+                        "arguments": json.dumps({"command": "false"}),
+                    },
+                },
+            ],
+        },
+        {"role": "tool", "tool_call_id": "c1", "content": "hola"},
+        {
+            "role": "tool",
+            "tool_call_id": "c2",
+            "content": "错误: Exit code 1\nbad",
+        },
+        {"role": "assistant", "content": "结束"},
+    ]
+    renderer, out = make_renderer()
+    renderer.render_history(messages, prompt="❯ ")
+
+    text = out.getvalue()
+    assert "● Bash(打印问候)\n" in text
+    assert "● Bash(false)\n" in text
+    assert "  ⎿ hola\n" in text
+    assert "  ⎿ ✗ Exit code 1\n" in text
+    assert "    bad\n" in text
+    assert "command=" not in text
+    assert "(0.0" not in text

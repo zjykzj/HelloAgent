@@ -33,6 +33,8 @@ ARGS_SUMMARY_MAX_CHARS = 160
 RESULT_MAX_LINES = 5
 DIFF_MAX_LINES = 12
 GENERIC_SUMMARY_MAX_CHARS = 160
+BASH_EMPTY_OUTPUT = "(Bash completed with no output)"
+BASH_NO_OUTPUT_SUMMARY = "（无输出）"
 
 
 class TerminalRenderer:
@@ -96,7 +98,7 @@ class TerminalRenderer:
             )
         elif isinstance(event, ToolCallStarted):
             self._ensure_newline()
-            args = _format_args(event.arguments)
+            args = _format_tool_start_args(event.name, event.arguments)
             line = f"● {event.name}({args})"
             self._write(self._style(line, TOOL_HEADER_COLOR) + "\n")
         elif isinstance(event, ToolCallFinished):
@@ -192,11 +194,13 @@ class TerminalRenderer:
                             if isinstance(parsed, dict):
                                 arguments = parsed
                     self._ensure_newline()
-                    args = _format_args(arguments)
+                    args = _format_tool_start_args(name, arguments)
                     header = f"● {name}({args})"
                     self._write(self._style(header, TOOL_HEADER_COLOR) + "\n")
                     if call_id in results:
-                        result = _parse_tool_result_content(results[call_id])
+                        result = _parse_tool_result_content(
+                            results[call_id], tool_name=name
+                        )
                         lines = _format_tool_result_data(
                             name,
                             arguments,
@@ -277,6 +281,28 @@ def _format_args(arguments: object) -> str:
     return summary
 
 
+def _format_tool_start_args(name: str, arguments: object) -> str:
+    if name == "Bash":
+        return _format_bash_args(arguments)
+    return _format_args(arguments)
+
+
+def _format_bash_args(arguments: object) -> str:
+    if not isinstance(arguments, dict):
+        return ""
+    text = ""
+    description = arguments.get("description")
+    if isinstance(description, str):
+        text = " ".join(description.split())
+    if not text:
+        command = arguments.get("command")
+        if isinstance(command, str):
+            text = " ".join(command.split())
+    if len(text) > ARGS_SUMMARY_MAX_CHARS:
+        text = text[: ARGS_SUMMARY_MAX_CHARS - 1] + "…"
+    return text
+
+
 def _format_tool_result(
     event: ToolCallFinished,
     *,
@@ -308,6 +334,19 @@ def _format_tool_result_data(
     )
     duration_suffix = f" ({duration})" if duration is not None else ""
     if not result.ok:
+        if name == "Bash":
+            summary, details = _summarize_bash_failure(result)
+            if _bash_truncated(result):
+                summary += "（结果已截断）"
+            lines = [
+                _style(
+                    f"{TOOL_RESULT_PREFIX}✗ {summary}{duration_suffix}",
+                    RED,
+                    color,
+                )
+            ]
+            lines.extend(_format_detail_lines(details))
+            return lines
         error = result.error or "工具执行失败"
         return [
             _style(
@@ -358,12 +397,71 @@ def _format_tool_result_data(
             lines.append(f"{DETAIL_PREFIX}… +{remaining} lines")
         return lines
 
+    if name == "Bash" and isinstance(result.data, str):
+        summary, details = _summarize_bash_success(result)
+        if _bash_truncated(result):
+            summary += "（结果已截断）"
+        lines = [f"{TOOL_RESULT_PREFIX}{summary}{duration_suffix}"]
+        lines.extend(_format_detail_lines(details))
+        return lines
+
     summary, details = _summarize_success(name, result.data)
     if result.truncated:
         summary += "（结果已截断）"
     lines = [f"{TOOL_RESULT_PREFIX}{summary}{duration_suffix}"]
     for detail in details[:RESULT_MAX_LINES]:
         lines.append(f"{DETAIL_PREFIX}{detail}")
+    if len(details) > RESULT_MAX_LINES:
+        remaining = len(details) - RESULT_MAX_LINES
+        lines.append(f"{DETAIL_PREFIX}… +{remaining} lines")
+    return lines
+
+
+def _bash_metadata(result: ToolResult) -> dict:
+    metadata = result.metadata
+    if isinstance(metadata, dict):
+        bash = metadata.get("bash")
+        if isinstance(bash, dict):
+            return bash
+    return {}
+
+
+def _bash_truncated(result: ToolResult) -> bool:
+    return bool(_bash_metadata(result).get("truncated")) or bool(
+        result.truncated
+    )
+
+
+def _truncate_summary_line(text: str) -> str:
+    if len(text) > GENERIC_SUMMARY_MAX_CHARS:
+        return text[: GENERIC_SUMMARY_MAX_CHARS - 1] + "…"
+    return text
+
+
+def _summarize_bash_success(result: ToolResult) -> tuple[str, list[str]]:
+    data = result.data if isinstance(result.data, str) else ""
+    metadata = _bash_metadata(result)
+    if data == "" or data == BASH_EMPTY_OUTPUT:
+        interpretation = metadata.get("return_code_interpretation")
+        if isinstance(interpretation, str) and interpretation:
+            return interpretation, []
+        return BASH_NO_OUTPUT_SUMMARY, []
+    lines = data.splitlines()
+    if not lines:
+        return BASH_NO_OUTPUT_SUMMARY, []
+    return _truncate_summary_line(lines[0]), lines[1:]
+
+
+def _summarize_bash_failure(result: ToolResult) -> tuple[str, list[str]]:
+    error = result.error or "工具执行失败"
+    lines = error.splitlines()
+    if not lines:
+        return "工具执行失败", []
+    return _truncate_summary_line(lines[0]), lines[1:]
+
+
+def _format_detail_lines(details: list[str]) -> list[str]:
+    lines = [f"{DETAIL_PREFIX}{detail}" for detail in details[:RESULT_MAX_LINES]]
     if len(details) > RESULT_MAX_LINES:
         remaining = len(details) - RESULT_MAX_LINES
         lines.append(f"{DETAIL_PREFIX}… +{remaining} lines")
@@ -403,7 +501,9 @@ def _diff_info(
     return None
 
 
-def _parse_tool_result_content(content: object) -> ToolResult:
+def _parse_tool_result_content(
+    content: object, *, tool_name: str = ""
+) -> ToolResult:
     if not isinstance(content, str):
         return ToolResult.failure("工具结果格式无效")
     truncated = False
@@ -415,6 +515,8 @@ def _parse_tool_result_content(content: object) -> ToolResult:
             content[len("错误: ") :],
             truncated=truncated,
         )
+    if tool_name == "Bash":
+        return ToolResult.success(content, truncated=truncated)
     try:
         data = json.loads(content)
     except (json.JSONDecodeError, TypeError):

@@ -40,11 +40,22 @@ class TerminalApprover:
     def approve(self, request: ApprovalRequest) -> ApprovalDecision:
         out = sys.stdout if self._output is None else self._output
         lines = [f"将执行: {request.tool_name}", f"操作: {request.summary}"]
-        if request.target_path:
-            lines.append(f"目标: {request.target_path}")
-        if request.preview:
-            lines.append("预览:")
-            lines.extend(f"  {line}" for line in request.preview.splitlines())
+        if request.tool_name == "Bash":
+            lines.append("命令:")
+            if request.command == "":
+                lines.append("  （空）")
+            else:
+                lines.extend(
+                    f"  {line}" for line in request.command.split("\n")
+                )
+        else:
+            if request.target_path:
+                lines.append(f"目标: {request.target_path}")
+            if request.preview:
+                lines.append("预览:")
+                lines.extend(
+                    f"  {line}" for line in request.preview.splitlines()
+                )
         prompt = style(
             "允许执行？[y/N]（拒绝可输入 n <原因>） ",
             CONFIRM_COLOR,

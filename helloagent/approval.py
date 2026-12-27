@@ -12,7 +12,14 @@ _TOOL_SUMMARIES = {
 PREVIEW_MAX_CHARS = 160
 
 
-def _summary_for(tool_name: str) -> str:
+def _summary_for(tool_name: str, arguments: dict[str, Any]) -> str:
+    if tool_name == "Bash":
+        description = arguments.get("description")
+        if isinstance(description, str):
+            stripped = description.strip()
+            if stripped:
+                return stripped
+        return "执行命令"
     return _TOOL_SUMMARIES.get(tool_name, f"调用工具 {tool_name}")
 
 
@@ -51,6 +58,7 @@ class ApprovalRequest:
     target_path: str = ""
     arguments: dict[str, Any] = field(default_factory=dict)
     preview: str = ""
+    command: str = ""
 
 
 @dataclass(frozen=True)
@@ -84,6 +92,19 @@ def build_approval_request(
 ) -> ApprovalRequest:
     """把工具调用整理成供使用者查看的确认请求。"""
     arguments_copy = dict(arguments)
+    summary = _summary_for(tool_name, arguments_copy)
+    if tool_name == "Bash":
+        raw_command = arguments_copy.get("command")
+        command = raw_command if isinstance(raw_command, str) else ""
+        return ApprovalRequest(
+            tool_name=tool_name,
+            summary=summary,
+            target_path="",
+            arguments=arguments_copy,
+            preview="",
+            command=command,
+        )
+
     raw_path = arguments_copy.get("path")
     target_path = ""
     if isinstance(raw_path, str) and raw_path.strip():
@@ -99,7 +120,7 @@ def build_approval_request(
             target_path = raw_path
     return ApprovalRequest(
         tool_name=tool_name,
-        summary=_summary_for(tool_name),
+        summary=summary,
         target_path=target_path,
         arguments=arguments_copy,
         preview=_build_preview(tool_name, arguments_copy),
