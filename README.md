@@ -140,7 +140,7 @@ File tools only operate inside the configured workspace root; path escapes (incl
 - v3.0.0: memory Agent released on 2026-12-27.
 - v3.1.0: file-tool, approval, CLI, and context-compaction refinements released on 2026-12-27.
 - v3.2.0: terminal process rendering, Markdown, streaming events, and degradation released on 2026-12-27 (same Agent capability boundary as v3.x).
-- v4.0.0: executable command Agent with Claude Code-aligned `Bash` implemented on main; awaiting manual review and release.
+- v4.0.0: executable command Agent with Claude Code-aligned `Bash`, session cwd persistence, user shell mode, and Claude Code-style interactive transcript layout released on 2026-12-27.
 
 See [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1), [ROADMAP v2.0.0](https://github.com/zjykzj/HelloAgent/issues/3), [ROADMAP v3.0.0](https://github.com/zjykzj/HelloAgent/issues/4), and [ROADMAP v4.0.0](https://github.com/zjykzj/HelloAgent/issues/5).
 

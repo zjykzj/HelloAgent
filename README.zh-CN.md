@@ -140,7 +140,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 - v3.0.0：有记忆的 Agent，已于 2026-12-27 发布。
 - v3.1.0：文件工具、审批体验、CLI 与上下文压缩增强，已于 2026-12-27 发布。
 - v3.2.0：终端过程渲染、Markdown、流式事件与降级，已于 2026-12-27 发布（与 v3.x 能力边界一致）。
-- v4.0.0：可执行命令的 Agent，`Bash` 对齐实现已在 main 完成，等待人工确认与发布。
+- v4.0.0：可执行命令的 Agent，新增 Claude Code 对齐的 `Bash` 命令执行、会话工作目录持久化、用户 shell mode 与 Claude Code 风格交互排版，已于 2026-12-27 发布。
 
 检查点见 [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1)、[ROADMAP v2.0.0](https://github.com/zjykzj/HelloAgent/issues/3)、[ROADMAP v3.0.0](https://github.com/zjykzj/HelloAgent/issues/4) 与 [ROADMAP v4.0.0](https://github.com/zjykzj/HelloAgent/issues/5)。
 

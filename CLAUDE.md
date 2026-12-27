@@ -36,7 +36,7 @@ v4.0 在保留上述能力的基础上新增与 Claude Code `Bash` 操作语义�
 - 启动装配:`helloagent/startup.py` 注册工作区文件工具与 `Bash` 命令工具(注入固定工作区、净化后环境与执行策略)、创建客户端/上下文管理/Agent、注入确认器与初始历史;会话选择、加载与保存由 CLI 通过会话存储完成;
 - 假 LLM(含流式) / 假确认器 / 假摘要器 / 渲染器与 Markdown 单元测试,以及基于临时工作区与轻量本地命令的确定性命令执行测试。
 
-当前进度与路线见 `docs/handbook/capabilities.md` 与本地 `PLANS/ROADMAP_FUTURE.md`;历史进度见 GitHub issues #1、#3、#4,v4.0 开发检查点见 GitHub issue #5 (`ROADMAP v4.0.0`);架构原理与决策记录见 `specs/architecture.md`;学习文档见 `docs/build-agent/`,能力与使用文档见 `docs/handbook/`。
+当前进度与路线见 `docs/handbook/capabilities.md` 与本地 `PLANS/ROADMAP_FUTURE.md`;历史进度见 GitHub issues #1、#3、#4,v4.0 检查点见 GitHub issue #5 (`ROADMAP v4.0.0`,已关闭);架构原理与决策记录见 `specs/architecture.md`;学习文档见 `docs/build-agent/`,能力与使用文档见 `docs/handbook/`。
 
 ## Specifications
 
