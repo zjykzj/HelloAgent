@@ -1,11 +1,13 @@
 """工作区文件工具：只读工具与需要确认的写入工具。"""
 from __future__ import annotations
 
+import fnmatch
 import os
+import re
 import secrets
 import stat
 from functools import partial
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Callable
 
 from tools.paths import WorkspacePathError, resolve_workspace_path
@@ -21,8 +23,8 @@ MAX_SEARCH_LINE_CHARS = 200
 LIST_FILES_SPEC = ToolSpec(
     name="list_files",
     description=(
-        "列出工作区内某个目录的直接内容。需要查看工作区里有哪些文件或子目录时使用；"
-        "只读操作，无需确认。"
+        "列出工作区内某个目录的内容，可按通配符过滤并可选递归子目录。"
+        "需要查看工作区里有哪些文件或子目录时使用；只读操作，无需确认。"
     ),
     parameters={
         "type": "object",
@@ -30,6 +32,14 @@ LIST_FILES_SPEC = ToolSpec(
             "path": {
                 "type": "string",
                 "description": "工作区内的目录路径，默认为当前工作区根目录（.）",
+            },
+            "recursive": {
+                "type": "boolean",
+                "description": "是否递归列出子目录中的条目，默认 false",
+            },
+            "pattern": {
+                "type": "string",
+                "description": "可选 glob 通配符，按名称或相对工作区路径匹配条目",
             },
         },
         "required": [],
@@ -39,8 +49,8 @@ LIST_FILES_SPEC = ToolSpec(
 READ_FILE_SPEC = ToolSpec(
     name="read_file",
     description=(
-        "读取工作区内某个文件的指定行范围。需要查看文件内容时使用；"
-        "只读操作，无需确认。"
+        "读取工作区内某个文件的指定行范围并返回行号信息。"
+        "需要查看文件内容时使用；只读操作，无需确认。"
     ),
     parameters={
         "type": "object",
@@ -68,15 +78,15 @@ READ_FILE_SPEC = ToolSpec(
 SEARCH_TEXT_SPEC = ToolSpec(
     name="search_text",
     description=(
-        "在工作区内的文件或目录中按字面子串搜索文本。需要查找某个词出现在哪里时使用；"
-        "只读操作，无需确认。"
+        "在工作区内的文件或目录中搜索文本，支持字面或正则匹配以及按路径通配符过滤。"
+        "需要查找某个词或模式出现在哪里时使用；只读操作，无需确认。"
     ),
     parameters={
         "type": "object",
         "properties": {
             "pattern": {
                 "type": "string",
-                "description": "要搜索的文字（按字面匹配）",
+                "description": "要搜索的文字或正则表达式（regex=true 时）",
             },
             "path": {
                 "type": "string",
@@ -88,6 +98,14 @@ SEARCH_TEXT_SPEC = ToolSpec(
                     f"最多返回的匹配数量，默认 {DEFAULT_SEARCH_MATCHES}，"
                     f"不超过 {MAX_SEARCH_MATCHES}"
                 ),
+            },
+            "regex": {
+                "type": "boolean",
+                "description": "是否按 Python 正则表达式匹配，默认 false（字面匹配）",
+            },
+            "path_pattern": {
+                "type": "string",
+                "description": "可选 glob 通配符，只搜索名称或相对路径匹配的文件",
             },
         },
         "required": ["pattern"],
@@ -157,6 +175,15 @@ def _display_path(root: Path, target: Path) -> str:
     return relative.as_posix() or "."
 
 
+def _matches_pattern(pattern: str, name: str, relative_path: str) -> bool:
+    if fnmatch.fnmatchcase(name, pattern):
+        return True
+    try:
+        return PurePosixPath(relative_path).match(pattern)
+    except ValueError:
+        return False
+
+
 def _atomic_write_text(target: Path, content: str) -> None:
     """同目录临时文件 + os.replace 原子写回，失败时清理临时文件。"""
     temp_path: Path | None = None
@@ -187,9 +214,20 @@ def _atomic_write_text(target: Path, content: str) -> None:
         raise
 
 
-def list_files(workspace_root: Path, path: str = ".") -> ToolResult:
-    """列出工作区内某个目录的直接子项。"""
+def list_files(
+    workspace_root: Path,
+    path: str = ".",
+    recursive: bool = False,
+    pattern: str | None = None,
+) -> ToolResult:
+    """列出工作区内某个目录的内容（可选递归与通配符过滤）。"""
     root = Path(workspace_root).resolve()
+    if not isinstance(recursive, bool):
+        return ToolResult.failure("参数错误: recursive 必须是布尔值")
+    if pattern is not None and (
+        not isinstance(pattern, str) or not pattern
+    ):
+        return ToolResult.failure("参数错误: pattern 必须是非空字符串")
     try:
         target = resolve_workspace_path(root, path)
     except WorkspacePathError as exc:
@@ -200,15 +238,38 @@ def list_files(workspace_root: Path, path: str = ".") -> ToolResult:
     if not target.is_dir():
         return ToolResult.failure(f"列出失败: 不是目录: {path}")
 
+    items: list[dict] = []
     try:
-        entries = sorted(target.iterdir(), key=lambda entry: entry.name)
-        items = [
-            {
-                "name": entry.name,
-                "type": "directory" if entry.is_dir() else "file",
-            }
-            for entry in entries
-        ]
+        if recursive:
+            candidates: list[Path] = []
+            for dirpath, dirnames, filenames in os.walk(
+                target, followlinks=False
+            ):
+                dirnames.sort()
+                for name in sorted([*dirnames, *filenames]):
+                    candidates.append(Path(dirpath) / name)
+        else:
+            candidates = sorted(
+                target.iterdir(), key=lambda entry: entry.name
+            )
+        for candidate in candidates:
+            try:
+                resolved = resolve_workspace_path(root, str(candidate))
+            except WorkspacePathError:
+                continue
+            relative = _display_path(root, resolved)
+            if pattern is not None and not _matches_pattern(
+                pattern, candidate.name, relative
+            ):
+                continue
+            items.append(
+                {
+                    "name": candidate.name,
+                    "path": relative,
+                    "type": "directory" if resolved.is_dir() else "file",
+                }
+            )
+        items.sort(key=lambda item: item["path"])
     except OSError as exc:
         return ToolResult.failure(f"列出失败: {exc}")
     return ToolResult.success({"entries": items})
@@ -257,6 +318,7 @@ def read_file(
                 "total_lines": 0,
                 "has_more": False,
                 "content": "",
+                "lines": [],
             }
         )
     if start_line > total_lines:
@@ -275,6 +337,10 @@ def read_file(
             "total_lines": total_lines,
             "has_more": end_index < total_lines,
             "content": "\n".join(selected),
+            "lines": [
+                {"line": start_line + offset, "text": line}
+                for offset, line in enumerate(selected)
+            ],
         }
     )
 
@@ -284,8 +350,10 @@ def search_text(
     pattern: str,
     path: str = ".",
     max_matches: int = DEFAULT_SEARCH_MATCHES,
+    regex: bool = False,
+    path_pattern: str | None = None,
 ) -> ToolResult:
-    """在工作区文件内按字面子串搜索匹配行。"""
+    """在工作区文件内按字面或正则搜索匹配行（支持路径通配符过滤）。"""
     root = Path(workspace_root).resolve()
     if not isinstance(pattern, str) or not pattern:
         return ToolResult.failure("参数错误: pattern 必须是非空字符串")
@@ -293,6 +361,18 @@ def search_text(
         return ToolResult.failure(
             f"参数错误: max_matches 必须是 1 到 {MAX_SEARCH_MATCHES} 之间的整数"
         )
+    if not isinstance(regex, bool):
+        return ToolResult.failure("参数错误: regex 必须是布尔值")
+    if path_pattern is not None and (
+        not isinstance(path_pattern, str) or not path_pattern
+    ):
+        return ToolResult.failure("参数错误: path_pattern 必须是非空字符串")
+    compiled = None
+    if regex:
+        try:
+            compiled = re.compile(pattern)
+        except re.error as exc:
+            return ToolResult.failure(f"参数错误: 无效的正则表达式: {exc}")
     try:
         target = resolve_workspace_path(root, path)
     except WorkspacePathError as exc:
@@ -321,15 +401,25 @@ def search_text(
     matches: list[dict] = []
     has_more = False
     for file_path in files:
+        relative = _display_path(root, file_path)
+        if path_pattern is not None and not _matches_pattern(
+            path_pattern, file_path.name, relative
+        ):
+            continue
         try:
             text = file_path.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
             continue
         for line_no, line in enumerate(text.splitlines(), start=1):
-            if pattern in line:
+            matched = (
+                compiled.search(line) is not None
+                if compiled is not None
+                else pattern in line
+            )
+            if matched:
                 matches.append(
                     {
-                        "path": _display_path(root, file_path),
+                        "path": relative,
                         "line": line_no,
                         "text": line[:MAX_SEARCH_LINE_CHARS],
                     }

@@ -88,9 +88,9 @@ Interactive commands: `/help`, `/status`, `/compact` (manual context compaction)
 
 | Tool | Purpose | Confirmation |
 |---|---|---|
-| `list_files` | List entries in a workspace directory | No |
-| `read_file` | Read a line range of a workspace file | No |
-| `search_text` | Search literal text in workspace files | No |
+| `list_files` | List workspace entries (optionally recursive and glob-filtered) | No |
+| `read_file` | Read a line range with line-numbered results | No |
+| `search_text` | Search workspace files by literal or regex, with path glob filtering | No |
 | `write_file` | Create or overwrite a workspace file | Yes |
 | `edit_file` | Replace a unique literal match in a workspace file | Yes |
 | `count_words` | Count the words in a given text | No |

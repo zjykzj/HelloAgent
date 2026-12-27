@@ -303,10 +303,10 @@ notes/todo.md 的内容是...
 
 | 工具 | 需要确认 | 参数 | 行为 |
 |---|---|---|---|
-| `list_files` | 否 | `path`（可选，默认 `.`） | 列出工作区目录的直接子项，按名称排序 |
-| `read_file` | 否 | `path`，`start_line`（默认 1），`max_lines`（默认 200，最大 500） | 读取指定行范围；返回 `content`、`start_line`、`end_line`、`total_lines`、`has_more` |
-| `search_text` | 否 | `pattern`，`path`（可选），`max_matches`（默认 50，最大 200） | 在工作区文件内按字面子串搜索；返回匹配的文件、行号、文本片段与 `has_more` |
-| `write_file` | 是 | `path`，`content` | 在工作区内创建或覆盖文件；必要时创建父目录；以 UTF-8 写入 |
+| `list_files` | 否 | `path`（可选，默认 `.`），`recursive`（可选，默认 false），`pattern`（可选 glob） | 列出工作区目录内容，可按名称/相对路径通配符过滤并递归子目录，返回名称、相对路径与类型 |
+| `read_file` | 否 | `path`，`start_line`（默认 1），`max_lines`（默认 200，最大 500） | 读取指定行范围；返回 `content`、带行号的 `lines`、`start_line`、`end_line`、`total_lines`、`has_more` |
+| `search_text` | 否 | `pattern`，`path`（可选），`max_matches`（默认 50，最大 200），`regex`（可选，默认 false），`path_pattern`（可选 glob） | 在工作区文件内按字面或正则搜索，可按路径通配符过滤；返回匹配的文件、行号、文本片段与 `has_more` |
+| `write_file` | 是 | `path`，`content` | 在工作区内创建或覆盖文件；必要时创建父目录；以 UTF-8 原子写入 |
 | `edit_file` | 是 | `path`，`old_text`，`new_text` | 仅当 `old_text` 非空且在文件中精确出现一次时替换；匹配 0 次或多次都返回失败且不修改文件 |
 
 ### 4.2 保留工具：`count_words`

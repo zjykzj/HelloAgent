@@ -88,9 +88,9 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 
 | 工具 | 用途 | 需要确认 |
 |---|---|---|
-| `list_files` | 列出工作区内某个目录的内容 | 否 |
-| `read_file` | 按行范围读取工作区文件 | 否 |
-| `search_text` | 在工作区文件中按字面搜索文本 | 否 |
+| `list_files` | 列出工作区目录内容（支持递归与通配符过滤） | 否 |
+| `read_file` | 按行范围读取工作区文件并返回行号 | 否 |
+| `search_text` | 按字面或正则搜索工作区文件，可按路径通配符过滤 | 否 |
 | `write_file` | 在工作区内创建或覆盖文件 | 是 |
 | `edit_file` | 按唯一原文匹配替换工作区文件内容 | 是 |
 | `count_words` | 统计给定文本中的单词数量 | 否 |

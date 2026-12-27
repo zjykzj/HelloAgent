@@ -1,6 +1,6 @@
 # Module Spec: 内置工具契约（v2.0 工具集）
 
-> **Version:** v3.1 | **Last Updated:** 2026-12-27
+> **Version:** v3.2 | **Last Updated:** 2026-12-27
 
 ## 1. 范围
 
@@ -8,9 +8,9 @@ v2.0 的内置工具位于 `tools/`，包括工作区文件工具与保留的纯
 
 | 工具 | 用途 | `requires_approval` |
 |---|---|---|
-| `list_files` | 列出工作区内目录内容 | `False` |
-| `read_file` | 按行范围读取工作区文件 | `False` |
-| `search_text` | 在工作区文件内搜索文本 | `False` |
+| `list_files` | 列出工作区内目录内容（支持递归与通配符过滤） | `False` |
+| `read_file` | 按行范围读取工作区文件并返回行号信息 | `False` |
+| `search_text` | 在工作区文件内搜索文本（支持字面/正则与路径过滤） | `False` |
 | `write_file` | 在工作区内创建或覆盖文件 | `True` |
 | `edit_file` | 按精确原文替换工作区文件中的文本 | `True` |
 | `count_words` | 统计给定文本中的单词数量 | `False` |
@@ -46,12 +46,18 @@ v2.0 的内置工具位于 `tools/`，包括工作区文件工具与保留的纯
 | 参数 | 类型 | 必填 | 默认 | 说明 |
 |---|---|---|---|---|
 | path | str | 否 | `"."` | 工作区内的目录路径 |
+| recursive | bool | 否 | `False` | 是否递归列出子目录中的条目 |
+| pattern | str | 否 | 无 | 可选 glob 通配符，按条目名称或相对工作区路径（POSIX）匹配 |
 
 行为：
 
 - 解析并检查工作区路径；不存在返回 `ToolResult.failure("列出失败: 路径不存在: <path>")`；不是目录返回 `"列出失败: 不是目录: <path>"`；
-- 返回按名称排序的直接子项：`data={"entries": [{"name": str, "type": "directory" | "file"}]}`；
-- 读取目录失败返回 `"列出失败: <原因>"`；不递归遍历。
+- `recursive` 不是布尔值或 `pattern` 不是非空字符串（如提供）时返回 `参数错误:`；
+- 返回 `data={"entries": [{"name": str, "path": str, "type": "directory" | "file"}]}`：
+  - `name` 为条目自身名称，`path` 为相对工作区的 POSIX 路径；
+  - 默认只列直接子项，按 `path` 升序排序；`recursive=True` 时递归遍历目录且不跟随符号链接，跳过指向工作区外的条目；
+  - 提供 `pattern` 时只保留名称或相对路径匹配该通配符的条目（大小写敏感、按路径层级匹配，`*` 不跨越 `/`）；
+- 读取目录失败返回 `"列出失败: <原因>"`。
 
 ### 3.2 read_file
 
@@ -67,11 +73,12 @@ v2.0 的内置工具位于 `tools/`，包括工作区文件工具与保留的纯
 
 - `start_line`、`max_lines` 必须是正整数（布尔值不算整数）；`max_lines > 500` 返回 `参数错误:`；
 - 路径越界、不存在、不是文件（`"读取失败: 不是文件: <path>"`）、不是 UTF-8 文本（`"读取失败: 文件不是 UTF-8 文本"`）或读取失败均返回失败结果，错误信息以 `"读取失败:"` 开头（路径越界保持 `"路径超出工作区:"`）；
-- 文件为空且 `start_line == 1` 时返回空 `content`、`total_lines=0`、`end_line=0`、`has_more=False`；
+- 文件为空且 `start_line == 1` 时返回空 `content`、`total_lines=0`、`end_line=0`、`has_more=False`、`lines=[]`；
 - `start_line` 超过文件总行数时返回 `"读取失败: 起始行超出文件范围（共 <N> 行）"`；
-- 成功返回 `data={"path": str, "start_line": int, "end_line": int, "total_lines": int, "has_more": bool, "content": str}`：
+- 成功返回 `data={"path": str, "start_line": int, "end_line": int, "total_lines": int, "has_more": bool, "content": str, "lines": [{"line": int, "text": str}]}`：
   - `path` 为相对工作区的 POSIX 路径；
   - `content` 为选中行以 `"\n"` 连接；
+  - `lines` 按顺序列出选中行及其从 1 开始的文件内行号；
   - 当 `end_line < total_lines` 时 `has_more=True`，可用后续 `start_line` 继续读取；
 - 结果总长度仍受网关 `MAX_RESULT_CHARS` 截断约束。
 
@@ -81,16 +88,19 @@ v2.0 的内置工具位于 `tools/`，包括工作区文件工具与保留的纯
 
 | 参数 | 类型 | 必填 | 默认 | 说明 |
 |---|---|---|---|---|
-| pattern | str | 是 | — | 要搜索的文字，按字面子串匹配 |
+| pattern | str | 是 | — | 要搜索的文字；默认按字面子串匹配，`regex=True` 时按正则表达式匹配 |
 | path | str | 否 | `"."` | 工作区内的文件或目录路径 |
 | max_matches | int | 否 | `50` | 最多返回的匹配数量，不得超过 200 |
+| regex | bool | 否 | `False` | 是否将 `pattern` 作为 Python 正则表达式解释 |
+| path_pattern | str | 否 | 无 | 可选 glob 通配符（大小写敏感、按路径层级匹配），只搜索文件名或相对工作区路径匹配的文件 |
 
 行为：
 
-- `pattern` 必须是非空字符串，否则返回 `参数错误:`；`max_matches` 必须是正整数且不超过 200，否则返回 `参数错误:`；
+- `pattern` 必须是非空字符串，否则返回 `参数错误:`；`max_matches` 必须是正整数且不超过 200，否则返回 `参数错误:`；`regex` 不是布尔值或 `path_pattern` 不是非空字符串（如提供）时返回 `参数错误:`；
+- `regex=True` 且表达式非法时返回 `"参数错误: 无效的正则表达式: <原因>"`；
 - 路径越界返回 `"路径超出工作区:"`；不存在返回 `"搜索失败: 路径不存在: <path>"`；既不是文件也不是目录返回 `"搜索失败: 路径不是文件或目录: <path>"`；
-- 目录搜索递归遍历工作区内文件，不跟随指向工作区外的符号链接；无法读取或不是 UTF-8 文本的文件跳过；
-- 每行按字面子串匹配，`text` 截断为最多 200 个字符；
+- 目录搜索递归遍历工作区内文件，不跟随指向工作区外的符号链接；无法读取或不是 UTF-8 文本的文件跳过；提供 `path_pattern` 时只搜索匹配的文件；
+- 每行按字面子串或正则匹配，`text` 截断为最多 200 个字符；
 - 成功返回 `data={"matches": [{"path": str, "line": int, "text": str}], "has_more": bool}`：
   - `path` 为相对工作区的 POSIX 路径，按文件路径与行号排序；
   - `has_more=True` 表示因达到 `max_matches` 上限而提前停止搜索。

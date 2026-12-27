@@ -119,9 +119,9 @@ class TestListFiles:
         assert result.ok
         assert result.data == {
             "entries": [
-                {"name": "a.txt", "type": "file"},
-                {"name": "b.txt", "type": "file"},
-                {"name": "notes", "type": "directory"},
+                {"name": "a.txt", "path": "a.txt", "type": "file"},
+                {"name": "b.txt", "path": "b.txt", "type": "file"},
+                {"name": "notes", "path": "notes", "type": "directory"},
             ]
         }
 
@@ -130,7 +130,46 @@ class TestListFiles:
         (workspace / "notes" / "todo.md").write_text("x", encoding="utf-8")
         result = list_files(workspace, "notes")
         assert result.ok
-        assert result.data["entries"] == [{"name": "todo.md", "type": "file"}]
+        assert result.data["entries"] == [
+            {"name": "todo.md", "path": "notes/todo.md", "type": "file"}
+        ]
+
+    def test_recursive_and_pattern_filtering(self, workspace):
+        (workspace / "a.txt").write_text("a", encoding="utf-8")
+        (workspace / "sub").mkdir()
+        (workspace / "sub" / "b.py").write_text("b", encoding="utf-8")
+        (workspace / "sub" / "nested").mkdir()
+        (workspace / "sub" / "nested" / "c.py").write_text(
+            "c", encoding="utf-8"
+        )
+
+        recursive = list_files(workspace, recursive=True)
+        assert recursive.ok
+        assert [entry["path"] for entry in recursive.data["entries"]] == [
+            "a.txt",
+            "sub",
+            "sub/b.py",
+            "sub/nested",
+            "sub/nested/c.py",
+        ]
+
+        filtered = list_files(workspace, recursive=True, pattern="*.py")
+        assert [entry["path"] for entry in filtered.data["entries"]] == [
+            "sub/b.py",
+            "sub/nested/c.py",
+        ]
+
+        nested = list_files(workspace, recursive=True, pattern="sub/*.py")
+        assert [entry["path"] for entry in nested.data["entries"]] == [
+            "sub/b.py"
+        ]
+
+    def test_invalid_recursive_or_pattern(self, workspace):
+        assert list_files(workspace, recursive="yes").error.startswith(
+            "参数错误:"
+        )
+        assert list_files(workspace, pattern="").error.startswith("参数错误:")
+        assert list_files(workspace, pattern=123).error.startswith("参数错误:")
 
     def test_missing_or_non_directory_failure(self, workspace):
         missing = list_files(workspace, "missing")
@@ -168,6 +207,10 @@ class TestReadFile:
             "total_lines": 5,
             "has_more": True,
             "content": "two\nthree",
+            "lines": [
+                {"line": 2, "text": "two"},
+                {"line": 3, "text": "three"},
+            ],
         }
 
     def test_reads_to_end(self, workspace):
@@ -186,6 +229,7 @@ class TestReadFile:
         assert result.data["total_lines"] == 0
         assert result.data["end_line"] == 0
         assert result.data["has_more"] is False
+        assert result.data["lines"] == []
         assert not read_file(workspace, "empty.txt", start_line=2).ok
 
     def test_start_line_out_of_range(self, workspace):
@@ -270,6 +314,33 @@ class TestSearchText:
         assert search_text(
             workspace, "x", max_matches=MAX_SEARCH_MATCHES + 1
         ).error.startswith("参数错误:")
+
+    def test_regex_search_and_path_pattern(self, workspace):
+        (workspace / "a.py").write_text("foo123\n", encoding="utf-8")
+        (workspace / "a.txt").write_text("foo999\n", encoding="utf-8")
+        (workspace / "sub").mkdir()
+        (workspace / "sub" / "b.py").write_text("no match\n", encoding="utf-8")
+
+        result = search_text(
+            workspace, r"foo\d+", regex=True, path_pattern="*.py"
+        )
+
+        assert result.ok
+        assert result.data["matches"] == [
+            {"path": "a.py", "line": 1, "text": "foo123"}
+        ]
+
+    def test_invalid_regex_or_flags(self, workspace):
+        (workspace / "a.txt").write_text("x", encoding="utf-8")
+        invalid = search_text(workspace, "[", regex=True)
+        assert not invalid.ok
+        assert invalid.error.startswith("参数错误: 无效的正则表达式:")
+        assert search_text(workspace, "x", regex="yes").error.startswith(
+            "参数错误:"
+        )
+        assert search_text(workspace, "x", path_pattern="").error.startswith(
+            "参数错误:"
+        )
 
     def test_missing_and_non_file_or_dir(self, workspace):
         assert search_text(workspace, "x", path="missing").error.startswith(
