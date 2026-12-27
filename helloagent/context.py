@@ -237,8 +237,17 @@ class ContextManager:
             tool_list,
         )
 
-    def compact(self, messages: Sequence[dict]) -> CompactionState:
+    def compact(
+        self,
+        messages: Sequence[dict],
+        *,
+        instructions: str | None = None,
+    ) -> CompactionState:
         """手动把当前剩余对话压缩进新的检查点；失败时不改变已有检查点。"""
+        if instructions is not None:
+            if not isinstance(instructions, str):
+                raise ValueError("instructions 必须是字符串或 None")
+            instructions = instructions.strip() or None
         message_list = [copy.deepcopy(message) for message in messages]
         covered = (
             self._compaction.covered_message_count
@@ -259,7 +268,10 @@ class ContextManager:
             raise CompactionError("当前没有可用的摘要器")
         try:
             summary = self._summarize_units_flat(
-                previous_summary, active, split_groups=True
+                previous_summary,
+                active,
+                split_groups=True,
+                instructions=instructions,
             )
         except Exception as exc:
             raise CompactionError(f"压缩失败: {exc}") from exc
@@ -370,6 +382,7 @@ class ContextManager:
         messages: list[dict],
         *,
         split_groups: bool = False,
+        instructions: str | None = None,
     ) -> str:
         summary = previous_summary
         if split_groups:
@@ -379,17 +392,23 @@ class ContextManager:
         pending: list[list[dict]] = []
         for unit in units:
             candidate = [*pending, unit]
-            request = _build_summary_request(summary, candidate)
+            request = _build_summary_request(
+                summary, candidate, instructions=instructions
+            )
             if pending and estimate_payload_tokens(request, []) > self._max_tokens:
                 summary = self._call_summarizer(
-                    _build_summary_request(summary, pending)
+                    _build_summary_request(
+                        summary, pending, instructions=instructions
+                    )
                 )
                 pending = [unit]
             else:
                 pending = candidate
         if pending:
             summary = self._call_summarizer(
-                _build_summary_request(summary, pending)
+                _build_summary_request(
+                    summary, pending, instructions=instructions
+                )
             )
         return summary
 
@@ -459,18 +478,20 @@ def _split_groups(messages: list[dict]) -> list[list[dict]]:
 def _build_summary_request(
     previous_summary: str,
     units: list[list[dict]],
+    *,
+    instructions: str | None = None,
 ) -> list[dict]:
     serialized = json.dumps(
         [message for unit in units for message in unit],
         ensure_ascii=False,
     )
+    parts: list[str] = []
+    if instructions:
+        parts.append(f"压缩要求:\n{instructions}\n\n")
     if previous_summary.strip():
-        content = (
-            f"已有摘要:\n{previous_summary}\n\n"
-            f"需要压缩的对话:\n{serialized}"
-        )
-    else:
-        content = f"需要压缩的对话:\n{serialized}"
+        parts.append(f"已有摘要:\n{previous_summary}\n\n")
+    parts.append(f"需要压缩的对话:\n{serialized}")
+    content = "".join(parts)
     return [
         {"role": "system", "content": SUMMARY_SYSTEM_PROMPT},
         {"role": "user", "content": content},

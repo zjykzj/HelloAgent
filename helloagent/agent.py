@@ -203,12 +203,16 @@ class Agent:
         """返回当前会话的压缩检查点，供持久化保存。"""
         return getattr(self._context_manager, "compaction", None)
 
-    def compact(self) -> ContextUsage | None:
+    def compact(self, instructions: str | None = None) -> ContextUsage | None:
         """手动压缩当前完整对话并刷新上下文用量。"""
+        if instructions is not None:
+            if not isinstance(instructions, str):
+                raise ValueError("instructions 必须是字符串或 None")
+            instructions = instructions.strip() or None
         compact_fn = getattr(self._context_manager, "compact", None)
         if not callable(compact_fn):
             raise ValueError("当前上下文管理不支持手动压缩")
-        compact_fn(self._history[1:])
+        compact_fn(self._history[1:], instructions=instructions)
         self._context_manager.build(
             system_prompt=self._system_prompt,
             messages=self._history[1:],

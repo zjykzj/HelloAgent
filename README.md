@@ -82,7 +82,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 Run `python -m helloagent --continue` to continue this conversation. Resuming, continuing, or forking replays the prior conversation in the same format as an uninterrupted session — user messages with the prompt marker and final assistant replies only, without banners, role labels, tool-call lines, or compaction summaries. Different workspaces keep separate session directories; a session file is bound to its workspace, and a mismatched or corrupt file is rejected with a clear error.
 
 Read/list/search tools run automatically; create/overwrite/replace tools always ask for confirmation, show a short content or edit preview, and default to deny. Only an explicit `y` or `yes` allows a write; answering `n <reason>` denies with a short explanation forwarded to the model, while anything else, EOF, or Ctrl+C denies it. The CLI prints only the final answer in normal input mode.
-Interactive commands: `/help`, `/status`, `/compact` (manual context compaction), `/exit`, `/quit`; unknown slash commands are handled locally without calling the model. Type `exit` or `quit` (or press `Ctrl+D` / `Ctrl+C`) to leave.
+Interactive commands: `/help`, `/status`, `/compact [instructions]` (manual context compaction), `/exit`, `/quit`; unknown slash commands are handled locally without calling the model. Type `exit` or `quit` (or press `Ctrl+D` / `Ctrl+C`) to leave.
 
 ### 🛠️ Built-in Tools
 
@@ -103,7 +103,7 @@ File tools only operate inside the configured workspace root; path escapes (incl
 - **Resume like Claude Code**: `--continue` resumes the latest session in the current workspace; `--resume` opens a picker or accepts a session ID; `--fork-session` copies into a new ID; `--session-id` creates a specific UUID.
 - **Live-format resumed transcript**: resuming/continuing/forking replays prior user messages (with the prompt marker) and final assistant replies before the prompt, matching an uninterrupted session; tool calls/results, role labels, banners, and compaction summaries are not rendered. History display is read-only and never re-executes tools.
 - **Workspace isolation**: session files live in a per-workspace project directory; a session belongs to one workspace, and corrupt, incompatible, or mismatched session files fail with a clear error and are never silently wiped.
-- **Context usage & compaction**: each turn shows estimated tokens vs max threshold and warns at 80%; automatic compaction summarizes older complete turns at the limit while preserving tool-call/result pairing, and `/compact` compacts on demand and immediately saves a compaction checkpoint.
+- **Context usage & compaction**: each turn shows estimated tokens vs max threshold and warns at 80%; automatic compaction summarizes older complete turns at the limit while preserving tool-call/result pairing, and `/compact [instructions]` compacts on demand (with optional focus guidance) and immediately saves a compaction checkpoint.
 - **Full transcript preserved**: compaction updates a versioned checkpoint (covered count + summary) without deleting raw messages; resume reuses the checkpoint directly, and session files remain backward-readable from v1.
 - **Safety unchanged**: restoring history never restores approvals; new writes still require per-call confirmation, and path boundaries are still enforced.
 

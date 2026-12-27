@@ -1,6 +1,6 @@
 # Agent Facade：交互层与编排层的接口契约
 
-> **Version:** v4.3 | **Last Updated:** 2026-12-27
+> **Version:** v4.4 | **Last Updated:** 2026-12-27
 
 ## 1. 目的
 
@@ -48,7 +48,7 @@ class Agent:
     def conversation_messages(self) -> list[dict]: ...
     def conversation_compaction(self) -> CompactionState | None: ...
     def context_usage(self) -> ContextUsage | None: ...
-    def compact(self) -> ContextUsage | None: ...
+    def compact(self, instructions: str | None = None) -> ContextUsage | None: ...
 ```
 
 - `llm`：实现 `complete(messages, tools) -> ModelReply` 的对象；
@@ -62,7 +62,7 @@ class Agent:
 - `conversation_messages()`：返回当前完整对话消息的副本，**不包含系统指令**，包含初始历史与本轮全部真实消息（user / assistant / tool）；用于会话保存与测试；返回副本，外部修改不影响内部状态；
 - `context_usage()`：返回最近一次模型上下文视图的 `ContextUsage`（含 `used_tokens`、`max_tokens`、`compacted`、`fallback` 与最近一次模型响应的 `actual_prompt_tokens`）；尚未构建过上下文时返回 `None`；
 - `conversation_compaction()`：返回当前上下文管理器持有的 `CompactionState`（如有），供会话保存；
-- `compact()`：调用上下文管理的手动压缩接口压缩当前完整对话（不修改完整历史消息），刷新并返回 `ContextUsage`；上下文管理不支持或压缩失败时抛出异常（`CompactionError` / `ValueError`）；
+- `compact(instructions=None)`：调用上下文管理的手动压缩接口压缩当前完整对话（不修改完整历史消息），可选 `instructions` 透传为压缩关注点（去除首尾空白，空字符串视为 `None`，非字符串抛 `ValueError`），刷新并返回 `ContextUsage`；上下文管理不支持或压缩失败时抛出异常（`CompactionError` / `ValueError`）；
 - 系统指令每次构造时重新生成，不从 `initial_history` 或会话文件恢复。
 
 ## 4. 上下文视图与工具调用语义

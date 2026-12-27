@@ -1,6 +1,6 @@
 # Session & Context Contract：会话文件 / 会话存储 / 上下文视图 / 摘要器
 
-> **Version:** v4.1 | **Last Updated:** 2026-12-27
+> **Version:** v4.2 | **Last Updated:** 2026-12-27
 
 ## 1. 目的
 
@@ -209,7 +209,12 @@ class ContextManager:
         tools: Sequence[dict] | None = None,
     ) -> list[dict]: ...
 
-    def compact(self, messages: Sequence[dict]) -> CompactionState: ...
+    def compact(
+        self,
+        messages: Sequence[dict],
+        *,
+        instructions: str | None = None,
+    ) -> CompactionState: ...
 ```
 
 ### 估算函数
@@ -238,7 +243,7 @@ class ContextManager:
 6. 所有较早轮次已摘要但当前轮次仍超预算时，提交已成功生成的检查点，并对当前轮次做只读兜底裁剪；
 7. 摘要生成与兜底裁剪均不得向模型发送不合法的消息序列；最新用户消息与最近工具调用组必须保留；
 8. 摘要请求通过摘要器接口发送，消息中不携带工具说明；`LLMSummarizer` 负责以空工具列表调用模型客户端并返回文字；摘要请求本身过长时按 `max_tokens` 估算分批摘要；
-9. `compact(messages)` 为手动压缩入口：把已有摘要与 `messages[covered:]` 合并生成新摘要，设置 `covered_message_count=len(messages)` 并返回/保存新 `CompactionState`，不修改完整消息；没有可压缩内容、摘要器缺失或摘要失败时抛出 `CompactionError`，已有检查点保持不变；
+9. `compact(messages, *, instructions=None)` 为手动压缩入口：把已有摘要与 `messages[covered:]` 合并生成新摘要，设置 `covered_message_count=len(messages)` 并返回/保存新 `CompactionState`，不修改完整消息；可选 `instructions`（字符串，去除首尾空白后非空时作为压缩关注点写入摘要请求的 `压缩要求` 部分；非字符串抛 `ValueError`）；没有可压缩内容、摘要器缺失或摘要失败时抛出 `CompactionError`，已有检查点保持不变；
 10. 摘要检查点随会话保存；恢复会话时加载检查点并直接使用，不要求重新摘要。
 
 ## 6. 不变量

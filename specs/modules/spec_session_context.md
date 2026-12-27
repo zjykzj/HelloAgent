@@ -1,6 +1,6 @@
 # Module Spec: 会话与上下文（helloagent/session.py、helloagent/context.py）
 
-> **Version:** v4.0 | **Last Updated:** 2026-12-27
+> **Version:** v4.1 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -155,6 +155,13 @@ class ContextManager:
         messages: Sequence[dict],
         tools: Sequence[dict] | None = None,
     ) -> list[dict]: ...
+
+    def compact(
+        self,
+        messages: Sequence[dict],
+        *,
+        instructions: str | None = None,
+    ) -> CompactionState: ...
 ```
 
 - `LLMBackendLike` 为结构化协议：`complete(messages: list[dict], tools: list[dict]) -> ModelReply`；`LLMSummarizer.summarize` 调用 `self._llm.complete(messages, [])` 并返回 `reply.text`，不捕获或转换模型错误；
@@ -267,10 +274,11 @@ estimate_payload_tokens(messages, tools) =
 
 ### 4.4 手动压缩流程（`compact`）
 
-1. 校验完整消息与已有 `compaction` 的覆盖范围；若完整消息为空、`active` 为空（已经全部压缩）、摘要器缺失或摘要失败，抛出 `CompactionError`，不改变已有检查点；
-2. 输入为已有摘要（如有）与 `active` 消息；按消息组/轮次分批调用摘要器；
-3. 成功后生成新的 `CompactionState(covered_message_count=len(messages), summary=新摘要, updated_at=utc_now())` 并设置为当前检查点，返回该状态；
-4. `compact` 不修改完整 `messages`，也不向消息历史追加内容；调用方（CLI）在成功后触发一次会话保存，使检查点持久化。
+1. 可选 `instructions`：非 `None` 时必须是字符串（否则抛出 `ValueError`），去除首尾空白后空字符串视为无指令；
+2. 校验完整消息与已有 `compaction` 的覆盖范围；若完整消息为空、`active` 为空（已经全部压缩）、摘要器缺失或摘要失败，抛出 `CompactionError`，不改变已有检查点；
+3. 输入为已有摘要（如有）与 `active` 消息；按消息组/轮次分批调用摘要器；若提供了 `instructions`，每批摘要请求都包含 `压缩要求:\n<instructions>\n\n` 前缀；
+4. 成功后生成新的 `CompactionState(covered_message_count=len(messages), summary=新摘要, updated_at=utc_now())` 并设置为当前检查点，返回该状态；
+5. `compact` 不修改完整 `messages`，也不向消息历史追加内容；调用方（CLI）在成功后触发一次会话保存，使检查点持久化。
 
 ### 4.5 只读兜底裁剪视图
 
@@ -293,14 +301,18 @@ estimate_payload_tokens(messages, tools) =
       {
           "role": "user",
           "content": (
-              f"已有摘要:\n{previous_summary}\n\n需要压缩的对话:\n{serialized}"
-              if previous_summary
-              else f"需要压缩的对话:\n{serialized}"
+              (f"压缩要求:\n{instructions}\n\n" if instructions else "")
+              + (
+                  f"已有摘要:\n{previous_summary}\n\n"
+                  if previous_summary
+                  else ""
+              )
+              + f"需要压缩的对话:\n{serialized}"
           ),
       },
   ]
   ```
-  其中 `serialized` 为待压缩消息的 JSON 字符串（`ensure_ascii=False`）；
+  其中 `serialized` 为待压缩消息的 JSON 字符串（`ensure_ascii=False`）；`instructions` 仅在手动压缩传入且非空时出现；
 - 待压缩消息较长时按消息组分批：逐批追加到请求中，保证单次请求估算 token 数不超过 `max_tokens`（单个不可拆分组本身超限时单独成批）；每批成功后把已有摘要与本批结果合并成新的已有摘要；
 - 摘要器异常、非字符串或空白结果直接向上传播到压缩流程，触发兜底或 `CompactionError`；
 - 摘要请求的 `messages` 使用空工具列表通过 `LLMSummarizer` 调用模型客户端。

@@ -387,6 +387,39 @@ def test_manual_compact_requires_valid_state_and_all_messages():
     assert failing.compaction is None
 
 
+def test_manual_compact_instructions_are_included():
+    summarizer = FakeSummarizer(result="focused summary")
+    manager = ContextManager(max_tokens=1000, summarizer=summarizer)
+    messages = [*_old_turn("old answer"), _user("latest")]
+
+    state = manager.compact(messages, instructions="  保留 API 错误  ")
+
+    assert state.summary == "focused summary"
+    content = summarizer.calls[0][1]["content"]
+    assert content.startswith("压缩要求:\n保留 API 错误\n\n")
+    assert "需要压缩的对话" in content
+
+
+def test_manual_compact_blank_instructions_are_omitted():
+    summarizer = FakeSummarizer(result="summary")
+    manager = ContextManager(max_tokens=1000, summarizer=summarizer)
+
+    manager.compact(
+        [*_old_turn("old answer"), _user("latest")], instructions="   "
+    )
+
+    assert "压缩要求" not in summarizer.calls[0][1]["content"]
+
+
+def test_manual_compact_rejects_non_string_instructions():
+    manager = ContextManager(
+        max_tokens=1000, summarizer=FakeSummarizer(result="s")
+    )
+    messages = [*_old_turn("old answer"), _user("latest")]
+    with pytest.raises(ValueError, match="instructions"):
+        manager.compact(messages, instructions=123)  # type: ignore[arg-type]
+
+
 def test_invalid_compaction_state_constructor_rejected():
     from helloagent.session import CompactionState
 

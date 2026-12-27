@@ -861,3 +861,35 @@ class TestManualCompaction:
         agent = Agent(ScriptedLLM([]), context_manager=NoCompactContext())
         with pytest.raises(ValueError, match="不支持手动压缩"):
             agent.compact()
+
+    def test_compact_forwards_instructions(self):
+        class FakeSummarizer:
+            def __init__(self):
+                self.requests = []
+
+            def summarize(self, messages):
+                self.requests.append(messages)
+                return "focused summary"
+
+        summarizer = FakeSummarizer()
+        context = ContextManager(max_tokens=1000, summarizer=summarizer)
+        initial = [
+            {"role": "user", "content": "old"},
+            {"role": "assistant", "content": "old answer"},
+        ]
+        agent = Agent(
+            ScriptedLLM([final_reply("ok")]),
+            system_prompt="sys",
+            initial_history=initial,
+            context_manager=context,
+        )
+        agent.chat("latest")
+
+        usage = agent.compact(instructions="重点保留 API 错误")
+
+        assert usage is not None
+        assert summarizer.requests
+        assert "压缩要求:\n重点保留 API 错误" in summarizer.requests[-1][1]["content"]
+        compaction = agent.conversation_compaction()
+        assert compaction is not None
+        assert compaction.summary == "focused summary"

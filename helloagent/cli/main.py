@@ -208,7 +208,7 @@ def _select_session(
 _HELP_TEXT = """可用命令:
   /help      显示本帮助
   /status    显示当前会话与上下文用量
-  /compact   手动压缩当前上下文
+  /compact   手动压缩当前上下文（/compact <指令> 可附加压缩关注点）
   /exit      退出
   /quit      退出
 输入 exit 或 quit 也可以退出。
@@ -288,14 +288,18 @@ def run_chat(
                     _display_context_usage(agent, out)
                     out.flush()
                     continue
-                if command == "/compact":
+                if message.split(maxsplit=1)[0].lower() == "/compact":
+                    parts = message.split(maxsplit=1)
+                    instructions = (
+                        parts[1].strip() if len(parts) > 1 else None
+                    ) or None
                     compact_fn = getattr(agent, "compact", None)
                     if not callable(compact_fn):
                         err.write("错误: 当前 Agent 不支持压缩\n")
                         err.flush()
                         continue
                     try:
-                        compact_fn()
+                        compact_fn(instructions=instructions)
                     except Exception as exc:
                         err.write(f"错误: {exc}\n")
                         err.flush()

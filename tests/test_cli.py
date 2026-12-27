@@ -1515,6 +1515,7 @@ class CompactAgent(FakeAgent):
         self.error = error
         self.compaction = None
         self.compact_calls = 0
+        self.compact_instructions = []
 
     def context_usage(self):
         return self._usage
@@ -1522,10 +1523,11 @@ class CompactAgent(FakeAgent):
     def conversation_compaction(self):
         return self.compaction
 
-    def compact(self):
+    def compact(self, instructions=None):
         from helloagent.session import CompactionState
 
         self.compact_calls += 1
+        self.compact_instructions.append(instructions)
         if self.error is not None:
             raise self.error
         self.compaction = CompactionState(
@@ -1613,11 +1615,40 @@ def test_run_chat_slash_compact_saves_checkpoint():
 
     assert code == 0
     assert agent.compact_calls == 1
+    assert agent.compact_instructions == [None]
     assert "已压缩上下文" in out.getvalue()
     assert len(snapshots) == 2
     assert snapshots[0][1] is None
     assert snapshots[1][1] is not None
     assert snapshots[1][1].summary == "S"
+    assert err.getvalue() == ""
+
+
+def test_run_chat_slash_compact_passes_instructions():
+    from types import SimpleNamespace
+
+    usage = SimpleNamespace(
+        used_tokens=100,
+        max_tokens=1000,
+        compacted=False,
+        fallback=False,
+        actual_prompt_tokens=None,
+    )
+    agent = CompactAgent([AgentResponse("ok")], usage=usage)
+    out = io.StringIO()
+    err = io.StringIO()
+
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(["/compact 保留 API 错误", "/exit"]),
+        output=out,
+        error=err,
+    )
+
+    assert code == 0
+    assert agent.compact_calls == 1
+    assert agent.compact_instructions == ["保留 API 错误"]
+    assert "已压缩上下文" in out.getvalue()
     assert err.getvalue() == ""
 
 
