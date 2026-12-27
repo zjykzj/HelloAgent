@@ -1230,6 +1230,94 @@ def test_pick_session_supports_injected_io(tmp_path):
     assert "选择会话 [1-N]（回车选择 1）: " in out.getvalue()
 
 
+def test_pick_session_paginates_and_navigates(tmp_path):
+    settings = _settings(tmp_path)
+    store = SessionStore(settings.session_dir)
+    ids = [
+        f"00000000-0000-4000-8000-0000000000{index:02d}"
+        for index in range(1, 7)
+    ]
+    for index, session_id in enumerate(ids, start=1):
+        _seed_session(
+            store,
+            tmp_path,
+            session_id,
+            [{"role": "user", "content": f"msg{index}"}],
+            f"2026-12-27T10:{index:02d}:00Z",
+        )
+    out = io.StringIO()
+
+    session_id, data = cli_main._pick_session(
+        store,
+        tmp_path,
+        input_fn=input_from(["n", "p", "2"]),
+        output=out,
+    )
+
+    assert session_id == ids[4]
+    assert data.messages == [{"role": "user", "content": "msg5"}]
+    text = out.getvalue()
+    assert "可恢复会话: 共 6 个，第 1/2 页" in text
+    assert "可恢复会话: 共 6 个，第 2/2 页" in text
+    assert ids[0] in text
+    assert "创建: 2026-12-27T10:01:00Z" in text
+    assert "更新: 2026-12-27T10:06:00Z" in text
+    assert "预览: msg1" in text
+    assert "p 上一页，n 下一页" in text
+
+
+def test_pick_session_unique_prefix_and_ambiguous_prefix(tmp_path):
+    settings = _settings(tmp_path)
+    store = SessionStore(settings.session_dir)
+    first = "11111111-1111-4111-8111-111111111111"
+    second = "22222222-2222-4222-8222-222222222222"
+    _seed_session(
+        store,
+        tmp_path,
+        first,
+        [{"role": "user", "content": "one"}],
+        "2026-12-27T10:00:00Z",
+    )
+    _seed_session(
+        store,
+        tmp_path,
+        second,
+        [{"role": "user", "content": "two"}],
+        "2026-12-27T10:05:00Z",
+    )
+
+    session_id, data = cli_main._pick_session(
+        store,
+        tmp_path,
+        input_fn=input_from(["2222"]),
+        output=io.StringIO(),
+    )
+    assert session_id == second
+    assert data.messages == [{"role": "user", "content": "two"}]
+
+    _seed_session(
+        store,
+        tmp_path,
+        SESSION_A,
+        [{"role": "user", "content": "a"}],
+        "2026-12-27T10:01:00Z",
+    )
+    _seed_session(
+        store,
+        tmp_path,
+        SESSION_B,
+        [{"role": "user", "content": "b"}],
+        "2026-12-27T10:02:00Z",
+    )
+    with pytest.raises(SessionError, match="前缀不唯一"):
+        cli_main._pick_session(
+            store,
+            tmp_path,
+            input_fn=input_from(["0000"]),
+            output=io.StringIO(),
+        )
+
+
 def test_main_fork_session_creates_new_id_and_preserves_original(
     monkeypatch, capsys, tmp_path
 ):

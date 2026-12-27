@@ -100,7 +100,7 @@ File tools only operate inside the configured workspace root; path escapes (incl
 ### 🧠 Sessions & Context
 
 - **Auto-saved UUID sessions**: each run creates a UUID session by default and saves after every turn with a versioned JSON file written via temp file + atomic replace.
-- **Resume like Claude Code**: `--continue` resumes the latest session in the current workspace; `--resume` opens a picker or accepts a session ID; `--fork-session` copies into a new ID; `--session-id` creates a specific UUID.
+- **Resume like Claude Code**: `--continue` resumes the latest session in the current workspace; `--resume` opens a paginated picker (number, full ID, unique ID prefix, or p/n paging) or accepts a session ID; `--fork-session` copies into a new ID; `--session-id` creates a specific UUID.
 - **Live-format resumed transcript**: resuming/continuing/forking replays prior user messages (with the prompt marker) and final assistant replies before the prompt, matching an uninterrupted session; tool calls/results, role labels, banners, and compaction summaries are not rendered. History display is read-only and never re-executes tools.
 - **Workspace isolation**: session files live in a per-workspace project directory; a session belongs to one workspace, and corrupt, incompatible, or mismatched session files fail with a clear error and are never silently wiped.
 - **Context usage & compaction**: each turn shows estimated tokens vs max threshold and warns at 80%; automatic compaction summarizes older complete turns once usage reaches 80% while preserving tool-call/result pairing, and `/compact [instructions]` compacts on demand (with optional focus guidance) and immediately saves a compaction checkpoint.

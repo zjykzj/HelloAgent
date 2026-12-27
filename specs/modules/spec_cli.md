@@ -1,6 +1,6 @@
 # Module Spec：CLI 交互层（helloagent/cli/）
 
-> **Version:** v5.8 | **Last Updated:** 2026-12-27
+> **Version:** v5.9 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -48,14 +48,16 @@ python -m helloagent [--workspace DIR]
    - 否则创建 `SessionStore(settings.session_dir)`（`load` / `load_existing` 返回 `SessionData`，含完整消息与可选压缩检查点）：
      - `--continue`：调用 `store.latest_session(settings.workspace_root)`；返回 `None` 时抛 `SessionError("没有可恢复的会话")`；否则取摘要的 `session_id`，调用 `store.load_existing(session_id, settings.workspace_root)`；
      - `--resume SESSION_ID`（带非空 ID）：校验并调用 `store.load_existing(args.resume, settings.workspace_root)`；
-     - `--resume`（不带 ID）：调用 `store.list_sessions(settings.workspace_root)`；列表为空时抛 `SessionError("没有可恢复的会话")`；向标准输出打印可恢复会话列表并读取选择：
+     - `--resume`（不带 ID）：调用 `store.list_sessions(settings.workspace_root)`；列表为空时抛 `SessionError("没有可恢复的会话")`；向标准输出分页显示可恢复会话并读取选择（每页最多 5 条）：
        ```text
-       可恢复会话:
-         [1] <session_id>  <updated_at>  <message_count> 条消息  <preview>
+       可恢复会话: 共 <total> 个，第 <page>/<pages> 页
+         [1] <session_id>
+             更新: <updated_at>  创建: <created_at>  <message_count> 条消息
+             预览: <preview 或（无预览）>
          ...
        选择会话 [1-N]（回车选择 1）: 
        ```
-       输入空行选择第 1 项；输入整数 `1..N` 选择对应项；输入完整 `session_id` 选择对应会话；输入结束、中断、越界或无法识别时抛 `SessionError`（`已取消会话选择` 或 `无效的会话选择`）；选中后调用 `store.load_existing(session_id, settings.workspace_root)`；
+       单页时询问行为 `选择会话 [1-N]（回车选择 1）: `；多页时为 `选择会话 [1-N]（回车选择本页第 1 项，p 上一页，n 下一页）: `。输入空行选择当前页第 1 项；输入当前页序号 `1..N` 选择对应项；多页时输入 `p`/`prev`、`n`/`next`（忽略大小写）翻页并重新显示；输入完整 `session_id` 或唯一前缀（忽略大小写）在全部会话中匹配唯一会话；前缀匹配多个时抛 `SessionError("会话 ID 前缀不唯一: <输入>")`；输入结束、中断、越界或无法识别时抛 `SessionError`（`已取消会话选择` 或 `无效的会话选择`）；选中后调用 `store.load_existing(session_id, settings.workspace_root)`；
      - 默认（新建会话）：`session_id = args.session_id`（若提供则先 `validate_session_id`，并检查 `store.exists(session_id, workspace_root)`；已存在时抛 `SessionError("会话已存在: <session_id>")`），否则生成 `str(uuid.uuid4())`；`initial_history = []`；
      - 若指定 `--fork-session`：在已成功加载旧会话历史后，生成新的 `session_id = str(uuid.uuid4())`；`initial_history` 保持为旧会话历史；原会话文件不修改；
 3. 创建终端确认器 `TerminalApprover()`；

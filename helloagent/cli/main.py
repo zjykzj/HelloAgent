@@ -121,6 +121,29 @@ def _display_context_usage(agent: Agent, out: TextIO) -> None:
     out.flush()
 
 
+SESSION_PAGE_SIZE = 5
+
+
+def _render_session_page(
+    out: TextIO,
+    sessions: list[SessionSummary],
+    page: int,
+) -> None:
+    total = len(sessions)
+    pages = (total + SESSION_PAGE_SIZE - 1) // SESSION_PAGE_SIZE
+    start = page * SESSION_PAGE_SIZE
+    page_sessions = sessions[start : start + SESSION_PAGE_SIZE]
+    out.write(f"可恢复会话: 共 {total} 个，第 {page + 1}/{pages} 页\n")
+    for index, summary in enumerate(page_sessions, start=1):
+        preview = summary.preview if summary.preview else "（无预览）"
+        out.write(f"  [{index}] {summary.session_id}\n")
+        out.write(
+            f"      更新: {summary.updated_at}  创建: {summary.created_at}  "
+            f"{summary.message_count} 条消息\n"
+        )
+        out.write(f"      预览: {preview}\n")
+
+
 def _pick_session(
     store: SessionStore,
     workspace_root,
@@ -132,42 +155,60 @@ def _pick_session(
     if not sessions:
         raise SessionError("没有可恢复的会话")
     out = sys.stdout if output is None else output
-    out.write("可恢复会话:\n")
-    for index, summary in enumerate(sessions, start=1):
-        preview = f"  {summary.preview}" if summary.preview else ""
-        out.write(
-            f"  [{index}] {summary.session_id}  {summary.updated_at}  "
-            f"{summary.message_count} 条消息{preview}\n"
-        )
-    out.flush()
-    prompt = "选择会话 [1-N]（回车选择 1）: "
-    try:
-        if input_fn is None and output is None:
-            answer = input(prompt)
+    pages = (len(sessions) + SESSION_PAGE_SIZE - 1) // SESSION_PAGE_SIZE
+    page = 0
+    while True:
+        _render_session_page(out, sessions, page)
+        out.flush()
+        if pages > 1:
+            prompt = (
+                "选择会话 [1-N]（回车选择本页第 1 项，"
+                "p 上一页，n 下一页）: "
+            )
         else:
-            out.write(prompt)
-            out.flush()
-            answer = input() if input_fn is None else input_fn()
-    except (EOFError, KeyboardInterrupt) as exc:
-        raise SessionError("已取消会话选择") from exc
-    text = answer.strip()
-    selected: SessionSummary | None = None
-    if not text:
-        selected = sessions[0]
-    elif text.isdigit():
-        index = int(text)
-        if 1 <= index <= len(sessions):
-            selected = sessions[index - 1]
-    else:
-        for summary in sessions:
-            if summary.session_id == text:
-                selected = summary
-                break
-    if selected is None:
-        raise SessionError("无效的会话选择")
-    return selected.session_id, store.load_existing(
-        selected.session_id, workspace_root
-    )
+            prompt = "选择会话 [1-N]（回车选择 1）: "
+        try:
+            if input_fn is None and output is None:
+                answer = input(prompt)
+            else:
+                out.write(prompt)
+                out.flush()
+                answer = input() if input_fn is None else input_fn()
+        except (EOFError, KeyboardInterrupt) as exc:
+            raise SessionError("已取消会话选择") from exc
+        text = answer.strip()
+        lowered = text.lower()
+        if pages > 1 and lowered in {"p", "prev"}:
+            page = max(0, page - 1)
+            continue
+        if pages > 1 and lowered in {"n", "next"}:
+            page = min(pages - 1, page + 1)
+            continue
+        start = page * SESSION_PAGE_SIZE
+        page_sessions = sessions[start : start + SESSION_PAGE_SIZE]
+        selected: SessionSummary | None = None
+        if not text:
+            selected = page_sessions[0]
+        else:
+            if text.isdigit():
+                index = int(text)
+                if 1 <= index <= len(page_sessions):
+                    selected = page_sessions[index - 1]
+            if selected is None:
+                matches = [
+                    summary
+                    for summary in sessions
+                    if summary.session_id.lower().startswith(lowered)
+                ]
+                if len(matches) == 1:
+                    selected = matches[0]
+                elif len(matches) > 1:
+                    raise SessionError(f"会话 ID 前缀不唯一: {text}")
+        if selected is None:
+            raise SessionError("无效的会话选择")
+        return selected.session_id, store.load_existing(
+            selected.session_id, workspace_root
+        )
 
 
 def _select_session(

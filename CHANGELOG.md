@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Read-before-edit file protection**: modifying an existing workspace file requires a prior read in the current process and fails if the file changed afterward.
 - **Focused manual compaction**: `/compact <instructions>` passes optional focus guidance into the summary request while keeping checkpoint behavior unchanged.
 - **Cancellable requests**: Ctrl+C during an Agent request or `/compact` cancels the operation, rolls back incomplete turn history, and returns to the prompt while keeping the existing checkpoint.
+- **Richer session picker**: the `--resume` picker paginates sessions with created/updated metadata and previews, supports p/n page navigation, and accepts unique session-ID prefixes.
 
 ### Changed
 
