@@ -1,7 +1,5 @@
 # HelloAgent 文档
 
-> 两套并列文档：先用《构建 Agent》学习原理，再通过《HelloAgent 实践手册》了解能力全景与最新版本用法。
-
 | 文档 | 定位 | 主要内容 | 更新节奏 |
 |---|---|---|---|
 | **[构建 Agent](build-agent/index.md)** | 原理课程 | Agent 能力、架构、单元原理、组装、测试与验收 | 按主题逐步增加能力，每个主题对应一次版本演进 |
@@ -17,8 +15,6 @@
 - [03 有记忆的 Agent 实现](build-agent/03-memory-agent/index.md)
 
 ## 二、HelloAgent 实践手册
-
-与课程并列的使用与能力文档，不要求先了解工程实现细节。
 
 - [手册导读](handbook/index.md)
 - [能力地图](handbook/capabilities.md)：能力全景、当前状态与逐版本实现路线
