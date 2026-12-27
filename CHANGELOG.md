@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-27
+
 ### Added
 
 - **Bash command execution**: add the Claude Code-aligned `Bash` tool with non-interactive shell execution, session cwd persistence/reset, timeout clamping and process-group cleanup, 30000-character output truncation, exit-code interpretations, sanitized command environment, and non-sandbox boundaries.
