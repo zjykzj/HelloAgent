@@ -1,6 +1,6 @@
 # Architecture：定位、原则与决策记录
 
-> **Version:** v4.5 | **Last Updated:** 2026-12-27
+> **Version:** v4.6 | **Last Updated:** 2026-12-27
 
 ## 1. 目的与边界
 
@@ -12,6 +12,7 @@
 | 模块契约与依赖方向（HOW） | `specs/modules/` |
 | 内置工具行为约定 | `specs/modules/spec_builtin_tools.md` |
 | 课程与验收场景 | `docs/03-memory-agent/`（验收见 `docs/03-memory-agent/10-assembly-and-testing.md`） |
+| 文档分层与课程/契约边界 | `CLAUDE.md` 的 §Documentation Layers & Boundaries、`specs/spec_course_docs.md` |
 
 本文档不重复定义上述内容，只记录其背后的动机与权衡。
 

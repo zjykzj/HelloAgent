@@ -5,6 +5,7 @@
 - **工程定位**:HelloAgent —— 按《构建 Agent》课程主题 03 实现的有记忆的工作区 Agent CLI,用 Python 从零实现
 - **架构红线**:依赖单向 `helloagent/cli/ → helloagent/(agent / approval / startup / session / context) → tools/__init__.py(网关) → 各工具文件`,禁止反向;tools/ 零框架依赖;core 前端无关;确认器通过接口注入;会话存储与上下文管理独立;不预留未实现阶段的目录或空壳
 - **契约权威**:`specs/`(WHAT:interfaces/、HOW:modules/、Why:architecture.md)——改动契约走 SDD(spec 先行,见 §Spec Maintenance)
+- **文档分层**:`docs/`《构建Agent》只讲 Agent 能力/架构/原理(实现无关);`specs/` 定义 HelloAgent 的精确实现契约(含 CLI 交互/输出格式);代码与测试按 specs 实现;CLI/展示细节归 specs,不进课程(见 §Documentation Layers & Boundaries)
 - **验收清单**:`docs/03-memory-agent/10-assembly-and-testing.md`
 - **测试**:`python -m pytest tests/ -v`(假 LLM / 假确认器 / 假摘要器,不调真实 API;必须在项目根目录执行)
 - **启动**:`python -m helloagent [--workspace DIR] [-c|--continue] [-r|--resume [SESSION_ID]] [--fork-session] [--session-id UUID] [--no-session-persistence]`(项目根目录;工作区也可由 `HELLOAGENT_WORKSPACE` 指定;会话目录由 `HELLOAGENT_SESSION_DIR` 指定;上下文预算由 `HELLOAGENT_CONTEXT_TOKENS` 指定)
@@ -52,6 +53,30 @@ HelloAgent 是一个学习型 Agent 工程:LLM(DeepSeek,OpenAI 兼容协议)作�
 | 怎么验收(场景清单) | docs/03-memory-agent/10-assembly-and-testing.md |
 
 CLAUDE.md 不重复定义契约,只引用;发现重复时以 specs/ 为准并删掉此处副本。
+
+## Documentation Layers & Boundaries
+
+三类产物职责固定,禁止互相混写;课程与代码在能力语义与架构层面对齐,具体产品交互细节以 `specs/` 为权威:
+
+| 产物 | 位置 | 定位 | 负责 | 不负责 |
+|---|---|---|---|---|
+| 课程文档工程(《构建Agent》) | `docs/`、`mkdocs.yml`、`docs/css/`、`docs/js/` | 面向学习者的 Agent 入门课程,以可运行实现为主线 | 主题能力与边界、架构与单元、单元原理、组装/测试/验收;基于 OpenAI/Anthropic 官方资料;用户可观察行为的示例 | 不绑定本工程文件路径、类名、函数名或命令行参数;不写代码走读;不定义精确 CLI 输出字符串、退出码或参数校验;不承担产品说明书 |
+| 契约规格(specs) | `specs/` | HelloAgent 代码实现的单一事实源 | 接口与模块契约:精确行为、命令、输出/错误文案、状态转换、持久化格式、失败与测试边界 | 不作为教学课程;不重复课程原理讲解;不描述未实现的未来能力 |
+| 代码工程 | `helloagent/`、`tools/`、`tests/`、`README*`、`USAGE.md`、`CHANGELOG.md` | 参考实现与交付物 | 按 specs 实现并通过确定性测试;用户使用文档与版本记录 | 不反向定义契约;行为变更必须先更新 specs;不预支未实现结构 |
+| 设计笔记(本地) | `CLI_UI_FUTURE.md` 等(不入库/不入站) | 方案探索与未来方向 | 选项、原型、风险与推进建议 | 不构成契约;不进入课程或 specs,除非决定实施 |
+
+归属判定:
+
+- 改变“Agent 能做什么 / 模块如何协作 / 架构边界”→ 先更新课程主题(能力与架构),再更新 specs,最后实现代码与测试;
+- 改变“CLI 命令、排版、日志、输出格式、错误文案、TTY 降级”等具体产品行为 → 直接按 SDD 更新 `specs/`(如 `spec_cli.md` 或拆分的展示契约),补测试与 `USAGE.md`,不要求课程覆盖;
+- 方案探索与取舍 → 设计笔记;确定实施后再转为 specs 或课程主题;
+- 用户使用说明 → `USAGE.md` / `README*`,不反向定义契约。
+
+对齐规则:
+
+- 课程与参考实现对齐的是能力语义、架构边界、模块职责、数据流与关键约束;CLI 排版/日志/命令细节属于参考实现选择,由 specs 定义;
+- 同一精确规则只保留一处权威定义:精确契约以 `specs/` 为准,课程只描述行为与原理;发现重复或冲突时以 specs 为准并收敛课程中的副本;
+- 课程文档规范见 `specs/spec_course_docs.md`;契约修改遵循 SDD(见 §Spec Maintenance)。
 
 ## Architecture
 
@@ -117,7 +142,8 @@ helloagent/cli/ → helloagent/(agent / approval / startup / session / context) 
 | `python -m pytest tests/test_config.py -v` | 配置与工作区/会话目录/上下文预算校验单测 |
 | `python -m pytest tests/test_llm.py -v` | LLM 客户端单测 |
 | `python -m pytest tests/test_tools.py -v` | 工具契约、网关与 `count_words` 单测 |
-| `python -m pytest tests/test_workspace_tools.py -v` | 工作区文件工具与路径边界单测 |
+| `python -m pytest tests/test_workspace_tools.py -v` | 工作区文件工具单测 |
+| `python -m pytest tests/test_paths.py -v` | 工作区路径边界校验单测 |
 | `python -m pytest tests/test_approval.py -v` | 权限与审批单测 |
 | `python -m pytest tests/test_session.py -v` | UUID 校验、项目目录、会话列表/最近会话、消息校验、压缩检查点、原子保存与加载错误单测 |
 | `python -m pytest tests/test_context.py -v` | token 预算、分组、自动摘要、压缩检查点、手动 compact 与兜底裁剪单测 |
@@ -220,7 +246,8 @@ tests/
 ├── test_config.py         # 配置默认值 / 覆盖 / 工作区 / 会话目录 / 上下文预算 / ConfigError
 ├── test_llm.py            # 非流式请求 / 文本与工具调用解析 / 非法 JSON / 错误包装
 ├── test_tools.py          # 工具契约 / 网关兜底 / 截断 / requires_approval / count_words
-├── test_workspace_tools.py # 文件工具 / 路径边界 / 搜索 / 编辑 / 失败结果
+├── test_workspace_tools.py # 文件工具 / 搜索 / 编辑 / 失败结果
+├── test_paths.py          # 工作区路径边界校验
 ├── test_approval.py       # 确认请求 / 默认拒绝 / 确认器接口
 ├── test_session.py        # UUID / 项目目录 / 列表与最近会话 / 消息校验 / 压缩检查点 / 原子保存 / 加载错误
 ├── test_context.py        # token 预算 / 消息分组 / 自动摘要 / 压缩检查点 / 手动 compact / 兜底裁剪
