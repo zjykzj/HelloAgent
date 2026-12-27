@@ -225,8 +225,8 @@ mkdocs build --strict
 
 - 课程内容位于 `docs/build-agent/`；
 - `docs/handbook/` 为并列的《HelloAgent 实践手册》（能力地图与最新版使用说明），不属于课程正文；
-- 站点配置、导航与扩展位于根目录 `mkdocs.yml`；主题覆盖模板位于 `docs/overrides/`（通过 `exclude_docs` 排除，不复制到站点产物）；
-- 文档级 CSS 位于 `docs/css/`，文档级 JavaScript 位于 `docs/js/`，站点图标位于 `docs/img/`；
+- 站点配置、导航与扩展位于根目录 `mkdocs.yml`；主题覆盖模板位于 `docs/html/overrides/`（通过 `exclude_docs` 排除，不复制到站点产物）；
+- 文档级静态资源统一位于 `docs/html/`：CSS 在 `docs/html/css/`，JavaScript 在 `docs/html/js/`，站点图标在 `docs/html/img/`；
 - `specs/` 不进入 `mkdocs.yml` 导航，也不复制到文档站点；
 - 课程文档不得链接到 `specs/` 或其他课程文档。
 

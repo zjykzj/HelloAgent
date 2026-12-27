@@ -7,18 +7,18 @@ edit_uri: edit/main/docs/
 
 theme:
   name: smzhbook
-  custom_dir: docs/overrides
+  custom_dir: docs/html/overrides
   include_search_page: false
 
 extra_javascript:
-  - js/mermaid-compat.js
+  - html/js/mermaid-compat.js
 
 extra_css:
-  - css/book.css
-  - css/docs.css
+  - html/css/book.css
+  - html/css/docs.css
 
 exclude_docs: |
-  overrides/
+  html/overrides/
 
 nav:
   - 首页: index.md

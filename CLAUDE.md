@@ -67,7 +67,7 @@ CLAUDE.md 不重复定义契约,只引用;发现重复时以 specs/ 为准并删
 | 代码工程 | `helloagent/`、`tools/`、`tests/`、`README*`、`CHANGELOG.md` | 参考实现与交付物 | 按 specs 实现并通过确定性测试;项目介绍与版本记录 | 不反向定义契约;行为变更必须先更新 specs;不预支未实现结构 |
 | 设计笔记(本地) | `CLI_UI_FUTURE.md` 等(不入库/不入站) | 方案探索与未来方向 | 选项、原型、风险与推进建议 | 不构成契约;不进入课程或 specs,除非决定实施 |
 
-文档工程公共配置(站点首页、导航模板、样式、脚本与图标)位于 `docs/index.md`、`mkdocs.yml`、`docs/overrides/`、`docs/css/`、`docs/js/`、`docs/img/`。
+文档工程公共配置(站点首页、导航模板、静态资源)位于 `docs/index.md`、`mkdocs.yml` 与 `docs/html/`（含 `css/`、`js/`、`img/`、`overrides/`）。
 
 归属判定:
 
