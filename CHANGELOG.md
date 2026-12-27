@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-27
+
 ### Added
 
 - **Approval previews and denial feedback**: confirmation prompts show truncated content or edit previews, and `n <reason>` rejects a write with feedback forwarded to the model.
