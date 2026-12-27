@@ -1,6 +1,7 @@
 """CLI 过程渲染单测：事件输出、工具摘要、差异、截断与降级。"""
 import io
 import json
+import re
 
 from helloagent.cli.renderer import TerminalRenderer
 from helloagent.events import (
@@ -45,14 +46,16 @@ def test_interactive_streams_markdown_and_does_not_repeat_final_text():
     renderer.finish_turn("# 标题\n\n正文 **粗体**\n")
 
     text = out.getvalue()
-    assert "… 正在请求模型\n" in text
-    assert "标题" in text
+    assert text.startswith("  Thought for 1s (ctrl+o to expand)\n\n")
+    assert "● 标题" in text
     assert "正文 粗体" in text
     assert "**" not in text
-    assert "● 标题" in text
-    assert "✻ 模型响应 (0.25s)\n" in text
+    assert re.search(
+        r"\n\n✻ Sautéed for \d+[a-z]*(?: \d+[a-z]+)* · done \d{1,2}:\d{2} (?:AM|PM)\n\n$",
+        text,
+    )
     assert text.count("标题") == 1
-    assert text.endswith("\n\n")
+    assert "模型响应" not in text
 
 
 def test_interactive_fallback_renders_final_response_without_deltas():
@@ -76,8 +79,12 @@ def test_model_events_with_no_text_still_show_status():
     renderer.finish_turn("")
 
     text = out.getvalue()
-    assert "… 正在请求模型\n" in text
-    assert "✻ 模型响应 (0.50s)\n" in text
+    assert "  Thought for 1s (ctrl+o to expand)\n\n" in text
+    assert re.search(
+        r"✻ Sautéed for \d+[a-z]*(?: \d+[a-z]+)* · done \d{1,2}:\d{2} (?:AM|PM)\n\n$",
+        text,
+    )
+    assert "模型响应" not in text
 
 
 def test_tool_start_formats_args_and_truncates_values():
@@ -784,3 +791,145 @@ def test_shell_block_above_the_fold_wrapping_and_four_line_rule():
     assert len(expanded) == 10
     assert expanded[-1] == "    line-9"
     assert all("ctrl+o to expand" not in line for line in expanded)
+
+
+def test_interactive_shell_and_model_blocks_use_blank_line_spacing():
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.start_shell_command("pwd")
+    renderer.finish_shell_command(ToolResult.success("/tmp"))
+    renderer.on_event(ModelRequestStarted(1, 2))
+    renderer.on_event(TextDelta("answer\n"))
+    renderer.on_event(ModelRequestFinished(1, 0.5, False))
+    renderer.finish_turn("answer\n")
+
+    text = out.getvalue()
+    assert text.startswith(
+        "! pwd\n"
+        "  ⎿ /tmp\n\n"
+        "  Thought for 1s (ctrl+o to expand)\n\n"
+        "● answer\n\n"
+    )
+    assert text.count("Thought for") == 1
+    assert re.search(
+        r"✻ Sautéed for \d+[a-z]*(?: \d+[a-z]+)* · done "
+        r"\d{1,2}:\d{2} (?:AM|PM)\n\n$",
+        text,
+    )
+
+
+def test_interactive_tool_blocks_use_blank_line_spacing():
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(ModelRequestStarted(1, 2))
+    renderer.on_event(ModelRequestFinished(1, 0.2, True))
+    renderer.on_event(
+        ToolCallStarted(
+            "c1", "Bash", {"command": "pwd"}, True
+        )
+    )
+    renderer.on_event(
+        ToolCallFinished(
+            "c1",
+            "Bash",
+            {"command": "pwd"},
+            ToolResult.success("/tmp"),
+            "approved",
+            0.10,
+        )
+    )
+    renderer.on_event(
+        ToolCallStarted(
+            "c2", "Bash", {"command": "ls"}, True
+        )
+    )
+    renderer.on_event(
+        ToolCallFinished(
+            "c2",
+            "Bash",
+            {"command": "ls"},
+            ToolResult.success("a.txt"),
+            "approved",
+            0.10,
+        )
+    )
+    renderer.on_event(ModelRequestStarted(2, 4))
+    renderer.on_event(TextDelta("done\n"))
+    renderer.on_event(ModelRequestFinished(2, 0.3, False))
+    renderer.finish_turn("done\n")
+
+    text = out.getvalue()
+    assert (
+        "  Thought for 1s (ctrl+o to expand)\n\n"
+        "● Bash(pwd)\n"
+        "  ⎿ /tmp (0.10s)\n\n"
+        "● Bash(ls)\n"
+        "  ⎿ a.txt (0.10s)\n\n"
+        "  Thought for 1s (ctrl+o to expand)\n\n"
+        "● done\n\n"
+    ) in text
+    assert text.count("✻ Sautéed") == 1
+    assert re.search(
+        r"✻ Sautéed for \d+[a-z]*(?: \d+[a-z]+)* · done "
+        r"\d{1,2}:\d{2} (?:AM|PM)\n\n$",
+        text,
+    )
+
+
+def test_interactive_history_replay_uses_block_spacing_without_status():
+    renderer, out = make_renderer()
+    messages = [
+        {"role": "user", "content": "hi"},
+        {
+            "role": "assistant",
+            "content": "hello",
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "type": "function",
+                    "function": {
+                        "name": "Bash",
+                        "arguments": '{"command":"pwd"}',
+                    },
+                }
+            ],
+        },
+        {"role": "tool", "tool_call_id": "c1", "content": "/tmp"},
+        {
+            "role": "user",
+            "content": (
+                "<bash-input>pwd</bash-input>\n"
+                "<bash-stdout>/tmp</bash-stdout>"
+                "<bash-stderr></bash-stderr>"
+            ),
+        },
+        {"role": "assistant", "content": "done"},
+    ]
+
+    renderer.render_history(messages, prompt="❯ ")
+
+    assert out.getvalue() == (
+        "❯ hi\n\n"
+        "● hello\n\n"
+        "● Bash(pwd)\n"
+        "  ⎿ /tmp\n\n"
+        "! pwd\n"
+        "  ⎿ /tmp\n\n"
+        "● done\n\n"
+    )
+    assert "Thought for" not in out.getvalue()
+    assert "Sautéed" not in out.getvalue()
+
+
+def test_turn_status_verb_cycles_per_turn():
+    renderer, out = make_renderer()
+    for prompt in ("first", "second"):
+        renderer.start_turn()
+        renderer.on_event(ModelRequestStarted(1, 2))
+        renderer.on_event(TextDelta(f"{prompt}\n"))
+        renderer.on_event(ModelRequestFinished(1, 0.1, False))
+        renderer.finish_turn(f"{prompt}\n")
+
+    text = out.getvalue()
+    assert re.search(r"✻ Sautéed for .* · done .*", text)
+    assert re.search(r"✻ Baked for .* · done .*", text)

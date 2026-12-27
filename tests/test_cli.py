@@ -133,13 +133,17 @@ def test_interactive_terminal_renders_stream_events_and_markdown(monkeypatch):
     assert code == 0
     assert "\x1b[" in raw
     text = re.sub(r"\x1b\[[0-9;]*m", "", raw)
-    assert "… 正在请求模型" in text
+    assert "  Thought for 1s (ctrl+o to expand)" in text
     assert "标题" in text
     assert "正文" in text
     assert "**" not in text
     assert "● 标题" in text
     assert "─" in raw
-    assert "✻ 模型响应 (0.12s)" in text
+    assert re.search(
+        r"✻ Sautéed for \d+[a-z]*(?: \d+[a-z]+)* · done \d{1,2}:\d{2} (?:AM|PM)",
+        text,
+    )
+    assert "模型响应" not in text
     assert text.count("标题") == 1
 
 
@@ -153,9 +157,13 @@ def test_interactive_terminal_honors_no_color(monkeypatch):
 
     assert code == 0
     assert not re.search(r"\x1b\[[0-9;]*m", raw)
-    assert "… 正在请求模型" in raw
+    assert "  Thought for 1s (ctrl+o to expand)" in raw
     assert "标题" in raw
-    assert "✻ 模型响应 (0.12s)" in raw
+    assert re.search(
+        r"✻ Sautéed for \d+[a-z]*(?: \d+[a-z]+)* · done \d{1,2}:\d{2} (?:AM|PM)",
+        raw,
+    )
+    assert "模型响应" not in raw
 
 
 def test_injected_streams_stay_plain_even_if_events_are_emitted():
@@ -184,8 +192,9 @@ def test_interactive_cancel_after_waiting_event_closes_output(monkeypatch):
     )
 
     assert code == 0
-    assert "… 正在请求模型" in raw
     assert "已取消当前请求。" in raw
+    assert "Thought for" not in raw
+    assert "模型响应" not in raw
 
 
 def test_interactive_startup_header_matches_claude_layout(monkeypatch):

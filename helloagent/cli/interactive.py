@@ -389,6 +389,12 @@ class _TranscriptStream:
     def isatty(self) -> bool:
         return bool(self._transcript._out.isatty())
 
+    def write_ephemeral(self, text: str) -> None:
+        self._transcript.write_ephemeral(text)
+
+    def clear_ephemeral(self) -> None:
+        self._transcript.clear_ephemeral()
+
     def __getattr__(self, name: str):
         return getattr(self._transcript._out, name)
 
@@ -402,6 +408,7 @@ class InteractiveTranscript:
         self._blocks: list[_TextBlock | _ShellBlock] = []
         self._pending: list[str] = []
         self._expanded_all = False
+        self._ephemeral_active = False
         self._stream = _TranscriptStream(self)
 
     @property
@@ -422,30 +429,56 @@ class InteractiveTranscript:
         """写入提示框/输入重绘等 UI 内容，不进入 transcript blocks。"""
         self._write_raw(text)
 
+    def write_ephemeral(self, text: str) -> None:
+        """显示不进入 transcript blocks 的临时状态行。"""
+        if not text:
+            return
+        self.clear_ephemeral()
+        self._write_raw(text)
+        self._ephemeral_active = True
+
+    def clear_ephemeral(self) -> None:
+        if not self._ephemeral_active:
+            return
+        self._write_raw("\r\x1b[2K")
+        self._ephemeral_active = False
+
     def _stream_write(self, text: str) -> None:
         if not text:
             return
+        self.clear_ephemeral()
         self._write_raw(text)
         self._pending.append(text)
 
     def flush_pending(self) -> None:
         if self._pending:
-            self._blocks.append(_TextBlock("".join(self._pending)))
+            text = "".join(self._pending)
             self._pending = []
+            if not text.endswith("\n\n"):
+                extra = "\n" if text.endswith("\n") else "\n\n"
+                self._write_raw(extra)
+                text += extra
+            self._blocks.append(_TextBlock(text))
 
     def add_initial(self, text: str) -> None:
         if not text:
             return
+        if not text.endswith("\n\n"):
+            text += "\n" if text.endswith("\n") else "\n\n"
         self._blocks.append(_TextBlock(text))
         self._write_raw(text)
 
     def add_text(self, text: str) -> None:
         if not text:
             return
+        self.clear_ephemeral()
+        if not text.endswith("\n\n"):
+            text += "\n" if text.endswith("\n") else "\n\n"
         self._blocks.append(_TextBlock(text))
         self._write_raw(text)
 
     def start_shell(self, command: str) -> None:
+        self.clear_ephemeral()
         self.flush_pending()
         had_previous = any(
             isinstance(block, _ShellBlock) and block.latest
@@ -459,6 +492,7 @@ class InteractiveTranscript:
         self._write_raw(f"! {command}\n")
 
     def finish_shell(self, command: str, result: ToolResult) -> None:
+        self.clear_ephemeral()
         block = _ShellBlock(command=command, result=result, latest=True)
         self._blocks.append(block)
         lines = format_shell_block(
@@ -467,13 +501,14 @@ class InteractiveTranscript:
             columns=_terminal_columns(),
             color=self._color,
         )
-        self._write_raw("\n".join(lines) + "\n")
+        self._write_raw("\n".join(lines) + "\n\n")
 
     def toggle_expanded(self) -> None:
         self._expanded_all = not self._expanded_all
         self._redraw_blocks()
 
     def _redraw_blocks(self) -> None:
+        self.clear_ephemeral()
         self.flush_pending()
         self._write_raw("\x1b[H\x1b[2J")
         columns = _terminal_columns()
@@ -488,4 +523,4 @@ class InteractiveTranscript:
                     columns=columns,
                     color=self._color,
                 )
-                self._write_raw("\n".join(lines) + "\n")
+                self._write_raw("\n".join(lines) + "\n\n")

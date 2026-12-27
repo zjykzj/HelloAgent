@@ -196,6 +196,8 @@ def _notify_context_state(
     agent: Agent,
     out: TextIO,
     warning_shown: bool,
+    *,
+    block_spacing: bool = False,
 ) -> bool:
     usage_fn = getattr(agent, "context_usage", None)
     if not callable(usage_fn):
@@ -204,15 +206,16 @@ def _notify_context_state(
     if usage is None:
         return warning_shown
 
+    suffix = "\n\n" if block_spacing else "\n"
     wrote = False
     if usage.fallback:
         out.write(
-            style("摘要失败，已按组裁剪。", WARNING_COLOR, out) + "\n"
+            style("摘要失败，已按组裁剪。", WARNING_COLOR, out) + suffix
         )
         wrote = True
     elif usage.compacted:
         out.write(
-            style("上下文已自动整理。", WARNING_COLOR, out) + "\n"
+            style("上下文已自动整理。", WARNING_COLOR, out) + suffix
         )
         wrote = True
 
@@ -228,7 +231,7 @@ def _notify_context_state(
             f"⚠ 上下文已使用 {percent}%；可输入 /compact 手动压缩，"
             "接近上限时会自动整理上下文。"
         )
-        out.write(style(warning, WARNING_COLOR, out) + "\n")
+        out.write(style(warning, WARNING_COLOR, out) + suffix)
         warning_shown = True
         wrote = True
     elif not at_threshold:
@@ -565,7 +568,11 @@ def run_chat(
                     try:
                         compact_fn(instructions=instructions)
                     except KeyboardInterrupt:
-                        out.write("\n已取消当前请求。\n")
+                        out.write(
+                            "\n已取消当前请求。\n\n"
+                            if tty_terminal
+                            else "\n已取消当前请求。\n"
+                        )
                         out.flush()
                         continue
                     except Exception as exc:
@@ -606,7 +613,7 @@ def run_chat(
                     shell_result = shell_fn(shell_command)
                 except KeyboardInterrupt:
                     if tty_terminal:
-                        out.write("已取消当前请求。\n")
+                        out.write("已取消当前请求。\n\n")
                     else:
                         out.write("\n已取消当前请求。\n")
                     out.flush()
@@ -629,7 +636,7 @@ def run_chat(
                 except KeyboardInterrupt:
                     renderer.abort_turn()
                     if tty_terminal:
-                        out.write("已取消当前请求。\n")
+                        out.write("已取消当前请求。\n\n")
                     else:
                         out.write("\n已取消当前请求。\n")
                     out.flush()
@@ -640,13 +647,19 @@ def run_chat(
                     err.write(f"错误: {exc}\n")
                     err.flush()
                     warning_shown = _notify_context_state(
-                        agent, out, warning_shown
+                        agent,
+                        out,
+                        warning_shown,
+                        block_spacing=tty_terminal,
                     )
                     save_current()
                     continue
                 renderer.finish_turn(response.text)
                 warning_shown = _notify_context_state(
-                    agent, out, warning_shown
+                    agent,
+                    out,
+                    warning_shown,
+                    block_spacing=tty_terminal,
                 )
                 save_current()
                 continue
@@ -657,7 +670,7 @@ def run_chat(
             except KeyboardInterrupt:
                 renderer.abort_turn()
                 if tty_terminal:
-                    out.write("已取消当前请求。\n")
+                    out.write("已取消当前请求。\n\n")
                 else:
                     out.write("\n已取消当前请求。\n")
                 out.flush()
@@ -668,14 +681,20 @@ def run_chat(
                 err.write(f"错误: {exc}\n")
                 err.flush()
                 warning_shown = _notify_context_state(
-                    agent, out, warning_shown
+                    agent,
+                    out,
+                    warning_shown,
+                    block_spacing=tty_terminal,
                 )
                 save_current()
                 continue
 
             renderer.finish_turn(response.text)
             warning_shown = _notify_context_state(
-                agent, out, warning_shown
+                agent,
+                out,
+                warning_shown,
+                block_spacing=tty_terminal,
             )
             save_current()
     except KeyboardInterrupt:

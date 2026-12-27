@@ -31,9 +31,9 @@ v3.0 在 v2.0 工作区 Agent 的基础上增加会话保存与恢复、上下�
 - 退出码：0 成功；非零默认作为工具错误，内容以 `Exit code <N>` 开头并附输出；`grep/rg/egrep/fgrep/findstr`、`find`、`diff/fc`、`test/[`、`git diff`、`git grep` 等退出码 1 按 Claude Code 语义解释为非错误并记录在展示元数据；超时终止整个命令进程组并返回 `Command timed out after ...` 工具错误（不实现自动转后台）；
 - 确认：`Bash` 标记为需要确认；每次执行前展示 `Bash`、操作摘要（`description` 或默认）与完整命令原文（不截断、不改写）；默认拒绝、逐次确认、可带拒绝反馈；不持久化授权、不恢复历史授权；不提供“不再询问”（权限规则属于后续版本）；
 - 明确非沙箱：固定初始 cwd 不是路径边界；命令以当前用户权限运行，可访问工作区外路径、网络与系统资源；程序不做命令安全检查；超时与中断清理进程组；命令副作用不自动撤销；
-- 渲染：`● Bash(<description 或命令摘要>)`、`⎿` 输出摘要、耗时、截断与退出码错误；恢复历史按保存文本只读回放；
+- 渲染：`● Bash(<description 或命令摘要>)`、`⎿` 输出摘要、耗时、截断与退出码错误；交互 transcript 按 Claude Code 规则以空行分隔顶层 block，模型请求使用 `  Thought for <duration> (ctrl+o to expand)` 处理摘要与 `✻ <Verb> for <duration> · done <time>` 回合结束状态（live TTY 请求期间显示临时工作状态）；恢复历史按保存文本只读回放；
 - 用户 shell mode：CLI 输入以 `!` 开头时由用户显式直接执行命令，不经过模型工具调用与 `y/N` 确认，直接使用同一 `Bash` 执行器并共享会话 cwd；命令与输出以带标签的 user 上下文消息进入历史，随后自动触发模型回应；模型发起的 `Bash` 调用仍逐次确认；
-- shell mode 交互与展示：交互 TTY 使用轻量 raw/cbreak 行编辑器维护 `prompt`/`bash` 输入模式（`!` 切换为洋红 `! ` 提示符、洋红分隔线与 `! shell mode` 提示）；当前 shell block 展开完整输出，开始下一条 `!` 时旧 block 折叠为 Claude Code 风格 above-the-fold（3 行 + `… +N lines (ctrl+o to expand)`）；`Ctrl+O` 切换全局展开；这需要交互 transcript blocks 与 ANSI 清屏重绘，但仅限定在交互 TTY 的 shell block，不实现完整固定底部输入区 TUI，非交互路径保持 append-only 纯文本；
+- shell mode 交互与展示：交互 TTY 使用轻量 raw/cbreak 行编辑器维护 `prompt`/`bash` 输入模式（`!` 切换为洋红 `! ` 提示符、洋红分隔线与 `! shell mode` 提示）；当前 shell block 展开完整输出，开始下一条 `!` 时旧 block 折叠为 Claude Code 风格 above-the-fold（3 行 + `… +N lines (ctrl+o to expand)`）；`Ctrl+O` 切换全局展开；交互 transcript blocks 同时按块间距规则保存并在清屏重绘时保留空行与折叠状态；这需要交互 transcript blocks 与 ANSI 清屏重绘，但仅限定在交互 TTY，不实现完整固定底部输入区 TUI，非交互路径保持 append-only 纯文本；
 - 启动装配把净化后的命令环境传给命令执行工具（移除模型访问密钥）；工作区路径边界继续只约束文件工具；
 - 文件工具、会话、上下文预算/压缩/摘要失败兜底、斜杠命令、恢复历史回放、流式事件与终端降级语义保持不变。
 

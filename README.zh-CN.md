@@ -95,7 +95,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 ### 🖥️ 流式输出与终端渲染
 
 - **Agent 事件与流式响应**：`LLMClient.stream()` 消费模型文字增量并把工具调用参数片段组装为与非流式一致的完整回复与历史形状；流式失败仍整轮回滚。
-- **过程展示**：交互终端显示 Claude Code 风格启动横幅与分隔线提示框、模型等待提示与真实耗时、`● Tool(args)` 工具头、`⎿` 结果摘要、安全的 `… +N lines` 截断，以及 `write_file` / `edit_file` 成功后的文件差异。
+- **过程展示**：交互终端显示 Claude Code 风格启动横幅与分隔线提示框、顶层 block 之间一个空行、模型请求期间的临时工作状态、每轮请求的 `  Thought for <duration> (ctrl+o to expand)` 处理耗时摘要、每回合结束的 `✻ <Verb> for <duration> · done <h:mm AM/PM>` 状态、`● Tool(args)` 工具头、`⎿` 结果摘要、安全的 `… +N lines` 截断，以及 `write_file` / `edit_file` 成功后的文件差异。`Thought` 行只是耗时占位，不展示模型内部思考正文。
 - **Markdown**：交互终端用纯 Python 流式渲染器呈现标题、粗体、行内代码、代码块、列表与盒式对齐表格；助手正文以 `● ` 开头，恢复历史回放复用同一渲染只读展示。
 - **终端降级**：非 TTY、重定向、注入输出流或 `TERM=dumb` 时只输出纯文本最终回答；`NO_COLOR` 关闭 ANSI 样式但保留可读结构；不展示或编造模型内部思考。
 - **过程不落盘**：事件、耗时、差异与颜色不进入历史或会话文件；恢复会话在交互终端按同一渲染格式只读回放历史（非 TTY 保持纯文本），不重新执行工具、不恢复授权。

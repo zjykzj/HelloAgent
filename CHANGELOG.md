@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Agent loop for Bash**: the system prompt includes Bash usage and non-sandbox rules; string tool results are sent to the model as raw text, and command failures, timeouts, and denials remain business results without rolling back side effects.
 - **Gateway result limit**: raise the built-in tool result cap from 12000 to 30000 characters to match the Bash inline output limit.
+- **Interactive transcript layout**: align interactive output with Claude Code by separating top-level blocks with one blank line, showing a transient working status during requests, rendering per-round `  Thought for <duration> (ctrl+o to expand)` timing summaries and a per-turn `✻ <Verb> for <duration> · done <h:mm AM/PM>` status, and preserving spacing in history replay and transcript redraws.
 
 ## [3.2.0] - 2026-12-27
 

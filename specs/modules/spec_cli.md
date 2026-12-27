@@ -1,6 +1,6 @@
 # Module Spec：CLI 交互层（helloagent/cli/）
 
-> **Version:** v6.5 | **Last Updated:** 2026-12-27
+> **Version:** v6.6 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -125,7 +125,7 @@ python -m helloagent [--workspace DIR]
   - 普通提示符为 `❯ `；在空输入框输入第一个 `!` 时不写入缓冲区，而是切换为 shell mode：提示符变为 `! ` 并使用洋红色（`bashBorder` 对应 ANSI magenta/加粗）；上下分隔线同步变为洋红色；底部显示 `! shell mode` 提示；
   - shell mode 中输入普通文本（含粘贴的 `! command` 中 `!` 后的内容）进入命令缓冲区；再次输入 `!` 作为普通字符；空缓冲区时按 `Backspace`、`Esc` 或 `Ctrl+U` 返回普通 `prompt` 模式；空命令按回车不提交；提交非空命令后执行并自动回到 `prompt` 模式；
   - 行编辑器支持可打印 UTF-8 字符、Backspace/Delete、左右方向键、Home/End、`Ctrl+U`、`Ctrl+W`、`Ctrl+D`(空输入 EOF)、`Ctrl+C` 与 `Ctrl+O`；进入交互会话时设置 cbreak 并在退出/异常时恢复终端属性；输入框按终端宽度绘制分隔线并定位光标；
-  - 交互输入框提示框不写入 transcript blocks；提交后清除当前提示框，用户普通输入以 `❯ <message>` 文本块写入 transcript，shell 输入以 `! <command>` header 写入 shell block；
+  - 交互输入框提示框不写入 transcript blocks；提交后清除当前提示框，用户普通输入以 `❯ <message>` 文本块写入 transcript（块末尾保留一个空行以分隔后续 block），shell 输入以 `! <command>` header 写入 shell block；
 - 用户 shell mode 是用户显式发起的直接命令，不是模型工具调用：
   - 不经过模型，不弹出 `y/N` 确认，不写入模型工具调用/结果消息配对；
   - 通过 `Agent.run_user_shell(command)` 直接使用已注册 `Bash` 工具，共享同一会话 cwd、净化环境、默认超时、30000 字符输出上限、退出码语义与非沙箱边界；
@@ -143,9 +143,9 @@ python -m helloagent [--workspace DIR]
   - 非交互/注入流：无交互折叠与 Ctrl+O，输出纯文本 `! <command>` 与展开的 `  ⎿ ...` 输出块（无 ANSI）；随后仍按纯文本输出来自模型自动回应的最终回复；
   - 命令失败、超时、启动失败或网关错误同样是普通结果显示，不崩溃；
 - 交互 transcript 重绘：
-  - 交互 TTY 维护 transcript blocks：`text` blocks（启动横幅/恢复历史、普通用户输入、模型事件与回复、斜杠命令输出、上下文提示等）与 `shell` blocks（命令与完整结果）；模型/命令输出先进入 pending 文本，下一次输入前提交为 text block；
-  - 新 shell block 开始时：先刷新 pending 文本、将旧 shell block 标记为历史，若此前有 shell block 则用 `\x1b[H\x1b[2J` 清屏并重绘所有 blocks（旧 shell 折叠、文本保留），再输出新 `! <command>` header；Ctrl+O 同样清屏重绘 blocks；
-  - `main` 在交互 TTY 下把启动横幅与恢复历史渲染到内存缓冲并作为 `initial_output` 传给 `run_chat`，纳入 transcript blocks；非交互路径保持直接输出；
+  - 交互 TTY 维护 transcript blocks：`text` blocks（启动横幅/恢复历史、普通用户输入、模型事件与回复、斜杠命令输出、上下文提示等）与 `shell` blocks（命令与完整结果）；模型/命令输出先进入 pending 文本，下一次输入前提交为 text block；每个 block 的文本按 §3.3.1 的块间距规则保存（块之间恰好一个空行），shell block 在结果块后保留一个空行；
+  - 新 shell block 开始时：先刷新 pending 文本、将旧 shell block 标记为历史，若此前有 shell block 则用 `\x1b[H\x1b[2J` 清屏并重绘所有 blocks（旧 shell 折叠、文本与空行保留），再输出新 `! <command>` header；Ctrl+O 同样清屏重绘 blocks，重绘结果必须与实时输出保持相同的块间空行与折叠状态；
+  - `main` 在交互 TTY 下把启动横幅与恢复历史渲染到内存缓冲并作为 `initial_output` 传给 `run_chat`，纳入 transcript blocks；启动横幅后仍保留两个空行；非交互路径保持直接输出；
 - 命令完成并展示后，自动调用 `Agent.chat_user_shell(command, result, on_event=renderer.on_event)` 触发一次模型响应：
   - 模型上下文包含 shell 上下文用户消息（标签格式见 `spec_session_context_contract.md`）；
   - 渲染模型事件/最终回复与普通模型回合相同，`renderer.start_turn()` 在展示 shell 结果块之后、模型请求之前调用；
@@ -183,17 +183,36 @@ python -m helloagent [--workspace DIR]
   - 忽略所有过程事件，不输出模型状态、工具块、差异、截断提示、Markdown 排版或 ANSI 控制符；
   - 正常回复仍按原方式输出：`response.text` 非空时原样写入并追加一个空行（`text + "\n\n"`），空回复不输出额外内容；
 - `interactive=True` 且 `color=False`（`NO_COLOR`）：不输出 ANSI 颜色/样式码（仍保留终端光标定位所需的必要控制序列），保留可读的过程文本、差异行与 Markdown 结构转换；
+- **交互 transcript block 间距（对齐 Claude Code 2.1.289）**：交互终端中每个顶层 block 之前（除输出中的首个 block 外）恰好保留一个空行，block 内各行相邻；顶层 block 包括：
+  - 用户输入 `❯ <message>`；
+  - shell block：`! <command>` 与紧随的 `  ⎿ ...` 结果/详情行作为一个 block，结果块后保留空行；
+  - 模型处理摘要状态行 `  Thought for <duration> (ctrl+o to expand)`；
+  - 助手正文 `● ...`（流式 Markdown 作为同一 block，正文内部空行保留）；
+  - 工具调用 block：`● <name>(<args>)` 与紧随的 `  ⎿ ...` 结果/详情/diff 行作为一个 block；
+  - 回合结束状态行 `✻ <Verb> for <duration> · done <time>`；
+  - 恢复历史回放中的上述 block；
+  - 斜杠命令输出、上下文提示与取消提示等提示 block；
+  连续 shell block、连续工具调用 block 之间同样保留一个空行；输出的最后状态/提示之后与下方提示框上分隔线之间保留一个空行；启动横幅后仍保留两个空行；不得在 block 内或开头产生多余空行（除用户可见内容自身的空行外）；非交互/注入流不应用此块间距，保持纯文本输出；
 - 渲染/事件回调异常不影响 Agent 执行、历史、保存与最终回复：Agent 负责隔离 `on_event` 异常；渲染器自身按纯文本降级路径仍能显示最终回复。
 
 #### 3.3.2 模型请求与文本增量
 
 交互终端中按事件顺序输出：
 
-- `ModelRequestStarted`：输出一行 `… 正在请求模型`；
-- `TextDelta`：把文字片段交给增量 Markdown 渲染器，按到达顺序输出已完成的行；不显示模型内部思考内容；助手正文第一次产生可见渲染结果时在首行前加 `● ` 前缀（支持颜色时着色）；
-- `ModelRequestFinished`：刷新 Markdown 渲染器未完成的行/表格（同样遵守首次可见输出的 `● ` 前缀），然后输出一行 `✻ 模型响应 (<duration:.2f>s)`，其中耗时使用事件的 `duration_seconds`；
-- 若最终回复没有任何文本增量（例如模型后端不支持流式或测试替身直接返回完整回复），在 `finish_turn` 时把 `response.text` 送入同一 Markdown 渲染器兜底输出并加 `● ` 前缀；已经通过文本增量输出过文本时不得重复输出最终回复；
-- 每个模型轮次各自输出开始/结束状态；模型失败或取消时不补发结束行。
+- `ModelRequestStarted`：记录本轮模型请求开始时间；不向 transcript 写入持久等待行。在 live TTY（out 提供 transcript UI 通道）中，于当前输出行显示仅临时可见的 Claude Code 风格工作状态 `✻ <PresentParticiple>…`（dim 样式，不写入 transcript blocks、不进入历史/会话）；开始输出正文、工具块或处理摘要、模型完成、取消或错误时清除该临时行；非 live 交互路径不输出该临时行；
+- `TextDelta`：把文字片段交给增量 Markdown 渲染器，按到达顺序输出已完成的行；不显示模型内部思考内容；助手正文第一次产生可见渲染结果时，先输出 Claude Code 风格模型处理摘要行（若本轮尚未输出）：
+  ```text
+    Thought for <duration> (ctrl+o to expand)
+  ```
+  该行使用 dim 样式（支持颜色时可叠加 italic），`<duration>` 为从本轮模型请求开始到首次可见输出的耗时（按 Claude Code duration 格式格式化为整数秒，最小 `1s`，如 `1s`、`1m 2s`）；该行只表示处理耗时，不包含模型内部思考内容；随后在首行前加 `● ` 前缀（支持颜色时着色）；摘要行与后续 block 之间保留一个空行；
+- `ModelRequestFinished`：刷新 Markdown 渲染器未完成的行/表格（同样遵守首次可见输出的 `● ` 前缀）；若本轮尚未输出可见正文（包括无正文但有工具调用的轮次），则在此输出上述 `  Thought for <duration> (ctrl+o to expand)` 摘要行；不再输出旧 `✻ 模型响应 (...)` 行；
+- 若最终回复没有任何文本增量（例如模型后端不支持流式或测试替身直接返回完整回复），在 `finish_turn` 时把 `response.text` 送入同一 Markdown 渲染器兜底输出并加 `● ` 前缀；已经通过文本增量输出过文本时不得重复输出最终回复；兜底正文同样位于处理摘要行之后、回合结束状态行之前；
+- 回合结束状态行（每个成功回合一次，只在交互终端）：`finish_turn` 在正文/工具块之后输出一行 dim 样式
+  ```text
+  ✻ <Verb> for <duration> · done <time>
+  ```
+  其中 `<Verb>` 按轮次从 Claude Code 动词集合 `Sautéed`、`Baked`、`Brewed`、`Churned`、`Cogitated`、`Cooked`、`Crunched`、`Worked` 中确定性循环选择（首轮为 `Sautéed`）；`<duration>` 为本回合从 `start_turn` 到 `finish_turn` 的耗时，使用 Claude Code duration 格式（不足 1 秒显示 `0s`，否则向下取整秒；超过 1 分钟使用 `<m>m <s>s` 等复合格式）；`<time>` 为本地时间 12 小时制 `h:mm AM/PM`（小时不补零）；状态行前后各保留一个空行；
+- 每个模型轮次各输出一次处理摘要；模型失败或取消时不输出回合结束状态行；没有发生任何模型请求的回合不输出处理摘要或回合结束状态行。
 
 Markdown 渲染（增量或兜底）支持以下子集：
 
@@ -211,13 +230,13 @@ Markdown 渲染（增量或兜底）支持以下子集：
 交互终端中按事件顺序输出，工具头在确认之前出现（因此随后是终端确认提示），结果在确认与执行之后出现：
 
 - `ToolCallStarted`：
-  - 保证从新行开始，输出 `● <name>(<args_summary>)`；
+  - 保证从新行开始，并在顶层 block 边界保留一个空行，输出 `● <name>(<args_summary>)`；
   - 对 `Bash`：`args_summary` 优先取 `description` 去除首尾空白并折叠换行/连续空白为单个空格；若为空则取 `command` 折叠空白后的文本；结果超过 160 字符时截断到 159 字符并追加 `…`；无 `command`/`description` 时输出 `Bash()`；不把 `command` 以 `command="..."` 的 JSON 参数形式显示；
   - 对其他工具：`args_summary` 按参数插入顺序格式化为 `key=value` 并以 `, ` 连接；字符串值使用 JSON 字符串表示（转义换行），其他值使用紧凑 JSON 或 `str`；
   - 单个值文本超过 60 字符时截断到 59 字符并追加 `…`；完整参数摘要超过 160 字符时截断到 159 字符并追加 `…`；无参数时输出 `name()`；
   - 不打印模型内部思考或完整大文件内容；
 - `ToolCallFinished`：
-  - 保证从新行开始，第一行以 `  ⎿ ` 开头；
+  - 紧接 `ToolCallStarted` 的同一 block 输出（不插入空行），保证从新行开始，第一行以 `  ⎿ ` 开头；后续 block（下一次工具调用、模型请求摘要、回合结束状态）前保留一个空行；
   - 成功：`  ⎿ <summary> (<duration:.2f>s)`；
   - 失败（含被拒绝）：`  ⎿ ✗ <error> (<duration:.2f>s)`；拒绝状态的错误文本包含 `用户拒绝执行`（如有反馈则包含反馈）；使用事件中的实际耗时（被拒绝为 `0.00s`）；
   - 摘要生成规则：
@@ -239,13 +258,13 @@ Markdown 渲染（增量或兜底）支持以下子集：
     - 其他工具或未知形状：将结果数据转为紧凑单行 JSON/字符串，超过 160 字符时截断并追加 `…`；
     - 若 `result.truncated=True`，在摘要末尾追加 `（结果已截断）`；
   - 详情行统一缩进 4 个空格；输出所有结果后刷新输出流；
-- 颜色（仅在 `color=True` 时）：模型等待/耗时行使用弱化样式；工具头、成功/失败与差异增删行可使用 ANSI 样式区分（如失败红色、增行绿色、删行红色、工具头加粗）；纯文本内容与 `color=False` 时一致。
+- 颜色（仅在 `color=True` 时）：模型处理摘要行与回合结束状态行使用 dim 样式（处理摘要行可叠加 italic），live TTY 临时工作状态使用 dim 样式；工具头、成功/失败与差异增删行可使用 ANSI 样式区分（如失败红色、增行绿色、删行红色、工具头加粗）；纯文本内容与 `color=False` 时一致。
 
 ### 3.4 回复、错误与每轮保存
 
 - 调用 `agent.chat(message, on_event=renderer.on_event)`；调用前先 `renderer.start_turn()`；
 - 若调用被 Ctrl+C 中断（`KeyboardInterrupt`），Agent 已回滚本轮新增消息：先调用 `renderer.abort_turn()` 刷新/收尾当前显示；交互终端随后输出 `已取消当前请求。`；非交互模式保持原输出（换行 + `已取消当前请求。`）；按每轮保存时机调用保存回调持久化回滚后的状态，然后继续下一轮输入，不退出程序；不打印 `错误: ...`；
-- 正常返回时：调用 `renderer.finish_turn(response.text)` 完成 Markdown 刷新、兜底输出与空行；非交互模式下效果与旧行为一致（回复文本非空时输出原文并追加空行）；空回复不输出额外空行；
+- 正常返回时：调用 `renderer.finish_turn(response.text)` 完成 Markdown 刷新、兜底输出、交互终端的回合结束状态行（`✻ <Verb> for <duration> · done <time>`）与末尾空行；非交互模式下效果与旧行为一致（回复文本非空时输出原文并追加空行）；空回复在非交互模式下不输出额外空行；交互终端中成功回合（发生过模型请求时）结束后与下一提示框前保留一个空行；
 - 捕获以下异常时，先调用 `renderer.abort_turn()` 刷新部分输出并收尾当前显示行，再向标准错误输出 `错误: <消息>`，然后继续下一轮输入，不退出程序：
   - `LLMError`（模型调用失败）；
   - `AgentError`（超过最大轮数）；
@@ -282,7 +301,8 @@ Markdown 渲染（增量或兜底）支持以下子集：
   - `assistant` 正文：使用同一 Markdown 渲染器渲染（标题、粗体、行内代码、代码块、列表、盒式表格），首次可见正文前加 `● ` 前缀；`content` 为空或仅空白时跳过正文；
   - `assistant` 的 `tool_calls`：逐个解析工具名与参数 JSON，输出 `● <name>(<args>)` 头（`Bash` 使用与实时相同的描述/命令摘要规则，不使用 `command=...` 参数形式）；随后按 `tool_call_id` 查找紧随的 `tool` 结果消息，按其中序列化的结果内容（成功 JSON/文本或 `错误: ...`，含 `...[已截断]` 标记）调用与实时相同的摘要/差异/截断规则输出 `  ⎿ ...`；`Bash` 历史结果没有运行时 `metadata["bash"]`，按保存的文本内容解析输出摘要与详情（无耗时、不伪造解释信息）；
   - 历史结果没有持久化的耗时/确认记录，因此回放不显示 `(0.xxs)` 耗时（不伪造）；`write_file` 无展示元数据时以 `已写入` 展示参数内容的差异，`edit_file` 可从参数 `old_text`/`new_text` 重建差异；失败结果按 `✗` 展示错误文本；
-  - 回放不输出模型请求等待/结束状态；运行期事件、耗时与颜色不写入会话文件，也不在回放中伪造；
+  - 回放不输出模型请求等待/处理摘要/回合结束状态；运行期事件、耗时与颜色不写入会话文件，也不在回放中伪造；
+  - 历史回放遵循 §3.3.1 的顶层 block 间距：用户提示块、shell block、助手正文块与工具调用块之间各保留一个空行；连续工具调用块之间保留空行；回放结束后保留一个空行再接提示符；
 - 非 TTY 或注入输出流时保持纯文本回放：沿用 `helloagent/cli/transcript.py` 的 `render_session_transcript(messages, *, prompt="› ") -> str`，只输出用户消息与最终助手正文，不输出工具过程/Markdown 排版/ANSI；普通 user 消息保持 `› <content>`，shell 上下文消息输出可读的 `! <command>` 与已保存输出/错误文本（不输出 XML 标签）；
 - 按原始消息顺序输出，回放结束后直接接正常输入提示符，不添加分隔标题或“历史结束”标记；不包含系统指令、访问密钥或确认结果；
 - 回放只读：不重新执行历史工具调用、不恢复授权、不修改输入消息、压缩检查点或会话文件；
@@ -323,7 +343,7 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 - 会话搜索、删除、重命名、云同步与非交互会话管理；
 - 多行编辑、自定义补全、语法高亮、完整 TUI 与固定底部输入区；
 - 除 `/help`、`/status`、`/context`、`/compact`、`/exit`、`/quit` 外的斜杠命令；不接受 `!` 命令中的超时/描述参数、后台转交或交互式 TTY 命令；
-- 模型内部思考/推理内容展示、按键展开完整工具输出；
+- 模型内部思考/推理内容展示、按键展开完整工具输出（交互状态行 `  Thought for <duration> (ctrl+o to expand)` 仅作为 Claude Code 风格耗时摘要占位，不包含可展开的思考正文）；
 - 会话级授权或“以后都允许”选项（权限规则与“不再询问”属于后续版本）；
 - 后台任务、`run_in_background`、命令沙箱、命令白名单、交互式 TTY 命令、内置网络访问工具、文件删除工具；
 - 项目记忆文件注入、会话内搜索/摘要编辑与交互式 transcript viewer；恢复会话按 §3.5 只读回放历史（交互终端含只读工具块，非 TTY 为纯文本），不展示运行期过程、耗时或压缩摘要；

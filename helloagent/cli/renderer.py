@@ -4,14 +4,17 @@ from __future__ import annotations
 import difflib
 import json
 import shutil
+import time
 import unicodedata
 from collections.abc import Sequence
+from datetime import datetime
 from typing import TextIO
 
 from helloagent.cli.markdown import StreamingMarkdownRenderer
 from helloagent.cli.terminal_style import (
     DIM,
     GREEN,
+    ITALIC,
     RED,
     RESET,
     TOOL_HEADER_COLOR,
@@ -27,8 +30,19 @@ from helloagent.events import (
 from helloagent.types import parse_shell_context
 from tools.spec import TRUNCATE_MARKER, ToolResult
 
-MODEL_START_TEXT = "… 正在请求模型"
-MODEL_DONE_TEMPLATE = "✻ 模型响应 ({duration:.2f}s)"
+THOUGHT_LINE_TEMPLATE = "  Thought for {duration} (ctrl+o to expand)"
+TURN_STATUS_TEMPLATE = "✻ {verb} for {duration} · done {time}"
+WAIT_STATUS_TEMPLATE = "✻ {verb}…"
+TURN_VERB_PAIRS = (
+    ("Sautéing", "Sautéed"),
+    ("Baking", "Baked"),
+    ("Brewing", "Brewed"),
+    ("Churning", "Churned"),
+    ("Cogitating", "Cogitated"),
+    ("Cooking", "Cooked"),
+    ("Crunching", "Crunched"),
+    ("Working", "Worked"),
+)
 TOOL_RESULT_PREFIX = "  ⎿ "
 DETAIL_PREFIX = "    "
 ARGS_VALUE_MAX_CHARS = 60
@@ -62,6 +76,12 @@ class TerminalRenderer:
         self._turn_wrote = False
         self._tail = ""
         self._assistant_prefix_pending = False
+        self._turn_number = 0
+        self._turn_started_at: float | None = None
+        self._request_started_at: float | None = None
+        self._saw_model_activity = False
+        self._thought_emitted = False
+        self._turn_verb_pair = TURN_VERB_PAIRS[0]
 
     @property
     def interactive(self) -> bool:
@@ -73,6 +93,14 @@ class TerminalRenderer:
         self._turn_wrote = False
         self._tail = ""
         self._assistant_prefix_pending = True
+        self._turn_started_at = time.monotonic()
+        self._request_started_at = None
+        self._saw_model_activity = False
+        self._thought_emitted = False
+        self._turn_verb_pair = TURN_VERB_PAIRS[
+            self._turn_number % len(TURN_VERB_PAIRS)
+        ]
+        self._turn_number += 1
 
     def on_event(self, event: AgentEvent) -> None:
         if not self._interactive:
@@ -81,7 +109,10 @@ class TerminalRenderer:
             self._markdown = StreamingMarkdownRenderer(color=self._color)
             self._round_saw_text = False
             self._assistant_prefix_pending = True
-            self._write(self._style(MODEL_START_TEXT, DIM) + "\n")
+            self._request_started_at = time.monotonic()
+            self._saw_model_activity = True
+            self._thought_emitted = False
+            self._show_wait_status()
         elif isinstance(event, TextDelta):
             if not event.text:
                 return
@@ -93,18 +124,12 @@ class TerminalRenderer:
             rendered = self._markdown.flush()
             if rendered:
                 self._write_assistant(rendered)
+            if self._request_started_at is not None and not self._thought_emitted:
+                self._emit_thought_summary()
+            self._clear_wait_status()
             self._ensure_newline()
-            self._write(
-                self._style(
-                    MODEL_DONE_TEMPLATE.format(
-                        duration=event.duration_seconds
-                    ),
-                    DIM,
-                )
-                + "\n"
-            )
         elif isinstance(event, ToolCallStarted):
-            self._ensure_newline()
+            self._ensure_blank_line()
             args = _format_tool_start_args(event.name, event.arguments)
             line = f"● {event.name}({args})"
             self._write(self._style(line, TOOL_HEADER_COLOR) + "\n")
@@ -115,7 +140,10 @@ class TerminalRenderer:
 
     def start_shell_command(self, command: str) -> None:
         """展示用户直接 shell mode 命令头。"""
-        self._ensure_newline()
+        if self._interactive:
+            self._ensure_blank_line()
+        else:
+            self._ensure_newline()
         self._write(self._style(f"! {command}", TOOL_HEADER_COLOR) + "\n")
 
     def finish_shell_command(self, result: ToolResult) -> None:
@@ -128,6 +156,8 @@ class TerminalRenderer:
             color=self._color,
         )
         self._write("\n".join(lines) + "\n")
+        if self._interactive:
+            self._ensure_blank_line()
 
     def finish_turn(self, response_text: str) -> None:
         if not self._interactive:
@@ -135,6 +165,7 @@ class TerminalRenderer:
                 self._write(response_text + "\n\n")
             return
 
+        self._clear_wait_status()
         if response_text and not self._round_saw_text:
             rendered = (
                 self._markdown.feed(response_text)
@@ -143,7 +174,25 @@ class TerminalRenderer:
             if rendered:
                 self._write_assistant(rendered)
 
-        if response_text:
+        if self._saw_model_activity:
+            if self._tail:
+                self._ensure_blank_line()
+            duration_ms = (
+                0
+                if self._turn_started_at is None
+                else max(
+                    0,
+                    int((time.monotonic() - self._turn_started_at) * 1000),
+                )
+            )
+            status = TURN_STATUS_TEMPLATE.format(
+                verb=self._turn_verb_pair[1],
+                duration=_format_duration_ms(duration_ms),
+                time=_format_clock_time(datetime.now()),
+            )
+            self._write(self._style(status, DIM) + "\n")
+            self._ensure_blank_line()
+        elif response_text:
             self._ensure_blank_line()
         else:
             self._ensure_newline()
@@ -157,6 +206,9 @@ class TerminalRenderer:
         """按正常对话的展示格式只读回放历史消息。"""
         if not self._interactive:
             return
+        self._request_started_at = None
+        self._thought_emitted = True
+        self._assistant_prefix_pending = False
         index = 0
         while index < len(messages):
             message = messages[index]
@@ -167,7 +219,7 @@ class TerminalRenderer:
                     shell = parse_shell_context(content)
                     if shell is not None:
                         command, stdout, stderr = shell
-                        self._ensure_newline()
+                        self._ensure_blank_line()
                         self._write(
                             self._style(
                                 f"! {command}", TOOL_HEADER_COLOR
@@ -187,6 +239,7 @@ class TerminalRenderer:
                         )
                         self._write("\n".join(lines) + "\n")
                     else:
+                        self._ensure_blank_line()
                         self._write(f"{prompt}{content}\n")
                 index += 1
                 continue
@@ -211,11 +264,10 @@ class TerminalRenderer:
             if isinstance(content, str) and content.strip():
                 markdown = StreamingMarkdownRenderer(color=self._color)
                 rendered = markdown.feed(content) + markdown.flush()
+                self._ensure_blank_line()
                 self._assistant_prefix_pending = True
                 self._write_assistant(rendered)
                 self._ensure_newline()
-                if not has_calls:
-                    self._ensure_blank_line()
 
             if has_calls:
                 for call_index, raw_call in enumerate(tool_calls):
@@ -239,7 +291,7 @@ class TerminalRenderer:
                                 parsed = None
                             if isinstance(parsed, dict):
                                 arguments = parsed
-                    self._ensure_newline()
+                    self._ensure_blank_line()
                     args = _format_tool_start_args(name, arguments)
                     header = f"● {name}({args})"
                     self._write(self._style(header, TOOL_HEADER_COLOR) + "\n")
@@ -257,11 +309,14 @@ class TerminalRenderer:
                         )
                         self._write("\n".join(lines) + "\n")
             index = next_index
+        if self._tail:
+            self._ensure_blank_line()
 
     def _write_assistant(self, rendered: str) -> None:
         if not rendered:
             return
         if self._assistant_prefix_pending and rendered.strip():
+            self._emit_thought_summary()
             prefix = self._style("● ", TOOL_HEADER_COLOR)
             self._write(prefix + rendered)
             self._assistant_prefix_pending = False
@@ -269,13 +324,55 @@ class TerminalRenderer:
             self._write(rendered)
         self._turn_wrote = True
 
+    def _emit_thought_summary(self) -> None:
+        if self._thought_emitted or self._request_started_at is None:
+            return
+        self._clear_wait_status()
+        elapsed_ms = max(
+            1000,
+            int((time.monotonic() - self._request_started_at) * 1000),
+        )
+        self._ensure_blank_line()
+        self._write(
+            self._style(
+                THOUGHT_LINE_TEMPLATE.format(
+                    duration=_format_duration_ms(elapsed_ms)
+                ),
+                DIM + ITALIC,
+            )
+            + "\n\n"
+        )
+        self._thought_emitted = True
+
+    def _show_wait_status(self) -> None:
+        writer = getattr(self._out, "write_ephemeral", None)
+        if not callable(writer):
+            return
+        text = self._style(
+            WAIT_STATUS_TEMPLATE.format(verb=self._turn_verb_pair[0]),
+            DIM,
+        )
+        try:
+            writer(text)
+        except Exception:
+            pass
+
+    def _clear_wait_status(self) -> None:
+        clearer = getattr(self._out, "clear_ephemeral", None)
+        if not callable(clearer):
+            return
+        try:
+            clearer()
+        except Exception:
+            pass
+
     def abort_turn(self) -> None:
         if not self._interactive:
             return
+        self._clear_wait_status()
         rendered = self._markdown.flush()
         if rendered:
-            self._write(rendered)
-            self._turn_wrote = True
+            self._write_assistant(rendered)
         self._ensure_newline()
 
     def _write(self, text: str) -> None:
@@ -304,6 +401,40 @@ class TerminalRenderer:
         if not self._color:
             return text
         return f"{code}{text}{RESET}"
+
+
+def _format_duration_ms(duration_ms: int) -> str:
+    """按 Claude Code 的时长格式渲染毫秒数。"""
+    if duration_ms < 60000:
+        if duration_ms <= 0:
+            return "0s"
+        return f"{duration_ms // 1000}s"
+    days = duration_ms // 86400000
+    hours = (duration_ms % 86400000) // 3600000
+    minutes = (duration_ms % 3600000) // 60000
+    seconds = int(((duration_ms % 60000) + 500) // 1000)
+    if seconds == 60:
+        seconds = 0
+        minutes += 1
+    if minutes == 60:
+        minutes = 0
+        hours += 1
+    if hours == 24:
+        hours = 0
+        days += 1
+    if days > 0:
+        return f"{days}d {hours}h {minutes}m"
+    if hours > 0:
+        return f"{hours}h {minutes}m {seconds}s"
+    if minutes > 0:
+        return f"{minutes}m {seconds}s"
+    return f"{seconds}s"
+
+
+def _format_clock_time(moment: datetime) -> str:
+    hour = moment.hour % 12 or 12
+    suffix = "AM" if moment.hour < 12 else "PM"
+    return f"{hour}:{moment.minute:02d} {suffix}"
 
 
 def _format_args(arguments: object) -> str:

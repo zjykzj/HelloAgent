@@ -10,6 +10,12 @@ from helloagent.cli.interactive import (
     LineEditorState,
     build_prompt_frame,
 )
+from helloagent.cli.renderer import TerminalRenderer
+from helloagent.events import (
+    ModelRequestFinished,
+    ModelRequestStarted,
+    TextDelta,
+)
 from tools.spec import ToolResult
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -107,29 +113,27 @@ def test_transcript_folds_previous_shell_block_and_supports_ctrl_o(monkeypatch):
     transcript.flush_pending()
 
     first_text = out.getvalue()
-    assert "HEADER\n" in first_text
-    assert "! ls -al\n" in first_text
+    assert first_text.startswith("HEADER\n\n! ls -al\n")
     for index in range(12):
         assert f"line-{index}\n" in first_text
-    assert "MODEL RESPONSE\n" in first_text
+    assert "line-11\n\nMODEL RESPONSE\n\n" in first_text
 
     before_second = len(first_text)
     transcript.start_shell("pwd")
     second_text = out.getvalue()[before_second:]
     assert second_text.startswith("\x1b[H\x1b[2J")
     plain_second = _plain(second_text)
-    assert "HEADER\n" in plain_second
-    assert "! ls -al\n" in plain_second
+    assert plain_second.startswith("HEADER\n\n! ls -al\n")
     assert "  ⎿ line-0\n" in plain_second
     assert "    line-1\n" in plain_second
     assert "    line-2\n" in plain_second
     assert "line-3" not in plain_second
-    assert "    … +9 lines (ctrl+o to expand)\n" in plain_second
-    assert "MODEL RESPONSE\n" in plain_second
-    assert "! pwd\n" in plain_second
+    assert "    … +9 lines (ctrl+o to expand)\n\nMODEL RESPONSE\n\n! pwd\n" in plain_second
 
     transcript.finish_shell("pwd", ToolResult.success("/tmp/ws"))
-    assert "  ⎿ /tmp/ws\n" in _plain(out.getvalue()[len(first_text):])
+    assert _plain(out.getvalue()[len(first_text):]).endswith(
+        "  ⎿ /tmp/ws\n\n"
+    )
 
     before_toggle = len(out.getvalue())
     transcript.toggle_expanded()
@@ -137,10 +141,54 @@ def test_transcript_folds_previous_shell_block_and_supports_ctrl_o(monkeypatch):
     for index in range(12):
         assert f"line-{index}\n" in expanded_text
     assert "(ctrl+o to expand)" not in expanded_text
+    assert "  ⎿ /tmp/ws\n\n" in expanded_text
 
     before_collapse = len(out.getvalue())
     transcript.toggle_expanded()
     collapsed_text = _plain(out.getvalue()[before_collapse:])
-    assert "… +9 lines (ctrl+o to expand)" in collapsed_text
+    assert "… +9 lines (ctrl+o to expand)\n\nMODEL RESPONSE\n\n" in collapsed_text
     assert "line-3" not in collapsed_text
-    assert "  ⎿ /tmp/ws\n" in collapsed_text
+    assert "  ⎿ /tmp/ws\n\n" in collapsed_text
+
+
+def test_live_transcript_wait_status_clears_before_thought_and_blocks(
+    monkeypatch,
+):
+    monkeypatch.setattr(interactive, "_terminal_columns", lambda: 80)
+    out = io.StringIO()
+    transcript = InteractiveTranscript(out, color=False)
+    transcript.add_initial("BANNER\n\n\n")
+    transcript.add_text("❯ hi\n")
+    renderer = TerminalRenderer(
+        transcript.stream, interactive=True, color=False
+    )
+    renderer.start_turn()
+
+    renderer.on_event(ModelRequestStarted(1, 2))
+    assert out.getvalue().endswith("✻ Sautéing…")
+
+    renderer.on_event(TextDelta("world\n"))
+    renderer.on_event(ModelRequestFinished(1, 0.25, False))
+    renderer.finish_turn("world\n")
+
+    raw = out.getvalue()
+    assert "✻ Sautéing…\r\x1b[2K" in raw
+    plain = _plain(raw).replace("\r", "")
+    assert "BANNER\n\n\n❯ hi\n\n" in plain
+    assert "  Thought for 1s (ctrl+o to expand)\n\n● world\n\n" in plain
+    assert re.search(
+        r"✻ Sautéed for \d+[a-z]*(?: \d+[a-z]+)* · done "
+        r"\d{1,2}:\d{2} (?:AM|PM)\n\n$",
+        plain,
+    )
+
+    before_redraw = len(out.getvalue())
+    transcript.toggle_expanded()
+    redrawn = _plain(out.getvalue()[before_redraw:])
+    assert "Sautéing" not in redrawn
+    assert "  Thought for 1s (ctrl+o to expand)\n\n● world\n\n" in redrawn
+    assert re.search(
+        r"✻ Sautéed for \d+[a-z]*(?: \d+[a-z]+)* · done "
+        r"\d{1,2}:\d{2} (?:AM|PM)\n\n$",
+        redrawn,
+    )
