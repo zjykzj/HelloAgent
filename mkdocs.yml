@@ -61,6 +61,20 @@ nav:
           - 单元六 配置与启动装配: build-agent/03-memory-agent/08-config-and-startup.md
           - 单元七 交互入口: build-agent/03-memory-agent/09-interactive-entry.md
           - 组装、测试与边界: build-agent/03-memory-agent/10-assembly-and-testing.md
+      - 04 可执行命令的 Agent 实现:
+          - 主题导读: build-agent/04-command-agent/index.md
+          - 术语表: build-agent/04-command-agent/00-glossary.md
+          - 能力与边界: build-agent/04-command-agent/01-capabilities.md
+          - 架构与单元: build-agent/04-command-agent/02-architecture.md
+          - 单元一 模型客户端: build-agent/04-command-agent/03-model-client.md
+          - 单元二 工具契约与网关: build-agent/04-command-agent/04-tools-and-gateway.md
+          - 单元三 命令执行: build-agent/04-command-agent/05-command-execution.md
+          - 单元四 权限与审批: build-agent/04-command-agent/06-permissions-and-approval.md
+          - 单元五 会话与上下文: build-agent/04-command-agent/07-session-and-context.md
+          - 单元六 Agent 核心: build-agent/04-command-agent/08-agent-core.md
+          - 单元七 配置与启动装配: build-agent/04-command-agent/09-config-and-startup.md
+          - 单元八 交互入口: build-agent/04-command-agent/10-interactive-entry.md
+          - 组装、测试与边界: build-agent/04-command-agent/11-assembly-and-testing.md
   - HelloAgent 实践手册:
       - 手册导读: handbook/index.md
       - 能力地图: handbook/capabilities.md

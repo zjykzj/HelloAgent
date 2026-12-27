@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Command execution course topic**: added the v4.0 Build Agent topic covering fixed-workspace non-interactive commands, per-call approval, timeouts, output limits, structured results, and non-sandbox boundaries; the capability map marks v4.0 as in development.
+
 ## [3.2.0] - 2026-12-27
 
 ### Added

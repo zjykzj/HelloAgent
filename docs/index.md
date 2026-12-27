@@ -13,6 +13,7 @@
 - [01 最小 Agent 实现](build-agent/01-minimal-agent/index.md)
 - [02 工作区 Agent 实现](build-agent/02-workspace-agent/index.md)
 - [03 有记忆的 Agent 实现](build-agent/03-memory-agent/index.md)
+- [04 可执行命令的 Agent 实现](build-agent/04-command-agent/index.md)
 
 ## 二、HelloAgent 实践手册
 
