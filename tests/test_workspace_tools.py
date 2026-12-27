@@ -340,6 +340,23 @@ class TestWriteFile:
         assert not type_result.ok
         assert type_result.error.startswith("参数错误:")
 
+    def test_atomic_write_failure_preserves_existing_file(
+        self, workspace, monkeypatch
+    ):
+        target = workspace / "a.txt"
+        target.write_text("old", encoding="utf-8")
+
+        def fail_replace(src, dst):
+            raise OSError("boom")
+
+        monkeypatch.setattr("tools.workspace_tools.os.replace", fail_replace)
+        result = write_file(workspace, "a.txt", "new")
+
+        assert not result.ok
+        assert result.error.startswith("写入失败:")
+        assert target.read_text(encoding="utf-8") == "old"
+        assert [path.name for path in workspace.iterdir()] == ["a.txt"]
+
 
 class TestEditFile:
     def test_replaces_unique_match(self, workspace):
@@ -386,3 +403,20 @@ class TestEditFile:
         result = edit_file(workspace, "../outside.txt", "a", "b")
         assert not result.ok
         assert result.error.startswith("路径超出工作区")
+
+    def test_atomic_edit_failure_preserves_original_file(
+        self, workspace, monkeypatch
+    ):
+        target = workspace / "a.txt"
+        target.write_text("old", encoding="utf-8")
+
+        def fail_replace(src, dst):
+            raise OSError("boom")
+
+        monkeypatch.setattr("tools.workspace_tools.os.replace", fail_replace)
+        result = edit_file(workspace, "a.txt", "old", "new")
+
+        assert not result.ok
+        assert result.error.startswith("替换失败:")
+        assert target.read_text(encoding="utf-8") == "old"
+        assert [path.name for path in workspace.iterdir()] == ["a.txt"]

@@ -1,6 +1,6 @@
 # Module Spec: Agent 循环（helloagent/agent.py）
 
-> **Version:** v4.1 | **Last Updated:** 2026-12-27
+> **Version:** v4.2 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -26,7 +26,7 @@
      - 逐个处理工具调用：
        - 查询 `tools.registry.requires_approval(name)`；
        - 若需要确认：调用 `request_approval(name, arguments, approver=self._approver, workspace_root=self._workspace_root)`；
-         - 决定为拒绝：不调用工具网关，生成 `ToolResult.failure("用户拒绝执行")`，确认状态 `denied`；
+         - 决定为拒绝：不调用工具网关，生成 `ToolResult.failure("用户拒绝执行")`（若拒绝决定带非空 `feedback`，错误信息为 `"用户拒绝执行: <feedback>"`），确认状态 `denied`；
          - 决定为允许：调用工具网关 `call(name, arguments)`，确认状态 `approved`；
        - 若不需要确认：直接调用工具网关 `call(name, arguments)`，确认状态 `not_required`；
      - 记录 `ToolCallRecord(call_id, name, arguments, result, approval)`；
@@ -48,7 +48,7 @@
 - 每轮追加顺序：user → assistant（可能带 `tool_calls`）→ tool（每个工具一条）→ … → 最终 assistant 文本；
 - 某个 assistant 消息含多个 `tool_calls` 时，按返回顺序逐一处理与回传；需要确认的调用逐个确认；
 - 被拒绝的调用必须生成一条 `role="tool"` 消息，内容为序列化后的失败结果，使用原调用 ID；
-- 确认请求、确认器交互与确认决定不作为消息写入模型上下文；模型通过工具结果中的 `错误: 用户拒绝执行` 得知结果；
+- 确认请求、确认器交互与确认决定不作为消息写入模型上下文；模型通过工具结果中的 `错误: 用户拒绝执行`（或 `错误: 用户拒绝执行: <feedback>`）得知结果；
 - 完整历史本身不写入摘要或裁剪说明，只在内存与保存快照中保留真实消息；
 - 消息历史只保存在当前进程内；持久化由交互入口调用会话存储完成，Agent 不读写会话文件；
 - `history()` 返回完整历史副本（含 system），仅用于测试与调试；

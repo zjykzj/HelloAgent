@@ -1,6 +1,6 @@
 # Module Spec: 权限与审批（helloagent/approval.py）
 
-> **Version:** v1.0 | **Last Updated:** 2026-12-26
+> **Version:** v1.1 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -21,17 +21,19 @@ class ApprovalRequest:
     summary: str
     target_path: str = ""
     arguments: dict[str, Any] = field(default_factory=dict)
+    preview: str = ""
 
 
 @dataclass(frozen=True)
 class ApprovalDecision:
     allowed: bool
     reason: str = ""
+    feedback: str = ""
 
     @classmethod
     def allow(cls) -> "ApprovalDecision": ...
     @classmethod
-    def deny(cls, reason: str = "") -> "ApprovalDecision": ...
+    def deny(cls, reason: str = "", feedback: str = "") -> "ApprovalDecision": ...
 
 
 class Approver(Protocol):
@@ -70,6 +72,11 @@ def request_approval(
   - 提供 `workspace_root` 时，相对路径相对于工作区根目录解析为展示用绝对路径（不检查是否越界，实际越界仍由文件工具拒绝）；
   - 未提供 `workspace_root` 时直接使用原始字符串；
   - 无 `path` 参数时 `target_path=""`。
+- 生成展示用 `preview`（只使用 `arguments`，不读取工作区文件）：
+  - `write_file` 且 `content` 是字符串：`内容: <预览文本>`；
+  - `edit_file` 且 `old_text`、`new_text` 都是字符串：`替换前: <预览文本>\n替换后: <预览文本>`；
+  - 其他情况为空字符串；
+  - 每段预览文本最多 160 个字符，超出时截断并追加 `…`；空字符串显示为 `（空）`。
 
 ### 3.2 审批入口
 
@@ -81,7 +88,7 @@ def request_approval(
    - 抛出 `(EOFError, KeyboardInterrupt)` → `ApprovalDecision.deny("用户中止确认")`；
    - 抛出其他 `Exception` → `ApprovalDecision.deny("确认失败")`；
    - 返回值不是 `ApprovalDecision` → `ApprovalDecision.deny("确认结果无效")`；
-4. 返回值为 `ApprovalDecision(allowed=True)` 时原样返回允许；否则返回拒绝决定（保留原 `reason`）；
+4. 返回值为 `ApprovalDecision(allowed=True)` 时原样返回允许；否则返回拒绝决定（保留原 `reason` 与 `feedback`；非字符串 `feedback` 视为空字符串）；
 5. 不缓存任何决定，每次调用独立进入审批。
 
 ## 4. 约束

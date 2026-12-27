@@ -52,6 +52,52 @@ def test_build_request_copies_arguments():
     assert request.arguments is not arguments
 
 
+def test_build_request_preview_for_write_and_edit():
+    write = build_approval_request(
+        "write_file", {"path": "a.txt", "content": "hello"}
+    )
+    assert write.preview == "内容: hello"
+
+    empty = build_approval_request(
+        "write_file", {"path": "a.txt", "content": ""}
+    )
+    assert empty.preview == "内容: （空）"
+
+    edit = build_approval_request(
+        "edit_file", {"path": "a.txt", "old_text": "old", "new_text": "new"}
+    )
+    assert edit.preview == "替换前: old\n替换后: new"
+
+    other = build_approval_request("custom", {"content": "x"})
+    assert other.preview == ""
+
+
+def test_build_request_preview_truncates_long_values():
+    long_text = "x" * 200
+    request = build_approval_request(
+        "write_file", {"path": "a.txt", "content": long_text}
+    )
+    assert request.preview == "内容: " + "x" * 160 + "…"
+
+    edit = build_approval_request(
+        "edit_file",
+        {"path": "a.txt", "old_text": long_text, "new_text": ""},
+    )
+    assert edit.preview == "替换前: " + "x" * 160 + "…\n替换后: （空）"
+
+
+def test_deny_feedback_is_preserved():
+    approver = ScriptedApprover(
+        [ApprovalDecision.deny("用户拒绝执行", feedback="请改用其他文件")]
+    )
+    decision = request_approval(
+        "edit_file", {"path": "a.txt"}, approver=approver
+    )
+    assert decision.allowed is False
+    assert decision.reason == "用户拒绝执行"
+    assert decision.feedback == "请改用其他文件"
+
+
 def test_no_approver_defaults_to_deny():
     decision = request_approval("write_file", {"path": "a.txt"}, approver=None)
     assert decision.allowed is False

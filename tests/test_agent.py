@@ -375,6 +375,36 @@ class TestApproval:
         assert tool_message["tool_call_id"] == step.call_id
         assert tool_message["content"] == "错误: 用户拒绝执行"
 
+    def test_write_tool_denied_with_feedback_returns_failed_result(self, workspace):
+        approver = ScriptedApprover(
+            [ApprovalDecision.deny("用户拒绝执行", feedback="请改用其他文件")]
+        )
+        llm = ScriptedLLM(
+            [
+                tool_reply(
+                    [
+                        (
+                            "write_file",
+                            {"path": "notes/todo.md", "content": "待办"},
+                        )
+                    ]
+                ),
+                final_reply("好的"),
+            ]
+        )
+        agent = Agent(llm, workspace_root=workspace, approver=approver)
+
+        response = agent.chat("写文件")
+
+        assert not (workspace / "notes" / "todo.md").exists()
+        step = response.steps[0]
+        assert not step.result.ok
+        assert step.result.error == "用户拒绝执行: 请改用其他文件"
+        assert step.approval == "denied"
+        assert agent.history()[3]["content"] == (
+            "错误: 用户拒绝执行: 请改用其他文件"
+        )
+
     def test_missing_approver_defaults_to_deny(self, workspace):
         llm = ScriptedLLM(
             [

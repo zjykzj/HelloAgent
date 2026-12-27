@@ -1,6 +1,6 @@
 # Architecture：定位、原则与决策记录
 
-> **Version:** v4.6 | **Last Updated:** 2026-12-27
+> **Version:** v4.7 | **Last Updated:** 2026-12-27
 
 ## 1. 目的与边界
 
@@ -103,7 +103,7 @@ helloagent/cli/ → helloagent/（agent / approval / startup / session / context
 - **会话保存错误**：`SessionStore.save()` 抛出 `SessionError`；CLI 输出独立错误提示后继续输入循环，内存完整历史保留，目标文件保持旧内容。
 - **模型/网络错误**：`LLMClient` 包装为 `LLMError`；Agent 核心回滚本轮新增历史后上抛，CLI 打印错误并继续。摘要请求中的模型错误由上下文管理捕获并转为兜底裁剪。
 - **工具业务错误**：工具返回失败 `ToolResult`，由编排层回传给模型解释；路径越界、文件不存在、替换失败均属此类。
-- **使用者拒绝执行**：不执行工具，由 Agent 核心生成 `ToolResult.failure("用户拒绝执行")`，使用原调用 ID 写回历史，循环继续，不回滚。
+- **使用者拒绝执行**：不执行工具，由 Agent 核心生成 `ToolResult.failure("用户拒绝执行")`（若确认决定带非空 `feedback`，错误信息为 `"用户拒绝执行: <feedback>"`），使用原调用 ID 写回历史，循环继续，不回滚。
 - **参数/未知工具错误**：工具网关统一返回失败 `ToolResult`，不向编排层抛异常。
 - **超长工具结果**：工具网关截断并标记 `truncated=True`，编排层序列化时保留截断说明。
 - **超长上下文**：上下文管理按不可拆分消息组摘要或兜底裁剪；单条消息组超预算时整组保留，必要时由模型客户端报错并按模型错误处理。

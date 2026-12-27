@@ -5,6 +5,24 @@ import sys
 from typing import Callable, TextIO
 
 from helloagent.approval import ApprovalDecision, ApprovalRequest
+from helloagent.cli.terminal_style import CONFIRM_COLOR, style
+
+MAX_DENIAL_FEEDBACK_CHARS = 200
+
+
+def _denial_feedback(answer: str) -> str:
+    text = answer.strip()
+    lowered = text.lower()
+    for prefix in ("no", "n"):
+        if lowered == prefix:
+            return ""
+        if lowered.startswith(prefix):
+            rest = text[len(prefix) :]
+            if rest[:1] in {" ", ":", "："}:
+                feedback = rest.lstrip(" :：").strip()
+                return feedback[:MAX_DENIAL_FEEDBACK_CHARS]
+            return ""
+    return ""
 
 
 class TerminalApprover:
@@ -24,7 +42,14 @@ class TerminalApprover:
         lines = [f"将执行: {request.tool_name}", f"操作: {request.summary}"]
         if request.target_path:
             lines.append(f"目标: {request.target_path}")
-        prompt = "允许执行？[y/N] "
+        if request.preview:
+            lines.append("预览:")
+            lines.extend(f"  {line}" for line in request.preview.splitlines())
+        prompt = style(
+            "允许执行？[y/N]（拒绝可输入 n <原因>） ",
+            CONFIRM_COLOR,
+            out,
+        )
 
         try:
             if self._input_fn is None and self._output is None:
@@ -40,6 +65,8 @@ class TerminalApprover:
             out.flush()
             return ApprovalDecision.deny("用户中止确认")
 
-        if isinstance(answer, str) and answer.strip().lower() in {"y", "yes"}:
+        text = answer.strip() if isinstance(answer, str) else ""
+        if text.lower() in {"y", "yes"}:
             return ApprovalDecision.allow()
-        return ApprovalDecision.deny("用户拒绝执行")
+        feedback = _denial_feedback(text) if isinstance(answer, str) else ""
+        return ApprovalDecision.deny("用户拒绝执行", feedback=feedback)

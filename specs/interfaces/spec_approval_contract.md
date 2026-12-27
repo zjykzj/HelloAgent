@@ -1,6 +1,6 @@
 # Approval Contract：确认请求 / 确认结果 / 确认器接口
 
-> **Version:** v1.0 | **Last Updated:** 2026-12-26
+> **Version:** v1.1 | **Last Updated:** 2026-12-27
 
 ## 1. 目的
 
@@ -14,8 +14,9 @@
 | summary | str | 简短操作摘要，例如“创建或覆盖文件”“替换文件中的文本” |
 | target_path | str | 目标路径的展示文本；无路径参数时为空字符串 |
 | arguments | dict | 本次工具调用的参数副本 |
+| preview | str | 可选的操作预览文本（如编辑前后片段或写入内容摘要），默认空字符串；只用于展示 |
 
-- 确认请求只用于向使用者展示信息；
+- 确认请求只用于向使用者展示信息；预览只由调用参数构造，不读取工作区文件；
 - 确认请求不代替路径校验：使用者允许后，文件工具仍会检查路径是否位于工作区内。
 
 ## 3. ApprovalDecision —— 确认结果
@@ -24,9 +25,11 @@
 |---|---|---|
 | allowed | bool | 是否允许执行 |
 | reason | str | 可选的拒绝说明；`allowed=True` 时为空字符串 |
+| feedback | str | 使用者提供的可选拒绝补充原因/反馈；仅用于回传模型，`allowed=True` 时为空字符串 |
 
-- 构造：`ApprovalDecision.allow()` / `ApprovalDecision.deny(reason="")`；
-- 只有 `allowed=True` 才表示明确允许；其他值按拒绝处理。
+- 构造：`ApprovalDecision.allow()` / `ApprovalDecision.deny(reason="", feedback="")`；
+- 只有 `allowed=True` 才表示明确允许；其他值按拒绝处理；
+- 拒绝时若 `feedback` 非空，Agent 核心把它附加到回传模型的失败工具结果中。
 
 ## 4. Approver —— 确认器接口
 

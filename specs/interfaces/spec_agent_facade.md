@@ -1,6 +1,6 @@
 # Agent Facade：交互层与编排层的接口契约
 
-> **Version:** v4.2 | **Last Updated:** 2026-12-27
+> **Version:** v4.3 | **Last Updated:** 2026-12-27
 
 ## 1. 目的
 
@@ -74,7 +74,7 @@ class Agent:
 - 不需要确认的工具直接执行，步骤记录 `approval="not_required"`；
 - 需要确认的工具先经 `request_approval(...)` 取得决定：
   - 允许：再调用网关执行，步骤记录 `approval="approved"`；
-  - 拒绝：不调用网关，生成 `ToolResult.failure("用户拒绝执行")`，使用原调用 ID 写回工具结果消息，步骤记录 `approval="denied"`，循环继续；
+  - 拒绝：不调用网关，生成 `ToolResult.failure("用户拒绝执行")`（若确认决定带非空 `feedback`，错误信息为 `"用户拒绝执行: <feedback>"`），使用原调用 ID 写回工具结果消息，步骤记录 `approval="denied"`，循环继续；
 - 确认请求与决定不作为独立消息写入模型上下文；模型只看到拒绝对应的失败工具结果；
 - 确认结果不写入完整历史快照或会话文件；恢复历史不会恢复任何授权。
 

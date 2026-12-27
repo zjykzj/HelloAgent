@@ -7,9 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Approval previews and denial feedback**: confirmation prompts show truncated content or edit previews, and `n <reason>` rejects a write with feedback forwarded to the model.
+
 ### Changed
 
 - **Context usage display**: context usage now formats token counts with thousands separators and rounds percentages, with CLI warning text and documentation aligned.
+- **Status actual token usage**: `/status` shows the latest actual prompt-token count when the model response provides it.
+- **Atomic workspace writes**: `write_file` and `edit_file` write through a same-directory temp file and atomic replace, preserving existing content on failure.
 
 ## [3.0.0] - 2026-12-27
 

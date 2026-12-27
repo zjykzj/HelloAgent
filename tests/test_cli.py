@@ -759,6 +759,61 @@ class TestTerminalApprover:
         assert approver.approve(_request()).allowed is True
         assert approver.approve(_request()).allowed is False
 
+    def test_preview_lines_are_rendered(self):
+        out = io.StringIO()
+        approver = TerminalApprover(input_fn=lambda: "y", output=out)
+        request = ApprovalRequest(
+            tool_name="edit_file",
+            summary="替换文件中的文本",
+            target_path="/tmp/workspace/a.txt",
+            arguments={},
+            preview="替换前: a\n替换后: b",
+        )
+
+        approver.approve(request)
+
+        text = out.getvalue()
+        assert "预览:" in text
+        assert "  替换前: a" in text
+        assert "  替换后: b" in text
+        assert "拒绝可输入 n <原因>" in text
+
+    @pytest.mark.parametrize(
+        ("answer", "expected"),
+        [
+            ("n 请改用其他文件", "请改用其他文件"),
+            ("no: use another file", "use another file"),
+            ("N：换个位置", "换个位置"),
+            ("n", ""),
+            ("no", ""),
+            ("nope", ""),
+            ("", ""),
+        ],
+    )
+    def test_denial_feedback_is_parsed(self, answer, expected):
+        out = io.StringIO()
+        approver = TerminalApprover(input_fn=lambda: answer, output=out)
+        decision = approver.approve(_request())
+        assert decision.allowed is False
+        assert decision.reason == "用户拒绝执行"
+        assert decision.feedback == expected
+
+    def test_denial_feedback_is_truncated(self):
+        out = io.StringIO()
+        approver = TerminalApprover(
+            input_fn=lambda: "n " + "x" * 250, output=out
+        )
+        decision = approver.approve(_request())
+        assert decision.feedback == "x" * 200
+
+    def test_tty_confirmation_prompt_uses_color(self, monkeypatch):
+        tty_out = FakeTTY()
+        monkeypatch.setenv("TERM", "xterm")
+        monkeypatch.delenv("NO_COLOR", raising=False)
+        approver = TerminalApprover(input_fn=lambda: "y", output=tty_out)
+        approver.approve(_request())
+        assert "\033[1;33m允许执行？[y/N]" in tty_out.getvalue()
+
 
 def test_run_chat_confirmation_allow_end_to_end(tmp_path):
     register_workspace_tools(tmp_path)
@@ -1397,6 +1452,31 @@ def test_run_chat_warns_near_context_threshold():
     assert "⚠ 上下文已使用 85%；可输入 /compact 手动压缩，超过上限将自动压缩。" in text
 
 
+def test_run_chat_warning_uses_color_on_tty(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("TERM", "xterm")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    usage = SimpleNamespace(
+        used_tokens=850,
+        max_tokens=1000,
+        compacted=False,
+        fallback=False,
+        actual_prompt_tokens=None,
+    )
+    agent = UsageAgent([AgentResponse("ok")], usage)
+    out = FakeTTY()
+
+    cli_main.run_chat(
+        agent,
+        input_fn=input_from(["hi", "exit"]),
+        output=out,
+        error=io.StringIO(),
+    )
+
+    assert "\033[1;33m⚠ 上下文已使用 85%" in out.getvalue()
+
+
 @pytest.mark.parametrize(
     "compacted, fallback, suffix",
     [
@@ -1618,6 +1698,31 @@ def test_main_slash_compact_persists_checkpoint_and_status(
     assert "已压缩上下文" in captured.out
     assert "压缩检查点: 覆盖 2 条消息" in captured.out
     assert "上下文:" in captured.out
+
+
+def test_main_status_shows_actual_prompt_tokens(monkeypatch, capsys, tmp_path):
+    from types import SimpleNamespace
+
+    settings = _settings(tmp_path)
+    usage = SimpleNamespace(
+        used_tokens=100,
+        max_tokens=1000,
+        compacted=False,
+        fallback=False,
+        actual_prompt_tokens=123456,
+    )
+    agent = UsageAgent([], usage)
+    monkeypatch.setattr(
+        cli_main, "load_settings", lambda *, workspace=None: settings
+    )
+    monkeypatch.setattr(cli_main, "build_agent", lambda *a, **k: agent)
+    inputs = iter(["/status", "exit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
+
+    assert cli_main.main([]) == 0
+    captured = capsys.readouterr()
+    assert "实际输入: 123,456 tokens" in captured.out
+    assert "上下文: ≈ 100 / 1,000 tokens (10%)" in captured.out
 
 
 def test_main_resume_restores_compaction_state(monkeypatch, capsys, tmp_path):

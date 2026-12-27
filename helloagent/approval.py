@@ -9,10 +9,37 @@ _TOOL_SUMMARIES = {
     "write_file": "创建或覆盖文件",
     "edit_file": "替换文件中的文本",
 }
+PREVIEW_MAX_CHARS = 160
 
 
 def _summary_for(tool_name: str) -> str:
     return _TOOL_SUMMARIES.get(tool_name, f"调用工具 {tool_name}")
+
+
+def _preview_text(value: str) -> str:
+    if value == "":
+        return "（空）"
+    if len(value) <= PREVIEW_MAX_CHARS:
+        return value
+    return value[:PREVIEW_MAX_CHARS] + "…"
+
+
+def _build_preview(tool_name: str, arguments: dict[str, Any]) -> str:
+    if tool_name == "write_file":
+        content = arguments.get("content")
+        if isinstance(content, str):
+            return f"内容: {_preview_text(content)}"
+        return ""
+    if tool_name == "edit_file":
+        old_text = arguments.get("old_text")
+        new_text = arguments.get("new_text")
+        if isinstance(old_text, str) and isinstance(new_text, str):
+            return (
+                f"替换前: {_preview_text(old_text)}\n"
+                f"替换后: {_preview_text(new_text)}"
+            )
+        return ""
+    return ""
 
 
 @dataclass(frozen=True)
@@ -23,6 +50,7 @@ class ApprovalRequest:
     summary: str
     target_path: str = ""
     arguments: dict[str, Any] = field(default_factory=dict)
+    preview: str = ""
 
 
 @dataclass(frozen=True)
@@ -31,14 +59,15 @@ class ApprovalDecision:
 
     allowed: bool
     reason: str = ""
+    feedback: str = ""
 
     @classmethod
     def allow(cls) -> "ApprovalDecision":
         return cls(allowed=True)
 
     @classmethod
-    def deny(cls, reason: str = "") -> "ApprovalDecision":
-        return cls(allowed=False, reason=reason)
+    def deny(cls, reason: str = "", feedback: str = "") -> "ApprovalDecision":
+        return cls(allowed=False, reason=reason, feedback=feedback)
 
 
 class Approver(Protocol):
@@ -73,6 +102,7 @@ def build_approval_request(
         summary=_summary_for(tool_name),
         target_path=target_path,
         arguments=arguments_copy,
+        preview=_build_preview(tool_name, arguments_copy),
     )
 
 
@@ -100,5 +130,6 @@ def request_approval(
     if not isinstance(decision, ApprovalDecision):
         return ApprovalDecision.deny("确认结果无效")
     if not isinstance(decision.allowed, bool) or not decision.allowed:
-        return ApprovalDecision.deny(decision.reason)
+        feedback = decision.feedback if isinstance(decision.feedback, str) else ""
+        return ApprovalDecision.deny(decision.reason, feedback=feedback)
     return decision

@@ -1,6 +1,6 @@
 # Module Spec：CLI 交互层（helloagent/cli/）
 
-> **Version:** v5.5 | **Last Updated:** 2026-12-27
+> **Version:** v5.6 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -91,7 +91,7 @@ python -m helloagent [--workspace DIR]
 - `exit` / `quit`（忽略大小写与首尾空白）退出程序，不触发额外保存（已完成轮次已保存）；
 - 输入先去除首尾空白；以 `/` 开头的输入按本地斜杠命令处理（不发送给模型，不写入对话历史）；命令名匹配忽略大小写，未知命令提示保留用户输入原文：
   - `/help`：向标准输出输出可用命令说明（包含 `/help`、`/status`、`/compact`、`/exit`、`/quit` 以及输入 `exit` / `quit` 也可退出的提示）；
-  - `/status`：若提供 `status_provider` 则向标准输出输出其返回文本；`main` 提供的默认内容为 `模型: <model>`、`工作区: <workspace_root>`、`会话: <session_id>`（关闭保存时为 `会话: 临时会话`），存在压缩检查点时追加 `压缩检查点: 覆盖 <covered_message_count> 条消息`；随后输出当前上下文用量（格式同 §3.3）；
+  - `/status`：若提供 `status_provider` 则向标准输出输出其返回文本；`main` 提供的默认内容为 `模型: <model>`、`工作区: <workspace_root>`、`会话: <session_id>`（关闭保存时为 `会话: 临时会话`），存在压缩检查点时追加 `压缩检查点: 覆盖 <covered_message_count> 条消息`，若 `context_usage().actual_prompt_tokens` 非空则追加 `实际输入: <actual_prompt_tokens:,> tokens`（千分位格式）；随后输出当前上下文用量（格式同 §3.3）；
   - `/compact`：调用 `Agent.compact()` 手动压缩当前对话并刷新用量；成功向标准输出输出 `已压缩上下文。` 与刷新后的上下文用量，并立即调用保存回调持久化压缩检查点；Agent 不支持压缩时向错误输出流输出 `错误: 当前 Agent 不支持压缩`，压缩抛异常时输出 `错误: <消息>`，均不退出循环、不改旧检查点；
   - `/exit` / `/quit`：同 `exit` / `quit` 退出；
   - 未知 `/xxx`：向错误输出流输出 `错误: 未知命令: <原始输入>（输入 /help 查看可用命令）`，不发送给模型；
@@ -107,8 +107,12 @@ python -m helloagent [--workspace DIR]
   - 工具名：`将执行: <tool_name>`；
   - 操作摘要：`操作: <summary>`；
   - 目标路径：`target_path` 非空时输出 `目标: <target_path>`；
-  - 询问行：`允许执行？[y/N] `（默认拒绝）；
-- 读取一行回答并去除首尾空白、忽略大小写；只有回答为 `y` 或 `yes` 时返回允许，其他回答、空回答、读取到 EOF 或 Ctrl+C 均返回拒绝；
+  - 操作预览：`request.preview` 非空时输出 `预览:`，随后按行输出 `  <预览行>`（每行前加两个空格）；
+  - 询问行：`允许执行？[y/N]（拒绝可输入 n <原因>） `（默认拒绝；输出流满足 TTY、未设置 `NO_COLOR` 且 `TERM` 不是 `dumb` 时可使用 ANSI 样式，否则纯文本）；
+- 读取一行回答并去除首尾空白、忽略大小写：
+  - 回答为 `y` 或 `yes` 时返回允许；
+  - 回答为 `n`、`no`，或在 `n`/`no` 后以空格/`:`/`：` 跟随文本时返回拒绝（`reason="用户拒绝执行"`，跟随文本作为 `feedback`，去除首尾空白并截断到最多 200 字符；无跟随文本时 `feedback=""`）；
+  - 其他回答、空回答、读取到 EOF 或 Ctrl+C 均返回拒绝（`reason="用户拒绝执行"` 或 `"用户中止确认"`，`feedback=""`）；
 - 输入结束或中断时不抛出未处理异常；每次调用独立询问，不缓存之前的允许结果；恢复会话后仍逐次确认；
 - 确认器只展示请求与返回决定，不判断哪些工具需要确认，不执行工具，不写历史或会话文件。
 
@@ -138,6 +142,7 @@ python -m helloagent [--workspace DIR]
   - `fallback=True` 时追加 `（摘要失败，已按组裁剪）`；
   - 当估算用量达到阈值的 80% 及以上（`used_tokens * 100 >= max_tokens * 80`）时，再输出警告行：
     `⚠ 上下文已使用 <percent>%；可输入 /compact 手动压缩，超过上限将自动压缩。`
+    （输出流满足 TTY、未设置 `NO_COLOR` 且 `TERM` 不是 `dumb` 时可使用 ANSI 样式，纯文本内容不变）
   - 尚未产生上下文用量时不输出；用量为近似 token 估算值；
 - 确认提示输出到与普通输出相同的输出流（默认标准输出），与最终回复区分。
 

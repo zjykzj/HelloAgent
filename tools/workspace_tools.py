@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import secrets
+import stat
 from functools import partial
 from pathlib import Path
 from typing import Callable
@@ -153,6 +155,36 @@ def _display_path(root: Path, target: Path) -> str:
     except ValueError:
         return str(target)
     return relative.as_posix() or "."
+
+
+def _atomic_write_text(target: Path, content: str) -> None:
+    """同目录临时文件 + os.replace 原子写回，失败时清理临时文件。"""
+    temp_path: Path | None = None
+    fd = -1
+    for _ in range(10):
+        candidate = target.parent / f".{target.name}.{secrets.token_hex(8)}.tmp"
+        try:
+            fd = os.open(
+                candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666
+            )
+            temp_path = candidate
+            break
+        except FileExistsError:
+            continue
+    if temp_path is None:
+        raise OSError("无法创建临时文件")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+        if target.exists():
+            os.chmod(temp_path, stat.S_IMODE(target.stat().st_mode))
+        os.replace(temp_path, target)
+    except BaseException:
+        try:
+            temp_path.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def list_files(workspace_root: Path, path: str = ".") -> ToolResult:
@@ -325,7 +357,7 @@ def write_file(workspace_root: Path, path: str, content: str) -> ToolResult:
 
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
+        _atomic_write_text(target, content)
     except OSError as exc:
         return ToolResult.failure(f"写入失败: {exc}")
     return ToolResult.success(
@@ -372,7 +404,7 @@ def edit_file(
         return ToolResult.failure("替换失败: 原文匹配到多处，请提供更精确的原文")
 
     try:
-        target.write_text(text.replace(old_text, new_text, 1), encoding="utf-8")
+        _atomic_write_text(target, text.replace(old_text, new_text, 1))
     except OSError as exc:
         return ToolResult.failure(f"替换失败: {exc}")
     return ToolResult.success({"path": _display_path(root, target), "replaced": 1})

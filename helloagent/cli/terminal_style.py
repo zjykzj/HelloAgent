@@ -1,0 +1,30 @@
+"""终端 TTY 检测与 ANSI 样式辅助。"""
+from __future__ import annotations
+
+import os
+from typing import TextIO
+
+PROMPT = "› "
+COLOR_PROMPT = f"\033[1;36m{PROMPT}\033[0m"
+CLEAR_LINE = "\x1b[1A\r\x1b[2K"
+BOLD = "\033[1m"
+CONFIRM_COLOR = "\033[1;33m"
+WARNING_COLOR = "\033[1;33m"
+RESET = "\033[0m"
+
+
+def is_tty(stream: TextIO) -> bool:
+    isatty = getattr(stream, "isatty", None)
+    if not callable(isatty) or not isatty():
+        return False
+    return os.environ.get("TERM", "") != "dumb"
+
+
+def supports_color(stream: TextIO) -> bool:
+    return is_tty(stream) and "NO_COLOR" not in os.environ
+
+
+def style(text: str, code: str, stream: TextIO) -> str:
+    if not supports_color(stream):
+        return text
+    return f"{code}{text}{RESET}"

@@ -1,6 +1,6 @@
 # Tool Contract：ToolSpec / ToolResult / 网关协议
 
-> **Version:** v3.0 | **Last Updated:** 2026-12-26
+> **Version:** v3.1 | **Last Updated:** 2026-12-27
 
 ## 1. 目的
 
@@ -36,7 +36,7 @@
 
 - 构造：`ToolResult.success(data)` / `ToolResult.failure(error)`，均可传入 `truncated`；
 - **错误不抛异常**：工具失败一律以 `ok=False` 返回，错误消息成为 LLM 上下文；路径越界、文件不存在、匹配失败等也是业务失败；
-- **使用者拒绝执行**同样以 `ToolResult.failure("用户拒绝执行")` 表示，由 Agent 核心生成并写回历史，不经过工具实现；
+- **使用者拒绝执行**同样以 `ToolResult.failure("用户拒绝执行")` 表示（若确认决定带非空 `feedback`，错误信息为 `"用户拒绝执行: <feedback>"`），由 Agent 核心生成并写回历史，不经过工具实现；
 - **截断由网关完成**：结果文本（成功时为 `data` 的 JSON/字符串表示，失败时为 `error`）
   超过 `MAX_RESULT_CHARS`（12000 字符）时，网关截断该文本并返回 `truncated=True`；
   成功结果被截断时 `data` 为截断后的文本，失败结果被截断时 `error` 为截断后的文本。

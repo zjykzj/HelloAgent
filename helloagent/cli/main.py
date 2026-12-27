@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 import uuid
 from typing import Callable, Sequence, TextIO
@@ -14,6 +13,16 @@ except ImportError:  # pragma: no cover - platform-dependent
 
 from helloagent.agent import Agent, AgentError
 from helloagent.cli.terminal_approver import TerminalApprover
+from helloagent.cli.terminal_style import (
+    BOLD,
+    CLEAR_LINE,
+    COLOR_PROMPT,
+    PROMPT,
+    WARNING_COLOR,
+    is_tty,
+    style,
+    supports_color,
+)
 from helloagent.cli.transcript import render_session_transcript
 from helloagent.config import ConfigError, Settings, load_settings
 from helloagent.context import WARNING_PERCENT
@@ -28,26 +37,10 @@ from helloagent.session import (
 )
 from helloagent.startup import build_agent
 
-_PROMPT = "› "
-_COLOR_PROMPT = f"\033[1;36m{_PROMPT}\033[0m"
-_CLEAR_LINE = "\x1b[1A\r\x1b[2K"
-
-
-def _is_tty(stream: TextIO) -> bool:
-    isatty = getattr(stream, "isatty", None)
-    if not callable(isatty) or not isatty():
-        return False
-    return os.environ.get("TERM", "") != "dumb"
-
-
-def _supports_color(stream: TextIO) -> bool:
-    return _is_tty(stream) and "NO_COLOR" not in os.environ
-
-
 def _prompt_for(out: TextIO, terminal_input: bool) -> str:
-    if terminal_input and _readline is not None and _supports_color(out):
-        return _COLOR_PROMPT
-    return _PROMPT
+    if terminal_input and _readline is not None and supports_color(out):
+        return COLOR_PROMPT
+    return PROMPT
 
 
 def _print_startup_header(
@@ -58,16 +51,11 @@ def _print_startup_header(
 ) -> None:
     out = sys.stdout if output is None else output
     suffix = f" · 会话: {session_id}" if session_id is not None else ""
-    if _supports_color(out):
-        out.write(
-            f"\033[1mHelloAgent\033[0m · {settings.model} · "
-            f"{settings.workspace_root}{suffix}\n\n"
-        )
-    else:
-        out.write(
-            f"HelloAgent · {settings.model} · "
-            f"{settings.workspace_root}{suffix}\n\n"
-        )
+    name = style("HelloAgent", BOLD, out)
+    out.write(
+        f"{name} · {settings.model} · "
+        f"{settings.workspace_root}{suffix}\n\n"
+    )
     out.flush()
 
 
@@ -126,9 +114,10 @@ def _display_context_usage(agent: Agent, out: TextIO) -> None:
         f"上下文: ≈ {used_tokens:,} / {max_tokens:,} tokens ({percent}%){suffix}\n"
     )
     if max_tokens > 0 and used_tokens * 100 >= max_tokens * WARNING_PERCENT:
-        out.write(
-            f"⚠ 上下文已使用 {percent}%；可输入 /compact 手动压缩，超过上限将自动压缩。\n"
+        warning = (
+            f"⚠ 上下文已使用 {percent}%；可输入 /compact 手动压缩，超过上限将自动压缩。"
         )
+        out.write(style(warning, WARNING_COLOR, out) + "\n")
     out.flush()
 
 
@@ -240,13 +229,13 @@ def run_chat(
     out = sys.stdout if output is None else output
     err = sys.stderr if error is None else error
     terminal_input = input_fn is None and output is None
-    tty_terminal = terminal_input and _is_tty(out)
+    tty_terminal = terminal_input and is_tty(out)
     prompt = _prompt_for(out, terminal_input)
 
     def read_line() -> str:
         if terminal_input:
             return input(prompt)
-        out.write(_PROMPT)
+        out.write(PROMPT)
         out.flush()
         return reader()
 
@@ -273,7 +262,7 @@ def run_chat(
             message = _normalize_input(line).strip()
             if not message:
                 if tty_terminal:
-                    out.write(_CLEAR_LINE)
+                    out.write(CLEAR_LINE)
                     out.flush()
                 continue
             if message.lower() in {"exit", "quit"}:
@@ -452,6 +441,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             lines.append(
                 f"压缩检查点: 覆盖 {compaction.covered_message_count} 条消息"
             )
+        usage_fn = getattr(agent, "context_usage", None)
+        usage = usage_fn() if callable(usage_fn) else None
+        actual = getattr(usage, "actual_prompt_tokens", None)
+        if actual is not None:
+            lines.append(f"实际输入: {actual:,} tokens")
         return "\n".join(lines)
 
     return run_chat(

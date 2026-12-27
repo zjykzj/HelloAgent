@@ -148,7 +148,11 @@ class Agent:
                             result = call(tool_call.name, tool_call.arguments)
                         else:
                             approval_status = "denied"
-                            result = ToolResult.failure("用户拒绝执行")
+                            error = "用户拒绝执行"
+                            feedback = decision.feedback
+                            if isinstance(feedback, str) and feedback.strip():
+                                error = f"{error}: {feedback.strip()}"
+                            result = ToolResult.failure(error)
                     else:
                         result = call(tool_call.name, tool_call.arguments)
 
