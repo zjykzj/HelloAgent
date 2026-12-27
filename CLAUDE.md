@@ -11,6 +11,7 @@
 - **启动**:`python -m helloagent [--workspace DIR] [-c|--continue] [-r|--resume [SESSION_ID]] [--fork-session] [--session-id UUID] [--no-session-persistence]`(项目根目录;工作区也可由 `HELLOAGENT_WORKSPACE` 指定;会话目录由 `HELLOAGENT_SESSION_DIR` 指定;上下文预算由 `HELLOAGENT_CONTEXT_TOKENS` 指定)
 - **新增工具**:普通纯计算工具在 `tools/` 新文件(函数 + `TOOL = ToolSpec(...)` + `register(TOOL, fn)`),并在 `tools/__init__.py` 中 import;工作区文件工具在 `tools/workspace_tools.py` 中通过 `register_workspace_tools(workspace_root)` 在启动时注册;写入类工具设置 `requires_approval=True`
 - **文档修改先对齐**:修改任何文档(`docs/`、`README*`、`CLAUDE.md`、`specs/` 等)前,必须先与用户对齐修改思路,等用户确认后再实施
+- **对齐本地 Claude Code**:涉及与 Claude Code 行为对齐的文档工程/specs 时,先核对本地安装(`claude --version`、`readlink -f "$(command -v claude)"`、包内 `sdk-tools.d.ts` 与实现/`strings`);不足时再查官方文档;在 spec 头部写明参考版本与显式差异;不得凭记忆编造行为或绕过权限/安全限制;详见 §Claude Code Alignment Reference
 - **提交语言**:git commit message 与 CHANGELOG.md 一律使用英文;详见 `/maestro:commit`
 - **标签与发布**:大版本开发开始时先创建 GitHub `ROADMAP vX.Y.0` issue,检查点完成后更新其阶段/复选框;功能/修复检查点完成后按用户指示提交、创建 annotated tag 并推送;GitHub Release 仅在用户明确指示后创建;详见 §Tagging & Release Workflow
 
@@ -86,6 +87,17 @@ CLAUDE.md 不重复定义契约,只引用;发现重复时以 specs/ 为准并删
 - 同一精确规则只保留一处权威定义:精确契约以 `specs/` 为准,课程只描述行为与原理;发现重复或冲突时以 specs 为准并收敛课程中的副本;
 - 《HelloAgent 实践手册》只做能力导航与最新版用法说明,不引用具体 `specs/` 或代码片段;能力地图可描述规划项,使用说明只描述最新 release;
 - 课程文档规范见 `specs/spec_course_docs.md`;契约修改遵循 SDD(见 §Spec Maintenance)。
+
+### Claude Code Alignment Reference（本地参考）
+
+当课程主题或 spec 明确声明“对齐 Claude Code”时,按以下步骤获取参考依据(当前基线:本地 Claude Code CLI 2.1.289):
+
+1. **确认版本**:`claude --version`,并把版本号写入相关 spec 的参考基准说明;
+2. **定位本地安装**:`readlink -f "$(command -v claude)"` 找到全局包目录;工具参数 schema 优先读取包内 `sdk-tools.d.ts`(当前位于 `<npm-global>/lib/node_modules/@anthropic-ai/claude-code/sdk-tools.d.ts`);默认值、超时、输出截断、目录回读、退出码语义、确认交互等运行时行为通过包内实现文件与 `strings` 核对;
+3. **验证方式**:优先只读静态核对;可在不越权的前提下做本地命令行模拟。若权限/安全策略拒绝,不得绕过,改用静态证据或官方文档;
+4. **记录来源与边界**:spec 头部写明参考版本;与 Claude Code 不一致或暂不支持的能力(如 v4 的后台任务、沙箱、权限规则、超大输出落盘)必须在 spec 中列为显式差异,而不是暗示已对齐;
+5. **不得拍脑袋**:本地信息不足时再查官方文档/网络检索并说明依据;无法确认的行为不写成 Claude Code 既有行为;
+6. **计划文档不入库**:对齐对照表等探索记录放在本地 `PLANS/`(如 `PLANS/V4_PLAN.md`),提交内容只保留澄清后的课程/specs。
 
 ## Architecture
 
