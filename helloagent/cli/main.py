@@ -53,8 +53,10 @@ def _prompt_for(out: TextIO, terminal_input: bool) -> str:
 def _print_startup_header(
     settings: Settings,
     session_id: str | None = None,
+    *,
+    output: TextIO | None = None,
 ) -> None:
-    out = sys.stdout
+    out = sys.stdout if output is None else output
     suffix = f" · 会话: {session_id}" if session_id is not None else ""
     if _supports_color(out):
         out.write(
@@ -69,8 +71,12 @@ def _print_startup_header(
     out.flush()
 
 
-def _print_resumed_transcript(session_data: SessionData) -> None:
-    out = sys.stdout
+def _print_resumed_transcript(
+    session_data: SessionData,
+    *,
+    output: TextIO | None = None,
+) -> None:
+    out = sys.stdout if output is None else output
     rendered = render_session_transcript(
         session_data.messages,
         prompt=_prompt_for(out, True),
@@ -95,6 +101,12 @@ def _normalize_input(line: str) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
+def _context_percent(used_tokens: int, max_tokens: int) -> int:
+    if max_tokens <= 0:
+        return 0
+    return (used_tokens * 200 + max_tokens) // (2 * max_tokens)
+
+
 def _display_context_usage(agent: Agent, out: TextIO) -> None:
     usage_fn = getattr(agent, "context_usage", None)
     if not callable(usage_fn):
@@ -104,14 +116,14 @@ def _display_context_usage(agent: Agent, out: TextIO) -> None:
         return
     max_tokens = usage.max_tokens
     used_tokens = usage.used_tokens
-    percent = int(used_tokens * 100 / max_tokens) if max_tokens > 0 else 0
+    percent = _context_percent(used_tokens, max_tokens)
     suffix = ""
     if usage.fallback:
         suffix = "（摘要失败，已按组裁剪）"
     elif usage.compacted:
         suffix = "（本轮已自动压缩）"
     out.write(
-        f"上下文: ≈ {used_tokens} / {max_tokens} tokens ({percent}%){suffix}\n"
+        f"上下文: ≈ {used_tokens:,} / {max_tokens:,} tokens ({percent}%){suffix}\n"
     )
     if max_tokens > 0 and used_tokens * 100 >= max_tokens * WARNING_PERCENT:
         out.write(
@@ -123,11 +135,14 @@ def _display_context_usage(agent: Agent, out: TextIO) -> None:
 def _pick_session(
     store: SessionStore,
     workspace_root,
+    *,
+    input_fn: Callable[[], str] | None = None,
+    output: TextIO | None = None,
 ) -> tuple[str, SessionData]:
     sessions = store.list_sessions(workspace_root)
     if not sessions:
         raise SessionError("没有可恢复的会话")
-    out = sys.stdout
+    out = sys.stdout if output is None else output
     out.write("可恢复会话:\n")
     for index, summary in enumerate(sessions, start=1):
         preview = f"  {summary.preview}" if summary.preview else ""
@@ -136,8 +151,14 @@ def _pick_session(
             f"{summary.message_count} 条消息{preview}\n"
         )
     out.flush()
+    prompt = "选择会话 [1-N]（回车选择 1）: "
     try:
-        answer = input("选择会话 [1-N]（回车选择 1）: ")
+        if input_fn is None and output is None:
+            answer = input(prompt)
+        else:
+            out.write(prompt)
+            out.flush()
+            answer = input() if input_fn is None else input_fn()
     except (EOFError, KeyboardInterrupt) as exc:
         raise SessionError("已取消会话选择") from exc
     text = answer.strip()

@@ -1,6 +1,6 @@
 # Module Spec：CLI 交互层（helloagent/cli/）
 
-> **Version:** v5.4 | **Last Updated:** 2026-12-27
+> **Version:** v5.5 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -75,9 +75,9 @@ python -m helloagent [--workspace DIR]
 ### 3.1 输入
 
 - 在标准输出显示提示符 `› ` 后读取一行输入；
-- 在默认交互终端中，如果标准输出是 TTY、未设置 `NO_COLOR`、`TERM` 不是 `dumb` 且 GNU
-  `readline` 可用，提示符可使用 ANSI 样式(加粗/颜色)；不满足条件或使用注入的输入/输出流时
-  使用纯文本 `› `；
+- 在默认交互终端中（未注入 `input_fn` 且未传入自定义 `output`），仅当标准输出是 TTY、未设置
+  `NO_COLOR`、`TERM` 不是 `dumb` 且 GNU `readline` 可用时，提示符使用 ANSI 样式（加粗/青色）；
+  不满足条件或使用注入的输入/输出流时使用纯文本 `› `；
 - 如果运行环境提供 GNU `readline`，CLI 启动时加载它，使方向键移动光标、退格等基础终端行编辑生效；
   如果环境不提供 `readline`，退化为普通 `input()`，不影响启动与输入；
 - 未注入 `input_fn` 且未传入自定义 `output` 时，将提示符 `› ` 交给内置 `input()`，让行编辑库
@@ -87,14 +87,14 @@ python -m helloagent [--workspace DIR]
   `surrogateescape` 还原原始字节并以 UTF-8 替换解码；仍无法处理时用替换字符替代，
   避免正常输入被编码校验直接拒绝；
 - 空行或仅包含空白字符的输入忽略，不调用 Agent、不触发保存；在默认交互 TTY 中清掉该空回车产生的提示符行
-  后重新显示提示符，避免提示符堆叠；非 TTY 或注入输入流保持原行为；
+  （向上移动一行并清除该行）后重新显示提示符，避免提示符堆叠；非 TTY 或注入输入流保持原行为；
 - `exit` / `quit`（忽略大小写与首尾空白）退出程序，不触发额外保存（已完成轮次已保存）；
-- 以 `/` 开头的输入按本地斜杠命令处理（不发送给模型，不写入对话历史）：
-  - `/help`：输出可用命令说明；
-  - `/status`：输出会话/模型/工作区状态（由 `status_provider` 提供，如有）并展示当前上下文用量；
-  - `/compact`：调用 `Agent.compact()` 手动压缩当前对话并刷新用量；成功输出 `已压缩上下文。` 并立即调用保存回调持久化压缩检查点；失败输出可读错误并保持原检查点，不退出循环；
+- 输入先去除首尾空白；以 `/` 开头的输入按本地斜杠命令处理（不发送给模型，不写入对话历史）；命令名匹配忽略大小写，未知命令提示保留用户输入原文：
+  - `/help`：向标准输出输出可用命令说明（包含 `/help`、`/status`、`/compact`、`/exit`、`/quit` 以及输入 `exit` / `quit` 也可退出的提示）；
+  - `/status`：若提供 `status_provider` 则向标准输出输出其返回文本；`main` 提供的默认内容为 `模型: <model>`、`工作区: <workspace_root>`、`会话: <session_id>`（关闭保存时为 `会话: 临时会话`），存在压缩检查点时追加 `压缩检查点: 覆盖 <covered_message_count> 条消息`；随后输出当前上下文用量（格式同 §3.3）；
+  - `/compact`：调用 `Agent.compact()` 手动压缩当前对话并刷新用量；成功向标准输出输出 `已压缩上下文。` 与刷新后的上下文用量，并立即调用保存回调持久化压缩检查点；Agent 不支持压缩时向错误输出流输出 `错误: 当前 Agent 不支持压缩`，压缩抛异常时输出 `错误: <消息>`，均不退出循环、不改旧检查点；
   - `/exit` / `/quit`：同 `exit` / `quit` 退出；
-  - 未知 `/xxx`：输出 `错误: 未知命令: ...`，不发送给模型；
+  - 未知 `/xxx`：向错误输出流输出 `错误: 未知命令: <原始输入>（输入 /help 查看可用命令）`，不发送给模型；
 - EOF（Ctrl+D）或 Ctrl+C 退出程序；
 - 退出码为 `0`。
 
@@ -121,7 +121,7 @@ python -m helloagent [--workspace DIR]
   - `AgentError`（超过最大轮数）；
   - `ValueError`（如输入无法 UTF-8 编码）。
 - **每轮保存时机**：每次调用 `agent.chat(message)` 结束后——无论正常返回还是捕获到上述异常——如果提供 `save_session`，调用
-  `save_session(agent.conversation_messages())`：
+  `save_session(messages, compaction)`，其中 `messages = agent.conversation_messages()`，`compaction = agent.conversation_compaction()`（若 Agent 不提供该方法则为 `None`）：
   - 正常回复：保存包含本轮完整消息的完整历史；
   - 模型失败：Agent 已回滚本轮新增消息，保存回滚后的状态；
   - 达到最大轮数：Agent 保留已配对调用与结果，保存保留的历史；
@@ -132,6 +132,8 @@ python -m helloagent [--workspace DIR]
 - 回复中的工具调用过程不单独打印；v3.0 只输出最终文本；使用者在确认提示中的拒绝不是程序错误，不打印错误堆栈；
 - **上下文用量提示**：每次 Agent 调用结束后（正常回复或运行期错误处理路径），若 Agent 提供 `context_usage()` 且结果非空，向标准输出写出一行上下文用量：
   `上下文: ≈ <used_tokens> / <max_tokens> tokens (<percent>%)`
+  - `<used_tokens>` 与 `<max_tokens>` 使用英文逗号作为千分位分隔符（如 `4,120`、`32,000`）；
+  - `<percent>` 为四舍五入到整数的百分比：`max_tokens > 0` 时按 `(used_tokens * 200 + max_tokens) // (2 * max_tokens)` 计算，否则为 `0`；
   - `compacted=True, fallback=False` 时追加 `（本轮已自动压缩）`；
   - `fallback=True` 时追加 `（摘要失败，已按组裁剪）`；
   - 当估算用量达到阈值的 80% 及以上（`used_tokens * 100 >= max_tokens * 80`）时，再输出警告行：

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Context usage display**: context usage now formats token counts with thousands separators and rounds percentages, with CLI warning text and documentation aligned.
+
 ## [3.0.0] - 2026-12-27
 
 ### Added

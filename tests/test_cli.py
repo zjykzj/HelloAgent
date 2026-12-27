@@ -1123,6 +1123,22 @@ def test_main_resume_picker_cancel_and_invalid(monkeypatch, capsys, tmp_path):
     assert "无效的会话选择" in captured.err
 
 
+def test_pick_session_supports_injected_io(tmp_path):
+    settings = _settings(tmp_path)
+    store = SessionStore(settings.session_dir)
+    store.save(SESSION_A, tmp_path, [{"role": "user", "content": "hello"}])
+    out = io.StringIO()
+
+    session_id, data = cli_main._pick_session(
+        store, tmp_path, input_fn=lambda: "", output=out
+    )
+
+    assert session_id == SESSION_A
+    assert data.messages == [{"role": "user", "content": "hello"}]
+    assert "可恢复会话:" in out.getvalue()
+    assert "选择会话 [1-N]（回车选择 1）: " in out.getvalue()
+
+
 def test_main_fork_session_creates_new_id_and_preserves_original(
     monkeypatch, capsys, tmp_path
 ):
@@ -1324,8 +1340,34 @@ def test_run_chat_displays_context_usage():
     )
 
     assert code == 0
-    assert "上下文: ≈ 100 / 1000 tokens (10%)" in out.getvalue()
+    assert "上下文: ≈ 100 / 1,000 tokens (10%)" in out.getvalue()
     assert "⚠" not in out.getvalue()
+    assert err.getvalue() == ""
+
+
+def test_run_chat_formats_context_usage_with_separators_and_rounding():
+    from types import SimpleNamespace
+
+    usage = SimpleNamespace(
+        used_tokens=4120,
+        max_tokens=32000,
+        compacted=False,
+        fallback=False,
+        actual_prompt_tokens=None,
+    )
+    agent = UsageAgent([AgentResponse("ok")], usage)
+    out = io.StringIO()
+    err = io.StringIO()
+
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(["hi", "exit"]),
+        output=out,
+        error=err,
+    )
+
+    assert code == 0
+    assert "上下文: ≈ 4,120 / 32,000 tokens (13%)" in out.getvalue()
     assert err.getvalue() == ""
 
 
@@ -1351,7 +1393,7 @@ def test_run_chat_warns_near_context_threshold():
     )
 
     text = out.getvalue()
-    assert "上下文: ≈ 850 / 1000 tokens (85%)" in text
+    assert "上下文: ≈ 850 / 1,000 tokens (85%)" in text
     assert "⚠ 上下文已使用 85%；可输入 /compact 手动压缩，超过上限将自动压缩。" in text
 
 
@@ -1383,7 +1425,7 @@ def test_run_chat_marks_compacted_and_fallback_usage(compacted, fallback, suffix
         error=err,
     )
 
-    assert f"上下文: ≈ 100 / 1000 tokens (10%){suffix}" in out.getvalue()
+    assert f"上下文: ≈ 100 / 1,000 tokens (10%){suffix}" in out.getvalue()
 
 
 class CompactAgent(FakeAgent):
@@ -1442,7 +1484,7 @@ def test_run_chat_slash_help_status_and_exit():
     assert "/compact" in text
     assert "模型: m" in text
     assert "工作区: /w" in text
-    assert "上下文: ≈ 100 / 1000 tokens (10%)" in text
+    assert "上下文: ≈ 100 / 1,000 tokens (10%)" in text
     assert agent.messages == []
     assert err.getvalue() == ""
 
