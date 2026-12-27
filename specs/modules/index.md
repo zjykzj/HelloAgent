@@ -41,9 +41,9 @@ helloagent/cli/ → helloagent/（agent / approval / startup / session / context
 
 - interfaces/（WHAT）定义跨层契约；modules/（HOW）定义各模块如何满足
 - 架构原理与决策记录见 [architecture.md](../architecture.md)
-- 文档分层与边界（课程 `docs/` ↔ `specs/` ↔ 代码工程）见项目根目录 `CLAUDE.md` 的 §Documentation Layers & Boundaries；CLI 交互与展示行为以 `spec_cli.md` 为权威契约
+- 文档分层与边界（课程 `docs/build-agent/`、实践手册 `docs/handbook/` ↔ `specs/` ↔ 代码工程）见项目根目录 `CLAUDE.md` 的 §Documentation Layers & Boundaries；CLI 交互与展示行为以 `spec_cli.md` 为权威契约
 - 课程文档编写规范见 [spec_course_docs.md](../spec_course_docs.md)
-- 验收场景见 `docs/03-memory-agent/10-assembly-and-testing.md`
+- 验收场景见 `docs/build-agent/03-memory-agent/10-assembly-and-testing.md`
 
 ## Reading Order
 

@@ -1,6 +1,6 @@
 # Architecture：定位、原则与决策记录
 
-> **Version:** v4.7 | **Last Updated:** 2026-12-27
+> **Version:** v4.8 | **Last Updated:** 2026-12-27
 
 ## 1. 目的与边界
 
@@ -11,7 +11,8 @@
 | 跨层契约（WHAT：工具契约、审批契约、Agent facade、会话与上下文契约） | `specs/interfaces/` |
 | 模块契约与依赖方向（HOW） | `specs/modules/` |
 | 内置工具行为约定 | `specs/modules/spec_builtin_tools.md` |
-| 课程与验收场景 | `docs/03-memory-agent/`（验收见 `docs/03-memory-agent/10-assembly-and-testing.md`） |
+| 课程与验收场景 | `docs/build-agent/03-memory-agent/`（验收见 `docs/build-agent/03-memory-agent/10-assembly-and-testing.md`） |
+| 能力地图与最新版使用说明 | `docs/handbook/`（`capabilities.md`、`usage.md`） |
 | 文档分层与课程/契约边界 | `CLAUDE.md` 的 §Documentation Layers & Boundaries、`specs/spec_course_docs.md` |
 
 本文档不重复定义上述内容，只记录其背后的动机与权衡。
@@ -93,7 +94,7 @@ helloagent/cli/ → helloagent/（agent / approval / startup / session / context
 | 上下文存储 | 会话文件 v2 保存完整消息与可选压缩检查点 | 原始消息完整保留；恢复后直接复用检查点；`/compact` 手动压缩会立即保存 |
 | 配置方案 | `.env` + 环境变量 + CLI 选项 | Key 不入库；显式参数 > 环境变量 > 默认当前目录；会话目录与上下文预算可配置 |
 | 工具注册方式 | 纯计算工具导入即注册；工作区文件工具启动时按根目录注册 | 文件工具需要绑定工作区根目录，不能无条件全局注册 |
-| 文档与契约分层 | `docs/` 课程与验收；`specs/` 契约与决策 | 单一事实源，课程文档与代码契约互不重复定义 |
+| 文档与契约分层 | `docs/build-agent/` 课程与验收；`docs/handbook/` 能力地图与最新版使用说明；`specs/` 契约与决策 | 单一事实源，课程文档与代码契约互不重复定义；实践手册不展开契约或源码 |
 | 契约变更流程 | SDD：先更新 spec，再实现，最后做一致性核对 | 契约是目标状态，代码向契约看齐 |
 
 ## 6. 错误处理原则

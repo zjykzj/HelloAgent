@@ -1,10 +1,10 @@
-# HelloAgent v3.1 使用说明
+# HelloAgent 使用说明
 
-HelloAgent v3.1 是按《构建 Agent》课程主题 03 实现的有记忆的工作区 Agent：在 v3.0 的会话、上下文压缩与逐次确认能力之上，增强了文件工具、确认预览与拒绝反馈、请求取消、会话选择器与上下文自动整理体验；所有会修改文件的操作仍会在执行前逐次确认，工作区之外的路径一律拒绝。
+> 适用版本：v3.1.0（2026-12-27 发布，最新发布；v3.0.0、v2.0.0 与 v1.0.0 是此前版本）。
 
-> 状态说明：v3.1.0 已于 2026-12-27 发布；v3.0.0、v2.0.0 与 v1.0.0 是此前版本。
+HelloAgent v3.1.0 是按《构建 Agent》课程主题 03 实现的有记忆的工作区 Agent：在 v3.0 的会话、上下文压缩与逐次确认能力之上，增强了文件工具、确认预览与拒绝反馈、请求取消、会话选择器与上下文自动整理体验；所有会修改文件的操作仍会在执行前逐次确认，工作区之外的路径一律拒绝。
 
-本文档说明如何安装、配置、运行和验证当前代码工程。课程原理与架构说明见 [docs/index.md](docs/index.md)。
+本文档只说明最新发布版本的安装、配置、运行与使用方式。Agent 原理与架构见 [构建 Agent 课程](../build-agent/index.md)，能力全景与版本路线见 [能力地图](capabilities.md)。
 
 ## 1. 环境要求
 
@@ -368,31 +368,13 @@ v3.1 在保持 v3.0 能力边界的前提下，增强了文件工具、确认交
 - 不包含向量记忆、RAG、MCP、多 Agent 协作或工作流编排；
 - 出错时提示并继续，不会自动重试模型请求，也不会自动撤销已完成的文件修改；若一次提问中先允许了某个写入、后拒绝了另一个写入，前一个修改仍然保留。
 
-## 7. 测试与开发
+## 7. 相关文档
 
-### 7.1 运行测试
-
-测试使用假 LLM、假确认器与假摘要器驱动，不调用真实 API，不需要 API Key，也不依赖真实终端或真实用户目录：
-
-```bash
-python -m pytest tests/ -v
-```
-
-测试覆盖配置与会话目录/上下文预算校验、模型客户端、工具契约与网关、工作区文件工具与路径边界、权限与审批、会话存储与列表/最近会话、上下文压缩、Agent 循环与确认流程、启动装配以及 CLI 交互、继续/恢复/选择/分叉会话、恢复历史回放和错误处理。
-
-### 7.2 新增工具
-
-普通纯计算工具：在 `tools/` 下新增工具文件，提供函数实现、`TOOL = ToolSpec(...)` 并调用 `register(TOOL, fn)`，然后在 `tools/__init__.py` 中导入该模块完成注册。工具函数应保持独立纯函数，返回统一的 `ToolResult`。
-
-工作区文件工具：在 `tools/workspace_tools.py` 中声明 `ToolSpec`（写入类工具设置 `requires_approval=True`），通过 `register_workspace_tools(workspace_root)` 在启动时绑定固定根目录，并在每次文件访问前使用 `tools/paths.py` 校验路径边界。
-
-## 8. 相关文档
-
-- [README.md](README.md) / [README.zh-CN.md](README.zh-CN.md)：项目概述与快速开始
-- [构建 Agent 课程](docs/index.md)：课程总览
-- [01 最小 Agent 实现](docs/01-minimal-agent/index.md)：最小循环基础
-- [02 工作区 Agent 实现](docs/02-workspace-agent/index.md)：工作区文件工具、确认与路径边界
-- [03 有记忆的 Agent 实现](docs/03-memory-agent/index.md)：会话持久化、上下文压缩与七个单元
-- [组装、测试与边界](docs/03-memory-agent/10-assembly-and-testing.md)：测试矩阵、验收场景与完成检查清单
-- [架构与契约](specs/architecture.md)：工程架构原理与设计决策
-- [契约规格](specs/)：接口与模块契约
+- [文档首页](../index.md)
+- [HelloAgent 实践手册导读](index.md)
+- [能力地图](capabilities.md)
+- [构建 Agent 课程](../build-agent/index.md)
+- [01 最小 Agent 实现](../build-agent/01-minimal-agent/index.md)：最小循环基础
+- [02 工作区 Agent 实现](../build-agent/02-workspace-agent/index.md)：工作区文件工具、确认与路径边界
+- [03 有记忆的 Agent 实现](../build-agent/03-memory-agent/index.md)：会话持久化、上下文压缩与七个单元
+- [组装、测试与边界](../build-agent/03-memory-agent/10-assembly-and-testing.md)：测试矩阵、验收场景与完成检查清单

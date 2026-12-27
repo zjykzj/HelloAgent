@@ -7,15 +7,6 @@ body,
   user-select: text;
 }
 
-/* Make the selection highlight visible in both light and dark themes. */
-::selection {
-  background: rgba(99, 102, 241, 0.28);
-}
-
-html.dark ::selection {
-  background: rgba(139, 147, 248, 0.42);
-}
-
 /* Preserve visual blank lines between paragraphs inside blockquotes. */
 .vp-doc blockquote p + p {
   margin-top: var(--vp-space-md);

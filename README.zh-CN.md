@@ -134,9 +134,14 @@ python -m pytest tests/ -v               # 全量单测（项目根目录执行�
 
 ### 📚 文档
 
-- 构建 Agent 课程：[docs/index.md](docs/index.md) —— 能力、架构、单元原理与测试
-- 01 最小 Agent 实现：[docs/01-minimal-agent/index.md](docs/01-minimal-agent/index.md)
-- 02 工作区 Agent 实现：[docs/02-workspace-agent/index.md](docs/02-workspace-agent/index.md)
-- 03 有记忆的 Agent 实现：[docs/03-memory-agent/index.md](docs/03-memory-agent/index.md)
-- 使用说明：[USAGE.md](USAGE.md)
-- 契约与架构：[specs/architecture.md](specs/architecture.md) —— 设计决策与规格
+- [文档首页](docs/index.md) —— 两套并列文档入口
+- **构建 Agent 课程**
+  - [课程总览](docs/build-agent/index.md) —— 能力、架构、单元原理与测试
+  - [01 最小 Agent 实现](docs/build-agent/01-minimal-agent/index.md)
+  - [02 工作区 Agent 实现](docs/build-agent/02-workspace-agent/index.md)
+  - [03 有记忆的 Agent 实现](docs/build-agent/03-memory-agent/index.md)
+- **HelloAgent 实践手册**
+  - [手册导读](docs/handbook/index.md) —— 能力地图与最新版使用说明
+  - [能力地图](docs/handbook/capabilities.md) —— 能力全景与版本路线
+  - [使用说明](docs/handbook/usage.md) —— 最新发布版本用法
+- [契约与架构](specs/architecture.md) —— 设计决策与规格

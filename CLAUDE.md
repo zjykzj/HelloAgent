@@ -5,8 +5,8 @@
 - **工程定位**:HelloAgent —— 按《构建 Agent》课程主题 03 实现的有记忆的工作区 Agent CLI,用 Python 从零实现
 - **架构红线**:依赖单向 `helloagent/cli/ → helloagent/(agent / approval / startup / session / context) → tools/__init__.py(网关) → 各工具文件`,禁止反向;tools/ 零框架依赖;core 前端无关;确认器通过接口注入;会话存储与上下文管理独立;不预留未实现阶段的目录或空壳
 - **契约权威**:`specs/`(WHAT:interfaces/、HOW:modules/、Why:architecture.md)——改动契约走 SDD(spec 先行,见 §Spec Maintenance)
-- **文档分层**:`docs/`《构建Agent》只讲 Agent 能力/架构/原理(实现无关);`specs/` 定义 HelloAgent 的精确实现契约(含 CLI 交互/输出格式);代码与测试按 specs 实现;CLI/展示细节归 specs,不进课程(见 §Documentation Layers & Boundaries)
-- **验收清单**:`docs/03-memory-agent/10-assembly-and-testing.md`
+- **文档分层**:`docs/build-agent/`《构建Agent》只讲 Agent 能力/架构/原理(实现无关);`docs/handbook/`《HelloAgent 实践手册》做能力地图(`capabilities.md`)与最新版使用说明(`usage.md`);`specs/` 定义 HelloAgent 的精确实现契约(含 CLI 交互/输出格式);代码与测试按 specs 实现;CLI/展示细节归 specs,不进课程;实践手册不展开契约或源码(见 §Documentation Layers & Boundaries)
+- **验收清单**:`docs/build-agent/03-memory-agent/10-assembly-and-testing.md`
 - **测试**:`python -m pytest tests/ -v`(假 LLM / 假确认器 / 假摘要器,不调真实 API;必须在项目根目录执行)
 - **启动**:`python -m helloagent [--workspace DIR] [-c|--continue] [-r|--resume [SESSION_ID]] [--fork-session] [--session-id UUID] [--no-session-persistence]`(项目根目录;工作区也可由 `HELLOAGENT_WORKSPACE` 指定;会话目录由 `HELLOAGENT_SESSION_DIR` 指定;上下文预算由 `HELLOAGENT_CONTEXT_TOKENS` 指定)
 - **新增工具**:普通纯计算工具在 `tools/` 新文件(函数 + `TOOL = ToolSpec(...)` + `register(TOOL, fn)`),并在 `tools/__init__.py` 中 import;工作区文件工具在 `tools/workspace_tools.py` 中通过 `register_workspace_tools(workspace_root)` 在启动时注册;写入类工具设置 `requires_approval=True`
@@ -33,7 +33,7 @@ HelloAgent 是一个学习型 Agent 工程:LLM(DeepSeek,OpenAI 兼容协议)作�
 - CLI:`python -m helloagent [--workspace DIR] [-c|--continue] [-r|--resume [SESSION_ID]] [--fork-session] [--session-id UUID] [--no-session-persistence]`,默认自动保存 UUID 会话、会话选择器、每轮保存、终端确认器、`exit` / `quit` / EOF、最终回复与错误恢复;
 - 假 LLM / 假确认器 / 假摘要器单元测试。
 
-当前进度见 GitHub issue #4（ROADMAP v3.0.0）:https://github.com/zjykzj/HelloAgent/issues/4;v2.0 历史见 issue #3,v1.0 历史见 issue #1;架构原理与决策记录见 `specs/architecture.md`;学习与使用文档见 `docs/`。
+当前进度见 GitHub issue #4（ROADMAP v3.0.0）:https://github.com/zjykzj/HelloAgent/issues/4;v2.0 历史见 issue #3,v1.0 历史见 issue #1;架构原理与决策记录见 `specs/architecture.md`;学习文档见 `docs/build-agent/`,能力与使用文档见 `docs/handbook/`。
 
 ## Specifications
 
@@ -49,33 +49,39 @@ HelloAgent 是一个学习型 Agent 工程:LLM(DeepSeek,OpenAI 兼容协议)作�
 | 契约权威定义(签名 / 协议 / 语义) | specs/(interfaces/ WHAT、modules/ HOW) |
 | 为什么(架构原理、决策记录) | specs/architecture.md |
 | 什么时候做(版本范围、开发检查点) | GitHub issue #4（ROADMAP v3.0.0） |
-| 怎么学、怎么用 | docs/(《构建 Agent》课程，当前主题为 03-memory-agent/) |
-| 怎么验收(场景清单) | docs/03-memory-agent/10-assembly-and-testing.md |
+| 怎么学(课程) | `docs/build-agent/`（《构建 Agent》课程，当前主题为 `03-memory-agent/`） |
+| 看能力、怎么用 | `docs/handbook/`（《HelloAgent 实践手册》：`capabilities.md`、`usage.md`） |
+| 怎么验收(场景清单) | `docs/build-agent/03-memory-agent/10-assembly-and-testing.md` |
 
 CLAUDE.md 不重复定义契约,只引用;发现重复时以 specs/ 为准并删掉此处副本。
 
 ## Documentation Layers & Boundaries
 
-三类产物职责固定,禁止互相混写;课程与代码在能力语义与架构层面对齐,具体产品交互细节以 `specs/` 为权威:
+各类产物职责固定,禁止互相混写;课程与代码在能力语义与架构层面对齐,具体产品交互细节以 `specs/` 为权威:
 
 | 产物 | 位置 | 定位 | 负责 | 不负责 |
 |---|---|---|---|---|
-| 课程文档工程(《构建Agent》) | `docs/`、`mkdocs.yml`、`docs/css/`、`docs/js/` | 面向学习者的 Agent 入门课程,以可运行实现为主线 | 主题能力与边界、架构与单元、单元原理、组装/测试/验收;基于 OpenAI/Anthropic 官方资料;用户可观察行为的示例 | 不绑定本工程文件路径、类名、函数名或命令行参数;不写代码走读;不定义精确 CLI 输出字符串、退出码或参数校验;不承担产品说明书 |
+| 课程文档(《构建Agent》) | `docs/build-agent/` | 面向学习者的 Agent 入门课程,以可运行实现为主线 | 主题能力与边界、架构与单元、单元原理、组装/测试/验收;基于 OpenAI/Anthropic 官方资料;用户可观察行为的示例 | 不绑定本工程文件路径、类名、函数名或命令行参数;不写代码走读;不定义精确 CLI 输出字符串、退出码或参数校验;不承担产品说明书 |
+| 实践手册(《HelloAgent 实践手册》) | `docs/handbook/` | 面向使用者与读者的能力地图和最新版本文档 | 能力域全景、当前状态与逐版本路线(可含明确标注的规划项);最新 release 的安装、配置与使用说明 | 不引用 specs、契约或源码;不写代码走读;使用说明不描述未发布功能;不替代课程原理教材 |
 | 契约规格(specs) | `specs/` | HelloAgent 代码实现的单一事实源 | 接口与模块契约:精确行为、命令、输出/错误文案、状态转换、持久化格式、失败与测试边界 | 不作为教学课程;不重复课程原理讲解;不描述未实现的未来能力 |
-| 代码工程 | `helloagent/`、`tools/`、`tests/`、`README*`、`USAGE.md`、`CHANGELOG.md` | 参考实现与交付物 | 按 specs 实现并通过确定性测试;用户使用文档与版本记录 | 不反向定义契约;行为变更必须先更新 specs;不预支未实现结构 |
+| 代码工程 | `helloagent/`、`tools/`、`tests/`、`README*`、`CHANGELOG.md` | 参考实现与交付物 | 按 specs 实现并通过确定性测试;项目介绍与版本记录 | 不反向定义契约;行为变更必须先更新 specs;不预支未实现结构 |
 | 设计笔记(本地) | `CLI_UI_FUTURE.md` 等(不入库/不入站) | 方案探索与未来方向 | 选项、原型、风险与推进建议 | 不构成契约;不进入课程或 specs,除非决定实施 |
+
+文档工程公共配置(站点首页、导航模板、样式、脚本与图标)位于 `docs/index.md`、`mkdocs.yml`、`overrides/`、`docs/css/`、`docs/js/`、`docs/img/`。
 
 归属判定:
 
-- 改变“Agent 能做什么 / 模块如何协作 / 架构边界”→ 先更新课程主题(能力与架构),再更新 specs,最后实现代码与测试;
-- 改变“CLI 命令、排版、日志、输出格式、错误文案、TTY 降级”等具体产品行为 → 直接按 SDD 更新 `specs/`(如 `spec_cli.md` 或拆分的展示契约),补测试与 `USAGE.md`,不要求课程覆盖;
+- 改变“Agent 能做什么 / 模块如何协作 / 架构边界”→ 先更新课程主题(能力与架构),再更新 specs,实现代码与测试,并同步更新能力地图与使用说明;
+- 改变“CLI 命令、排版、日志、输出格式、错误文案、TTY 降级”等具体产品行为 → 直接按 SDD 更新 `specs/`(如 `spec_cli.md` 或拆分的展示契约),补测试与 `docs/handbook/usage.md`,不要求课程覆盖;
 - 方案探索与取舍 → 设计笔记;确定实施后再转为 specs 或课程主题;
-- 用户使用说明 → `USAGE.md` / `README*`,不反向定义契约。
+- 能力全景与版本规划 → `docs/handbook/capabilities.md`(非规范,可含规划项,状态明确标注);
+- 用户使用说明 → `docs/handbook/usage.md` / `README*`,不反向定义契约。
 
 对齐规则:
 
 - 课程与参考实现对齐的是能力语义、架构边界、模块职责、数据流与关键约束;CLI 排版/日志/命令细节属于参考实现选择,由 specs 定义;
 - 同一精确规则只保留一处权威定义:精确契约以 `specs/` 为准,课程只描述行为与原理;发现重复或冲突时以 specs 为准并收敛课程中的副本;
+- 《HelloAgent 实践手册》只做能力导航与最新版用法说明,不引用具体 `specs/` 或代码片段;能力地图可描述规划项,使用说明只描述最新 release;
 - 课程文档规范见 `specs/spec_course_docs.md`;契约修改遵循 SDD(见 §Spec Maintenance)。
 
 ## Architecture
@@ -99,7 +105,7 @@ helloagent/cli/ → helloagent/(agent / approval / startup / session / context) 
 9. **v3.0 边界**:无系统命令执行(`run_command`)、无网络访问、无文件删除、无流式输出、无步骤可视化、无项目记忆注入、无向量记忆/RAG/MCP、无多 Agent、无会话搜索/重命名/删除/云同步、无会话级授权
 
 数据流:CLI 选择/恢复/分叉会话并加载初始历史、在提示符前展示恢复历史 → 用户消息入完整历史 → 循环(上下文视图构造(按需摘要/裁剪) → LLM 请求 → tool_calls 解析 → 需要确认则请求确认 → 网关调度工具 → 结果回传)
-→ 最终文本答复 → 交互入口保存当前完整历史;拒绝执行则生成失败工具结果写回历史后继续循环。详见 docs/03-memory-agent/ 与 specs/modules/spec_agent_loop.md。
+→ 最终文本答复 → 交互入口保存当前完整历史;拒绝执行则生成失败工具结果写回历史后继续循环。详见 docs/build-agent/03-memory-agent/ 与 specs/modules/spec_agent_loop.md。
 
 ## Critical Implementation Details
 
@@ -256,7 +262,7 @@ tests/
 └── test_cli.py            # 输入循环 / 自动会话 / 继续/恢复/选择/分叉 / 恢复历史回放 / 斜杠命令 / /compact / 每轮保存 / 终端确认器 / 集成
 ```
 
-契约场景清单:docs/03-memory-agent/10-assembly-and-testing.md。
+契约场景清单:docs/build-agent/03-memory-agent/10-assembly-and-testing.md。
 
 ## Spec Maintenance
 

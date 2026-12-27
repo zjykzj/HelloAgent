@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Two-book documentation structure**: split documentation into the Build Agent course and the HelloAgent handbook (capability map and latest-release usage), and restore the book-style documentation site with navigation, favicon, and layout improvements.
+
 ## [3.1.0] - 2026-12-27
 
 ### Added

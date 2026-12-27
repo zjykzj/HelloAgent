@@ -134,9 +134,14 @@ Create `tools/mytool.py` (function + `TOOL = ToolSpec(name=..., description=...,
 
 ### 📚 Documentation
 
-- [Build Agent Course](docs/index.md) — capabilities, architecture, unit principles, and testing (Chinese)
-- [01 Minimal Agent](docs/01-minimal-agent/index.md) — minimal runnable Agent
-- [02 Workspace Agent](docs/02-workspace-agent/index.md) — workspace file tools, confirmation, and path boundaries
-- [03 Memory Agent](docs/03-memory-agent/index.md) — sessions, persistence, and context compaction
-- [Usage Guide](USAGE.md) — installation, configuration, behavior, and boundaries
+- [Documentation Home](docs/index.md) — two documentation sets (Chinese)
+- **Build Agent Course**
+  - [Course Overview](docs/build-agent/index.md) — capabilities, architecture, unit principles, and testing
+  - [01 Minimal Agent](docs/build-agent/01-minimal-agent/index.md) — minimal runnable Agent
+  - [02 Workspace Agent](docs/build-agent/02-workspace-agent/index.md) — workspace file tools, confirmation, and path boundaries
+  - [03 Memory Agent](docs/build-agent/03-memory-agent/index.md) — sessions, persistence, and context compaction
+- **HelloAgent Handbook**
+  - [Handbook Overview](docs/handbook/index.md) — capability map and latest-release usage
+  - [Capability Map](docs/handbook/capabilities.md) — capability landscape and version roadmap
+  - [Usage Guide](docs/handbook/usage.md) — latest release installation, configuration, behavior, and boundaries
 - [Architecture and Contracts](specs/architecture.md) — design decisions and specifications

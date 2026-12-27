@@ -26,7 +26,7 @@
 ## Relationship to Other Layers
 
 - 对应实现：`tools/(spec.py、registry.py)`、`helloagent/(agent.py、approval.py、session.py、context.py)`——内部结构见 `modules/`
-- 验收清单：`docs/03-memory-agent/10-assembly-and-testing.md` 引用本层定义的语义
+- 验收清单：`docs/build-agent/03-memory-agent/10-assembly-and-testing.md` 引用本层定义的语义
 - 独立于：具体前端（CLI 只消费本层 facade、审批接口与会话存储接口）
 
 ## Reading Order

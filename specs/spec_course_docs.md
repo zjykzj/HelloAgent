@@ -1,10 +1,10 @@
 # Course Docs Spec：课程文档编写规范
 
-> **Version:** v1.1 | **Last Updated:** 2026-12-27
+> **Version:** v1.2 | **Last Updated:** 2026-12-27
 
 ## 1. 目的与范围
 
-本文档规定 `docs/` 下《构建 Agent》课程文档的编写规范，供编写、重构与评审课程文档时遵循。
+本文档规定 `docs/build-agent/` 下《构建 Agent》课程文档的编写规范，供编写、重构与评审课程文档时遵循。
 
 - 本规范**不进入 MkDocs 站点导航**，也不作为课程正文的一部分；
 - 本规范约束文章定位、视角、内容要求、术语、图表与文档工程流程；
@@ -223,9 +223,10 @@ mkdocs build --strict
 
 ### 7.1 目录与配置
 
-- 课程内容位于 `docs/`；
-- 站点配置、导航与扩展位于根目录 `mkdocs.yml`；
-- 文档级 CSS 位于 `docs/css/`，文档级 JavaScript 位于 `docs/js/`；
+- 课程内容位于 `docs/build-agent/`；
+- `docs/handbook/` 为并列的《HelloAgent 实践手册》（能力地图与最新版使用说明），不属于课程正文；
+- 站点配置、导航与扩展位于根目录 `mkdocs.yml`；主题覆盖模板位于 `overrides/`；
+- 文档级 CSS 位于 `docs/css/`，文档级 JavaScript 位于 `docs/js/`，站点图标位于 `docs/img/`；
 - `specs/` 不进入 `mkdocs.yml` 导航，也不复制到文档站点；
 - 课程文档不得链接到 `specs/` 或其他课程文档。
 
