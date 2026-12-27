@@ -1,5 +1,6 @@
 """CLI 过程渲染单测：事件输出、工具摘要、差异、截断与降级。"""
 import io
+import json
 
 from helloagent.cli.renderer import TerminalRenderer
 from helloagent.events import (
@@ -48,6 +49,7 @@ def test_interactive_streams_markdown_and_does_not_repeat_final_text():
     assert "标题" in text
     assert "正文 粗体" in text
     assert "**" not in text
+    assert "● 标题" in text
     assert "✻ 模型响应 (0.25s)\n" in text
     assert text.count("标题") == 1
     assert text.endswith("\n\n")
@@ -314,3 +316,153 @@ def test_abort_turn_flushes_partial_line():
     text = out.getvalue()
     assert "partial\n" in text
     assert "模型响应" not in text
+
+
+def test_history_replay_renders_markdown_and_read_only_tool_blocks():
+    messages = [
+        {"role": "user", "content": "读取 a.txt"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "type": "function",
+                    "function": {
+                        "name": "read_file",
+                        "arguments": json.dumps({"path": "a.txt"}),
+                    },
+                }
+            ],
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "c1",
+            "content": json.dumps(
+                {
+                    "path": "a.txt",
+                    "start_line": 1,
+                    "end_line": 2,
+                    "total_lines": 2,
+                    "has_more": False,
+                    "content": "hi\nthere",
+                    "lines": [
+                        {"line": 1, "text": "hi"},
+                        {"line": 2, "text": "there"},
+                    ],
+                }
+            ),
+        },
+        {"role": "assistant", "content": "内容如下：\n\n**hi**\n- there\n"},
+    ]
+    renderer, out = make_renderer()
+    renderer.render_history(messages, prompt="❯ ")
+
+    text = out.getvalue()
+    assert "❯ 读取 a.txt\n" in text
+    assert '● read_file(path="a.txt")\n' in text
+    assert "  ⎿ 已读取 a.txt（第 1-2 行，共 2 行）\n" in text
+    assert "● 内容如下：" in text
+    assert "**" not in text
+    assert "hi\n" in text
+    assert "• there\n" in text
+    assert "模型响应" not in text
+    assert "\x1b[" not in text
+
+
+def test_history_replay_uses_diff_fallback_and_omits_fabricated_timing():
+    messages = [
+        {"role": "user", "content": "改文件"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "type": "function",
+                    "function": {
+                        "name": "edit_file",
+                        "arguments": json.dumps(
+                            {
+                                "path": "a.txt",
+                                "old_text": "old",
+                                "new_text": "new",
+                            }
+                        ),
+                    },
+                }
+            ],
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "c1",
+            "content": json.dumps({"path": "a.txt", "replaced": 1}),
+        },
+        {"role": "assistant", "content": "已修改。"},
+    ]
+    renderer, out = make_renderer()
+    renderer.render_history(messages, prompt="❯ ")
+
+    text = out.getvalue()
+    assert '● edit_file(path="a.txt", old_text="old", new_text="new")\n' in text
+    assert "  ⎿ 已修改 a.txt (+1 -1)\n" in text
+    assert "    - old\n" in text
+    assert "    + new\n" in text
+    assert "(0.00s)" not in text
+    assert "已创建" not in text
+
+
+def test_history_replay_parses_failure_and_truncation():
+    messages = [
+        {"role": "user", "content": "写文件"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "type": "function",
+                    "function": {
+                        "name": "write_file",
+                        "arguments": json.dumps(
+                            {"path": "a.txt", "content": "x"}
+                        ),
+                    },
+                },
+                {
+                    "id": "c2",
+                    "type": "function",
+                    "function": {
+                        "name": "read_file",
+                        "arguments": json.dumps({"path": "b.txt"}),
+                    },
+                },
+            ],
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "c1",
+            "content": "错误: 用户拒绝执行: 不要写",
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "c2",
+            "content": json.dumps({"path": "b.txt", "start_line": 1, "end_line": 1, "total_lines": 1, "has_more": False, "content": "x", "lines": [{"line": 1, "text": "x"}]})
+            + "\n...[已截断]",
+        },
+        {"role": "assistant", "content": "结束"},
+    ]
+    renderer, out = make_renderer()
+    renderer.render_history(messages, prompt="❯ ")
+    text = out.getvalue()
+    assert "  ⎿ ✗ 用户拒绝执行: 不要写\n" in text
+    assert "  ⎿ 已读取 b.txt（第 1-1 行，共 1 行）（结果已截断）\n" in text
+
+
+def test_history_replay_noop_when_not_interactive():
+    renderer, out = make_renderer(interactive=False)
+    renderer.render_history(
+        [{"role": "user", "content": "hi"}],
+        prompt="❯ ",
+    )
+    assert out.getvalue() == ""

@@ -1,6 +1,6 @@
 # Module Spec：CLI 交互层（helloagent/cli/）
 
-> **Version:** v6.0 | **Last Updated:** 2026-12-27
+> **Version:** v6.1 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -62,10 +62,15 @@ python -m helloagent [--workspace DIR]
      - 若指定 `--fork-session`：在已成功加载旧会话历史后，生成新的 `session_id = str(uuid.uuid4())`；`initial_history` 保持为旧会话历史；原会话文件不修改；
 3. 创建终端确认器 `TerminalApprover()`；
 4. 调用 `helloagent.startup.build_agent(settings, approver=approver, initial_history=session_data.messages, initial_compaction=session_data.compaction)` 注册工作区文件工具并创建模型客户端、上下文管理（含压缩检查点）与 Agent；
-5. 配置与会话加载成功并构建好 Agent 后、进入交互循环前，向标准输出输出一行启动信息：
-   - 启用会话持久化（默认、新建、继续、恢复或分叉）：`HelloAgent · <model> · <workspace_root> · 会话: <session_id>`；
-   - `--no-session-persistence`：`HelloAgent · <model> · <workspace_root>`；
-   - 后接一个空行；不包含 API Key；标准输出为 TTY 且支持颜色时产品名可加粗显示，否则使用纯文本；工作区路径展示 `Settings.workspace_root`（解析后的绝对路径）；
+5. 配置与会话加载成功并构建好 Agent 后、进入交互循环前，向标准输出输出启动信息（不包含 API Key）：
+   - 标准输出不是 TTY（重定向、注入输出流等）时，保持单行格式：启用会话持久化时为 `HelloAgent · <model> · <workspace_root> · 会话: <session_id>`，`--no-session-persistence` 时为 `HelloAgent · <model> · <workspace_root>`，后接一个空行；工作区路径展示解析后的绝对路径；
+   - 标准输出是 TTY 时，输出 Claude Code 风格布局的三行启动横幅（使用 HelloAgent 自己的 `HA` 图标）：
+     ```text
+       ╭──────╮   HelloAgent v<version>
+       │  HA  │   <model> · 会话: <session_id>
+       ╰──────╯   <workspace 显示路径>
+     ```
+     临时模式第二行会话部分为 `临时会话`；<workspace 显示路径> 在工作区位于用户主目录下时以 `~/<相对路径>` 展示（主目录本身为 `~`），否则展示绝对路径；后接两个空行；图标在支持颜色时使用 ANSI 样式，`NO_COLOR` 时使用纯文本；
 6. 若加载的 `session_data.messages` 非空，在启动信息之后、进入交互循环前向标准输出按正常对话格式回放恢复历史（格式见 §3.5）；默认新建的空会话与 `--no-session-persistence` 无历史时不输出历史；
 7. 若启用会话持久化（`store is not None` 且 `session_id is not None`），构造保存回调：
    `save_session(messages, compaction) -> store.save(session_id, settings.workspace_root, messages, compaction)`；
@@ -76,14 +81,15 @@ python -m helloagent [--workspace DIR]
 
 ### 3.1 输入
 
-- 在标准输出显示提示符 `› ` 后读取一行输入；
-- 在默认交互终端中（未注入 `input_fn` 且未传入自定义 `output`），仅当标准输出是 TTY、未设置
-  `NO_COLOR`、`TERM` 不是 `dumb` 且 GNU `readline` 可用时，提示符使用 ANSI 样式（加粗/青色）；
-  不满足条件或使用注入的输入/输出流时使用纯文本 `› `；
+- 非交互或注入输出流时，在标准输出显示纯文本提示符 `› ` 后读取一行输入，不输出分隔线；
+- 默认交互终端（未注入 `input_fn` 且未传入自定义 `output` 且标准输出是 TTY、`TERM` 不是 `dumb`）：
+  - 提示符使用 `❯ `；满足颜色条件（未设置 `NO_COLOR` 且 `readline` 可用）时使用 ANSI 样式（加粗/青色），否则纯文本；
+  - 在读取输入前同时输出提示符上方与下方的水平分隔线 `─`（长度为终端列数，最小 20），并将光标定位回提示符后；分隔线在输入为空时保留并重绘提示符行，非空输入提交后光标移到下分隔线下方继续输出（分隔线保留在用户输入与回答之间）；
+  - 交互终端以外（重定向、注入输入/输出流）不输出分隔线；
 - 如果运行环境提供 GNU `readline`，CLI 启动时加载它，使方向键移动光标、退格等基础终端行编辑生效；
   如果环境不提供 `readline`，退化为普通 `input()`，不影响启动与输入；
-- 未注入 `input_fn` 且未传入自定义 `output` 时，将提示符 `› ` 交给内置 `input()`，让行编辑库
-  获知提示符；注入 `input_fn` 或传入自定义 `output` 时，由 `run_chat()` 将提示符写入指定输出流后
+- 未注入 `input_fn` 且未传入自定义 `output` 时，将提示符（交互终端为 `❯ `，否则 `› `）交给内置 `input()`，让行编辑库
+  获知提示符；注入 `input_fn` 或传入自定义 `output` 时，由 `run_chat()` 将纯文本提示符 `› ` 写入指定输出流后
   读取，不依赖终端行编辑；
 - 如果终端以 `surrogateescape` 方式解码非法字节而产生代理字符，CLI 在调用 Agent 前先尝试按
   `surrogateescape` 还原原始字节并以 UTF-8 替换解码；仍无法处理时用替换字符替代，
@@ -128,7 +134,7 @@ python -m helloagent [--workspace DIR]
 - `interactive=False`（重定向、管道、测试注入输入函数/输出流、`TERM=dumb` 等）时：
   - 忽略所有过程事件，不输出模型状态、工具块、差异、截断提示、Markdown 排版或 ANSI 控制符；
   - 正常回复仍按原方式输出：`response.text` 非空时原样写入并追加一个空行（`text + "\n\n"`），空回复不输出额外内容；
-- `interactive=True` 且 `color=False`（`NO_COLOR`）：不输出任何 ANSI 转义序列，但保留可读的过程文本、差异行与 Markdown 结构转换；
+- `interactive=True` 且 `color=False`（`NO_COLOR`）：不输出 ANSI 颜色/样式码（仍保留终端光标定位所需的必要控制序列），保留可读的过程文本、差异行与 Markdown 结构转换；
 - 渲染/事件回调异常不影响 Agent 执行、历史、保存与最终回复：Agent 负责隔离 `on_event` 异常；渲染器自身按纯文本降级路径仍能显示最终回复。
 
 #### 3.3.2 模型请求与文本增量
@@ -136,9 +142,9 @@ python -m helloagent [--workspace DIR]
 交互终端中按事件顺序输出：
 
 - `ModelRequestStarted`：输出一行 `… 正在请求模型`；
-- `TextDelta`：把文字片段交给增量 Markdown 渲染器，按到达顺序输出已完成的行；不显示模型内部思考内容；
-- `ModelRequestFinished`：刷新 Markdown 渲染器未完成的行/表格，然后输出一行 `✻ 模型响应 (<duration:.2f>s)`，其中耗时使用事件的 `duration_seconds`；
-- 若最终回复没有任何文本增量（例如模型后端不支持流式或测试替身直接返回完整回复），在 `finish_turn` 时把 `response.text` 送入同一 Markdown 渲染器兜底输出；已经通过文本增量输出过文本时不得重复输出最终回复；
+- `TextDelta`：把文字片段交给增量 Markdown 渲染器，按到达顺序输出已完成的行；不显示模型内部思考内容；助手正文第一次产生可见渲染结果时在首行前加 `● ` 前缀（支持颜色时着色）；
+- `ModelRequestFinished`：刷新 Markdown 渲染器未完成的行/表格（同样遵守首次可见输出的 `● ` 前缀），然后输出一行 `✻ 模型响应 (<duration:.2f>s)`，其中耗时使用事件的 `duration_seconds`；
+- 若最终回复没有任何文本增量（例如模型后端不支持流式或测试替身直接返回完整回复），在 `finish_turn` 时把 `response.text` 送入同一 Markdown 渲染器兜底输出并加 `● ` 前缀；已经通过文本增量输出过文本时不得重复输出最终回复；
 - 每个模型轮次各自输出开始/结束状态；模型失败或取消时不补发结束行。
 
 Markdown 渲染（增量或兜底）支持以下子集：
@@ -148,7 +154,7 @@ Markdown 渲染（增量或兜底）支持以下子集：
 - 行内代码：反引号包裹内容，去掉反引号并着色；
 - 代码块：` ``` ` 围栏之间的行按代码样式输出，去掉围栏行；
 - 列表：无序列表 `- `/`* `/`+ ` 转为 `• ` 并保留缩进；有序列表保留编号；
-- 表格：Markdown 管道表格的连续行按列对齐显示，表头与分隔行构成清晰分隔；支持中文等宽字符按显示宽度对齐；
+- 表格：Markdown 管道表格渲染为盒式表格（`┌┬┐`、`├┼┤`、`└┴┘` 与 `│` 边框），按显示宽度对齐并支持中文等宽字符；
 - 其它 Markdown 标记不要求转换，按原文输出；行内样式在表格单元格与列表项中同样生效；表格在流式输入中可缓冲到块结束再输出；
 - `interactive=False` 时不做 Markdown 转换，保持原始纯文本输出。
 
@@ -213,17 +219,19 @@ Markdown 渲染（增量或兜底）支持以下子集：
 
 ### 3.5 恢复会话历史回放
 
-继续、按 ID 恢复、从列表选择恢复或分叉已有会话时，CLI 在启动信息之后、提示符之前，把 `SessionData.messages` 按与正常运行期间一致的对话格式只读回放到标准输出，使恢复后的界面与未中断的对话一致。回放不增加标题、角色标签、工具过程区块或压缩摘要，也不修改 `messages` / `compaction`、不重新执行历史工具调用、不恢复历史授权。
+继续、按 ID 恢复、从列表选择恢复或分叉已有会话时，CLI 在启动信息之后、提示符之前，把 `SessionData.messages` 按与正常运行期间一致的展示格式只读回放到标准输出，使恢复后的界面与未中断的对话一致。回放不增加标题、角色标签或压缩摘要，不修改 `messages` / `compaction`、不重新执行历史工具调用、不恢复历史授权。
 
 - 触发条件：`session_data.messages` 非空；默认新建空会话与 `--no-session-persistence` 无历史时不输出历史；即使存在压缩检查点，也回放完整会话消息，摘要只属于模型上下文视图，不在终端历史中显示；
-- 回放格式与正常对话一致：
-  - `user` 消息：以正常输入提示符前缀输出一行，如 `› <content>`；默认交互终端且支持颜色时提示符样式与正常输入一致，否则使用纯文本 `› `；
-  - 最终 `assistant` 消息（`content` 非空且无工具调用）：输出正文并追加一个空行，与正常回复后的输出一致；不显示 `助手:` 等角色标签；
-  - 含工具调用的 assistant 消息与 `tool` 结果消息不显示；运行期间的模型请求状态、文本增量与工具过程不写入会话文件，也不在回放中重放；`content` 为空或仅空白且无工具调用的 assistant 消息跳过；
-- 按原始消息顺序输出，回放文本结束后直接接正常输入提示符，不添加分隔标题或“历史结束”标记；
-- 回放只输出用户消息与最终助手正文，不输出工具结果内容；不包含系统指令、访问密钥或确认结果；
-- 实现由 `helloagent/cli/transcript.py` 的 `render_session_transcript(messages, *, prompt="› ") -> str` 返回回放文本（无可见消息时返回空字符串）；`main` 在结果非空时直接写入标准输出，随后由输入循环显示正常提示符；
-- 测试通过标准输出捕获或直接调用渲染函数验证；回放结果与用户看到的正常对话文本一致，且不修改输入数据。
+- 交互终端（标准输出是 TTY）通过 `TerminalRenderer.render_history(messages, prompt=...)` 渲染，规则与实时展示一致：
+  - `user` 消息：以提示符 `❯ ` 前缀输出一行（颜色规则与输入提示符一致）；
+  - `assistant` 正文：使用同一 Markdown 渲染器渲染（标题、粗体、行内代码、代码块、列表、盒式表格），首次可见正文前加 `● ` 前缀；`content` 为空或仅空白时跳过正文；
+  - `assistant` 的 `tool_calls`：逐个解析工具名与参数 JSON，输出 `● <name>(<args>)` 头；随后按 `tool_call_id` 查找紧随的 `tool` 结果消息，按其中序列化的结果内容（成功 JSON/文本或 `错误: ...`，含 `...[已截断]` 标记）调用与实时相同的摘要/差异/截断规则输出 `  ⎿ ...`；
+  - 历史结果没有持久化的耗时/确认记录，因此回放不显示 `(0.xxs)` 耗时（不伪造）；`write_file` 无展示元数据时以 `已写入` 展示参数内容的差异，`edit_file` 可从参数 `old_text`/`new_text` 重建差异；失败结果按 `✗` 展示错误文本；
+  - 回放不输出模型请求等待/结束状态；运行期事件、耗时与颜色不写入会话文件，也不在回放中伪造；
+- 非 TTY 或注入输出流时保持纯文本回放：沿用 `helloagent/cli/transcript.py` 的 `render_session_transcript(messages, *, prompt="› ") -> str`，只输出用户消息与最终助手正文，不输出工具过程/Markdown 排版/ANSI；
+- 按原始消息顺序输出，回放结束后直接接正常输入提示符，不添加分隔标题或“历史结束”标记；不包含系统指令、访问密钥或确认结果；
+- 回放只读：不重新执行历史工具调用、不恢复授权、不修改输入消息、压缩检查点或会话文件；
+- 测试通过标准输出捕获、FakeTTY 或直接调用渲染函数验证；交互回放验证 Markdown/工具块/前缀与无耗时，非交互回放保持纯文本。
 
 ### 3.6 可测试接口
 
@@ -245,7 +253,7 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 ```
 
 - `run_chat` 传入 `None` 时使用当前的 `input`、`sys.stdout`、`sys.stderr`；
-- `run_chat` 根据输入/输出是否被注入和输出流是否为 TTY 创建 `TerminalRenderer`；调用 Agent 时传入 `on_event=renderer.on_event`；渲染器不得修改 Agent 返回的历史或错误语义；
+- `run_chat` 根据输入/输出是否被注入和输出流是否为 TTY 创建 `TerminalRenderer`；调用 Agent 时传入 `on_event=renderer.on_event`；渲染器不得修改 Agent 返回的历史或错误语义；`TerminalRenderer.render_history(messages, *, prompt)` 供交互式恢复历史回放只读使用；
 - `save_session` 为可选的保存回调：接收 `agent.conversation_messages()` 返回的消息列表与 `agent.conversation_compaction()` 返回的压缩检查点；回调抛出 `SessionError` 时由 `run_chat` 输出 `会话保存错误: ...` 并继续；
 - `status_provider` 为可选状态文本提供者，供 `/status` 使用；
 - `helloagent/cli/renderer.py` 的 `TerminalRenderer` 与 `helloagent/cli/markdown.py` 的流式 Markdown 渲染器应可独立测试；测试使用假输出流与显式 `interactive`/`color` 开关验证输出、截断、差异、Markdown、`NO_COLOR` 与非交互降级，不依赖真实终端或真实模型；

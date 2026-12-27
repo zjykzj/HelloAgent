@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import difflib
 import json
+from collections.abc import Sequence
 from typing import TextIO
 
 from helloagent.cli.markdown import StreamingMarkdownRenderer
@@ -21,6 +22,7 @@ from helloagent.events import (
     ToolCallFinished,
     ToolCallStarted,
 )
+from tools.spec import TRUNCATE_MARKER, ToolResult
 
 MODEL_START_TEXT = "… 正在请求模型"
 MODEL_DONE_TEMPLATE = "✻ 模型响应 ({duration:.2f}s)"
@@ -50,6 +52,7 @@ class TerminalRenderer:
         self._round_saw_text = False
         self._turn_wrote = False
         self._tail = ""
+        self._assistant_prefix_pending = False
 
     @property
     def interactive(self) -> bool:
@@ -60,6 +63,7 @@ class TerminalRenderer:
         self._round_saw_text = False
         self._turn_wrote = False
         self._tail = ""
+        self._assistant_prefix_pending = True
 
     def on_event(self, event: AgentEvent) -> None:
         if not self._interactive:
@@ -67,6 +71,7 @@ class TerminalRenderer:
         if isinstance(event, ModelRequestStarted):
             self._markdown = StreamingMarkdownRenderer(color=self._color)
             self._round_saw_text = False
+            self._assistant_prefix_pending = True
             self._write(self._style(MODEL_START_TEXT, DIM) + "\n")
         elif isinstance(event, TextDelta):
             if not event.text:
@@ -74,13 +79,11 @@ class TerminalRenderer:
             self._round_saw_text = True
             rendered = self._markdown.feed(event.text)
             if rendered:
-                self._write(rendered)
-                self._turn_wrote = True
+                self._write_assistant(rendered)
         elif isinstance(event, ModelRequestFinished):
             rendered = self._markdown.flush()
             if rendered:
-                self._write(rendered)
-                self._turn_wrote = True
+                self._write_assistant(rendered)
             self._ensure_newline()
             self._write(
                 self._style(
@@ -113,13 +116,108 @@ class TerminalRenderer:
                 + self._markdown.flush()
             )
             if rendered:
-                self._write(rendered)
-                self._turn_wrote = True
+                self._write_assistant(rendered)
 
         if response_text:
             self._ensure_blank_line()
         else:
             self._ensure_newline()
+
+    def render_history(
+        self,
+        messages: Sequence[dict],
+        *,
+        prompt: str,
+    ) -> None:
+        """按正常对话的展示格式只读回放历史消息。"""
+        if not self._interactive:
+            return
+        index = 0
+        while index < len(messages):
+            message = messages[index]
+            role = message.get("role")
+            if role == "user":
+                content = message.get("content")
+                if isinstance(content, str):
+                    self._write(f"{prompt}{content}\n")
+                index += 1
+                continue
+            if role != "assistant":
+                index += 1
+                continue
+
+            tool_calls = message.get("tool_calls")
+            results: dict[str, object] = {}
+            next_index = index + 1
+            while (
+                next_index < len(messages)
+                and messages[next_index].get("role") == "tool"
+            ):
+                call_id = messages[next_index].get("tool_call_id")
+                if isinstance(call_id, str):
+                    results[call_id] = messages[next_index].get("content")
+                next_index += 1
+
+            content = message.get("content")
+            has_calls = isinstance(tool_calls, list) and bool(tool_calls)
+            if isinstance(content, str) and content.strip():
+                markdown = StreamingMarkdownRenderer(color=self._color)
+                rendered = markdown.feed(content) + markdown.flush()
+                self._assistant_prefix_pending = True
+                self._write_assistant(rendered)
+                self._ensure_newline()
+                if not has_calls:
+                    self._ensure_blank_line()
+
+            if has_calls:
+                for call_index, raw_call in enumerate(tool_calls):
+                    if not isinstance(raw_call, dict):
+                        continue
+                    call_id = raw_call.get("id")
+                    if not isinstance(call_id, str) or not call_id:
+                        call_id = f"call_{call_index}"
+                    function = raw_call.get("function")
+                    name = ""
+                    arguments: dict = {}
+                    if isinstance(function, dict):
+                        raw_name = function.get("name")
+                        if isinstance(raw_name, str):
+                            name = raw_name
+                        raw_arguments = function.get("arguments")
+                        if isinstance(raw_arguments, str) and raw_arguments:
+                            try:
+                                parsed = json.loads(raw_arguments)
+                            except (json.JSONDecodeError, TypeError):
+                                parsed = None
+                            if isinstance(parsed, dict):
+                                arguments = parsed
+                    self._ensure_newline()
+                    args = _format_args(arguments)
+                    header = f"● {name}({args})"
+                    self._write(self._style(header, TOOL_HEADER_COLOR) + "\n")
+                    if call_id in results:
+                        result = _parse_tool_result_content(results[call_id])
+                        lines = _format_tool_result_data(
+                            name,
+                            arguments,
+                            result,
+                            color=self._color,
+                            duration_seconds=None,
+                            historical=True,
+                        )
+                        self._write("\n".join(lines) + "\n")
+            index = next_index
+
+    def _write_assistant(self, rendered: str) -> None:
+        if not rendered:
+            return
+        if self._assistant_prefix_pending and rendered.strip():
+            prefix = self._style("● ", TOOL_HEADER_COLOR)
+            self._write(prefix + rendered)
+            self._assistant_prefix_pending = False
+        else:
+            self._write(rendered)
+        self._turn_wrote = True
 
     def abort_turn(self) -> None:
         if not self._interactive:
@@ -184,19 +282,42 @@ def _format_tool_result(
     *,
     color: bool = False,
 ) -> list[str]:
-    result = event.result
-    duration = f"{event.duration_seconds:.2f}s"
+    return _format_tool_result_data(
+        event.name,
+        event.arguments,
+        event.result,
+        color=color,
+        duration_seconds=event.duration_seconds,
+        historical=False,
+    )
+
+
+def _format_tool_result_data(
+    name: str,
+    arguments: object,
+    result: ToolResult,
+    *,
+    color: bool = False,
+    duration_seconds: float | None = None,
+    historical: bool = False,
+) -> list[str]:
+    duration = (
+        None
+        if duration_seconds is None
+        else f"{duration_seconds:.2f}s"
+    )
+    duration_suffix = f" ({duration})" if duration is not None else ""
     if not result.ok:
         error = result.error or "工具执行失败"
         return [
             _style(
-                f"{TOOL_RESULT_PREFIX}✗ {error} ({duration})",
+                f"{TOOL_RESULT_PREFIX}✗ {error}{duration_suffix}",
                 RED,
                 color,
             )
         ]
 
-    diff_info = _diff_info(event)
+    diff_info = _diff_info(name, arguments, result)
     if diff_info is not None:
         path = str(diff_info.get("path") or "")
         before = diff_info.get("before")
@@ -208,19 +329,20 @@ def _format_tool_result(
         elif not isinstance(after, str):
             after = str(after)
         added, removed, diff_lines = _build_diff(before, after)
-        if event.name == "write_file":
-            action = "已创建" if before is None else "已更新"
+        if name == "write_file":
+            if historical and result.metadata is None:
+                action = "已写入"
+            else:
+                action = "已创建" if before is None else "已更新"
         else:
             action = "已修改"
+        count_text = f"(+{added} -{removed}"
+        if duration is not None:
+            count_text += f", {duration}"
+        count_text += ")"
+        summary = f"{action} {path} {count_text}"
         if result.truncated:
-            summary = (
-                f"{action} {path} (+{added} -{removed})"
-                f"（结果已截断） ({duration})"
-            )
-        else:
-            summary = (
-                f"{action} {path} (+{added} -{removed}, {duration})"
-            )
+            summary += "（结果已截断）"
         lines = [f"{TOOL_RESULT_PREFIX}{summary}"]
         for line in diff_lines[:DIFF_MAX_LINES]:
             if line.startswith("+"):
@@ -236,10 +358,10 @@ def _format_tool_result(
             lines.append(f"{DETAIL_PREFIX}… +{remaining} lines")
         return lines
 
-    summary, details = _summarize_success(event.name, result.data)
+    summary, details = _summarize_success(name, result.data)
     if result.truncated:
         summary += "（结果已截断）"
-    lines = [f"{TOOL_RESULT_PREFIX}{summary} ({duration})"]
+    lines = [f"{TOOL_RESULT_PREFIX}{summary}{duration_suffix}"]
     for detail in details[:RESULT_MAX_LINES]:
         lines.append(f"{DETAIL_PREFIX}{detail}")
     if len(details) > RESULT_MAX_LINES:
@@ -248,16 +370,20 @@ def _format_tool_result(
     return lines
 
 
-def _diff_info(event: ToolCallFinished) -> dict | None:
-    if event.name not in {"write_file", "edit_file"}:
+def _diff_info(
+    name: str,
+    arguments: object,
+    result: ToolResult,
+) -> dict | None:
+    if name not in {"write_file", "edit_file"}:
         return None
-    metadata = event.result.metadata
+    metadata = result.metadata
     if isinstance(metadata, dict):
         diff = metadata.get("diff")
         if isinstance(diff, dict):
             return diff
-    args = event.arguments if isinstance(event.arguments, dict) else {}
-    if event.name == "edit_file":
+    args = arguments if isinstance(arguments, dict) else {}
+    if name == "edit_file":
         old_text = args.get("old_text")
         new_text = args.get("new_text")
         if isinstance(old_text, str) and isinstance(new_text, str):
@@ -275,6 +401,25 @@ def _diff_info(event: ToolCallFinished) -> dict | None:
             "after": content,
         }
     return None
+
+
+def _parse_tool_result_content(content: object) -> ToolResult:
+    if not isinstance(content, str):
+        return ToolResult.failure("工具结果格式无效")
+    truncated = False
+    if content.endswith(TRUNCATE_MARKER):
+        truncated = True
+        content = content[: -len(TRUNCATE_MARKER)]
+    if content.startswith("错误: "):
+        return ToolResult.failure(
+            content[len("错误: ") :],
+            truncated=truncated,
+        )
+    try:
+        data = json.loads(content)
+    except (json.JSONDecodeError, TypeError):
+        data = content
+    return ToolResult.success(data, truncated=truncated)
 
 
 def _build_diff(

@@ -48,12 +48,15 @@ def test_table_rendering_aligns_display_width():
     )
 
     lines = output.splitlines()
-    assert len(lines) == 5
-    assert lines[0] == "名称 │ Value"
-    assert "─┼─" in lines[1]
-    assert lines[2] == "中文 │ 1"
-    assert lines[3] == "a    │ 22"
-    assert lines[4] == ""
+    assert lines == [
+        "┌──────┬───────┐",
+        "│ 名称 │ Value │",
+        "├──────┼───────┤",
+        "│ 中文 │ 1     │",
+        "│ a    │ 22    │",
+        "└──────┴───────┘",
+        "",
+    ]
 
 
 def test_table_buffered_until_block_ends_during_streaming():

@@ -18,7 +18,12 @@ from helloagent.config import ConfigError, Settings
 from helloagent.events import ModelRequestFinished, ModelRequestStarted, TextDelta
 import helloagent.session as session_module
 from helloagent.llm import LLMError, ModelReply, ToolCall
-from helloagent.session import CompactionState, SessionError, SessionStore
+from helloagent.session import (
+    CompactionState,
+    SessionData,
+    SessionError,
+    SessionStore,
+)
 from helloagent.types import AgentResponse
 from tools.workspace_tools import register_workspace_tools
 
@@ -130,6 +135,8 @@ def test_interactive_terminal_renders_stream_events_and_markdown(monkeypatch):
     assert "标题" in text
     assert "正文" in text
     assert "**" not in text
+    assert "● 标题" in text
+    assert "─" in raw
     assert "✻ 模型响应 (0.12s)" in text
     assert text.count("标题") == 1
 
@@ -143,7 +150,7 @@ def test_interactive_terminal_honors_no_color(monkeypatch):
     )
 
     assert code == 0
-    assert "\x1b[" not in raw
+    assert not re.search(r"\x1b\[[0-9;]*m", raw)
     assert "… 正在请求模型" in raw
     assert "标题" in raw
     assert "✻ 模型响应 (0.12s)" in raw
@@ -177,6 +184,82 @@ def test_interactive_cancel_after_waiting_event_closes_output(monkeypatch):
     assert code == 0
     assert "… 正在请求模型" in raw
     assert "已取消当前请求。" in raw
+
+
+def test_interactive_startup_header_matches_claude_layout(monkeypatch):
+    tty_out = FakeTTY()
+    monkeypatch.setenv("TERM", "xterm")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    settings = Settings(
+        api_key="k",
+        model="deepseek-flash",
+        workspace_root=Path.home(),
+    )
+
+    cli_main._print_startup_header(settings, "session-1", output=tty_out)
+
+    raw = tty_out.getvalue()
+    assert "\x1b[" in raw
+    text = re.sub(r"\x1b\[[0-9;]*m", "", raw)
+    assert "╭──────╮" in text
+    assert "│  HA  │" in text
+    assert "╰──────╯" in text
+    assert f"HelloAgent v{cli_main.__version__}" in text
+    assert "deepseek-flash · 会话: session-1" in text
+    assert "~" in text
+
+
+def test_resumed_transcript_interactive_renders_markdown_and_tools(monkeypatch):
+    tty_out = FakeTTY()
+    monkeypatch.setenv("TERM", "xterm")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    messages = [
+        {"role": "user", "content": "读取 a.txt"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "type": "function",
+                    "function": {
+                        "name": "read_file",
+                        "arguments": json.dumps({"path": "a.txt"}),
+                    },
+                }
+            ],
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "c1",
+            "content": json.dumps(
+                {
+                    "path": "a.txt",
+                    "start_line": 1,
+                    "end_line": 1,
+                    "total_lines": 1,
+                    "has_more": False,
+                    "content": "hi",
+                    "lines": [{"line": 1, "text": "hi"}],
+                }
+            ),
+        },
+        {"role": "assistant", "content": "结果：**hi**"},
+    ]
+
+    cli_main._print_resumed_transcript(
+        SessionData(messages=messages),
+        output=tty_out,
+    )
+
+    raw = tty_out.getvalue()
+    text = re.sub(r"\x1b\[[0-9;]*m", "", raw)
+    assert "\x1b[" in raw
+    assert "❯ 读取 a.txt\n" in text
+    assert '● read_file(path="a.txt")\n' in text
+    assert "  ⎿ 已读取 a.txt（第 1-1 行，共 1 行）\n" in text
+    assert "● 结果：hi" in text
+    assert "**" not in text
 
 
 def test_blank_lines_ignored_and_exit():
@@ -285,9 +368,11 @@ def test_tty_prompt_uses_color_and_clears_blank_input(monkeypatch):
     monkeypatch.setattr("builtins.input", fake_input)
 
     assert cli_main.run_chat(FakeAgent([])) == 0
-    assert prompts[0].startswith("\033[")
-    assert "› " in prompts[0]
-    assert "\x1b[1A\r\x1b[2K" in tty_out.getvalue()
+    assert len(prompts) == 2
+    assert all(prompt.startswith("\x1b[") and "❯ " in prompt for prompt in prompts)
+    output = tty_out.getvalue()
+    assert "\x1b[1A\r\x1b[2K" in output
+    assert output.count("─" * 20) >= 2
 
 
 def test_no_color_keeps_plain_prompt(monkeypatch):
@@ -304,7 +389,10 @@ def test_no_color_keeps_plain_prompt(monkeypatch):
     monkeypatch.setattr("builtins.input", fake_input)
 
     assert cli_main.run_chat(FakeAgent([])) == 0
-    assert prompts == ["› "]
+    assert prompts == ["❯ "]
+    output = tty_out.getvalue()
+    assert not re.search(r"\x1b\[[0-9;]*m", output)
+    assert "─" in output
 
 
 def test_default_terminal_input_passes_prompt_to_input(monkeypatch, capsys):
@@ -386,7 +474,7 @@ raise SystemExit(run_chat(FakeAgent()))
         return marker in output
 
     try:
-        assert read_until("› ".encode("utf-8"), timeout=15.0)
+        assert read_until("❯ ".encode("utf-8"), timeout=15.0)
         os.write(master, b"abc\x1b[D\x1b[DX\n")
         assert read_until(b"MESSAGE='aXbc'", timeout=15.0)
         os.write(master, b"exit\n")

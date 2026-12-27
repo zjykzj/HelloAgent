@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Rendered resumed transcript**: interactive terminals now replay saved history with the same Markdown assistant rendering and read-only tool call/result blocks as live turns; non-TTY output stays plain text and no historical timing or approval data is fabricated.
+- **Claude Code-style terminal layout**: interactive sessions show a three-line startup banner with a HelloAgent `HA` icon, a `❯` prompt frame with upper/lower horizontal rules, `●` assistant response bullets, and boxed Markdown tables.
+
 ## [3.2.0] - 2026-12-27
 
 ### Added

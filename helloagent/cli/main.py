@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 import sys
 import uuid
+from pathlib import Path
 from typing import Callable, Sequence, TextIO
 
 try:
@@ -11,14 +13,19 @@ try:
 except ImportError:  # pragma: no cover - platform-dependent
     _readline = None
 
+from helloagent import __version__
 from helloagent.agent import Agent, AgentError
 from helloagent.cli.renderer import TerminalRenderer
 from helloagent.cli.terminal_approver import TerminalApprover
 from helloagent.cli.terminal_style import (
     BOLD,
+    BRAND_COLOR,
     CLEAR_LINE,
     COLOR_PROMPT,
+    COLOR_RICH_PROMPT,
+    DIM,
     PROMPT,
+    RICH_PROMPT,
     WARNING_COLOR,
     is_tty,
     style,
@@ -38,10 +45,28 @@ from helloagent.session import (
 )
 from helloagent.startup import build_agent
 
-def _prompt_for(out: TextIO, terminal_input: bool) -> str:
+def _prompt_for(
+    out: TextIO,
+    terminal_input: bool,
+    *,
+    rich: bool = False,
+) -> str:
+    prompt = RICH_PROMPT if rich else PROMPT
     if terminal_input and _readline is not None and supports_color(out):
-        return COLOR_PROMPT
-    return PROMPT
+        return COLOR_RICH_PROMPT if rich else COLOR_PROMPT
+    return prompt
+
+
+def _display_workspace(workspace_root: Path) -> str:
+    root = Path(workspace_root)
+    try:
+        home = Path.home()
+        relative = root.resolve().relative_to(home.resolve())
+    except (ValueError, OSError):
+        return str(root)
+    if str(relative) == ".":
+        return "~"
+    return f"~/{relative.as_posix()}"
 
 
 def _print_startup_header(
@@ -52,11 +77,26 @@ def _print_startup_header(
 ) -> None:
     out = sys.stdout if output is None else output
     suffix = f" · 会话: {session_id}" if session_id is not None else ""
-    name = style("HelloAgent", BOLD, out)
-    out.write(
-        f"{name} · {settings.model} · "
-        f"{settings.workspace_root}{suffix}\n\n"
-    )
+    if is_tty(out):
+        session_text = (
+            f"会话: {session_id}"
+            if session_id is not None
+            else "临时会话"
+        )
+        logo_one = style("  ╭──────╮", BRAND_COLOR, out)
+        logo_two = style("  │  HA  │", BRAND_COLOR, out)
+        logo_three = style("  ╰──────╯", BRAND_COLOR, out)
+        out.write(
+            f"{logo_one}   HelloAgent v{__version__}\n"
+            f"{logo_two}   {settings.model} · {session_text}\n"
+            f"{logo_three}   {_display_workspace(settings.workspace_root)}\n\n\n"
+        )
+    else:
+        name = style("HelloAgent", BOLD, out)
+        out.write(
+            f"{name} · {settings.model} · "
+            f"{settings.workspace_root}{suffix}\n\n"
+        )
     out.flush()
 
 
@@ -66,6 +106,18 @@ def _print_resumed_transcript(
     output: TextIO | None = None,
 ) -> None:
     out = sys.stdout if output is None else output
+    if is_tty(out):
+        renderer = TerminalRenderer(
+            out,
+            interactive=True,
+            color=supports_color(out),
+        )
+        renderer.render_history(
+            session_data.messages,
+            prompt=_prompt_for(out, True, rich=True),
+        )
+        out.flush()
+        return
     rendered = render_session_transcript(
         session_data.messages,
         prompt=_prompt_for(out, True),
@@ -250,9 +302,10 @@ def _select_session(
 _HELP_TEXT = """可用命令:
   /help      显示本帮助
   /status    显示当前会话与上下文用量
-  /compact   手动压缩当前上下文（/compact <指令> 可附加压缩关注点）
+  /compact   手动压缩当前上下文（/compact <指令> 可附加关注点）
   /exit      退出
   /quit      退出
+
 输入 exit 或 quit 也可以退出。
 """
 
@@ -272,12 +325,25 @@ def run_chat(
     err = sys.stderr if error is None else error
     terminal_input = input_fn is None and output is None
     tty_terminal = terminal_input and is_tty(out)
-    prompt = _prompt_for(out, terminal_input)
+    prompt = _prompt_for(out, terminal_input, rich=tty_terminal)
     renderer = TerminalRenderer(
         out,
         interactive=tty_terminal,
         color=supports_color(out) if tty_terminal else False,
     )
+    def write_rule() -> str:
+        width = max(20, shutil.get_terminal_size((80, 24)).columns)
+        return style("─" * width, DIM, out)
+
+    def draw_prompt_frame() -> None:
+        if not tty_terminal:
+            return
+        rule = write_rule()
+        out.write(rule + "\n")
+        out.write("\n")
+        out.write(rule + "\n")
+        out.write("\x1b[2A\r")
+        out.flush()
 
     def read_line() -> str:
         if terminal_input:
@@ -297,8 +363,11 @@ def run_chat(
             err.write(f"会话保存错误: {exc}\n")
             err.flush()
 
+    need_frame = tty_terminal
     try:
         while True:
+            if tty_terminal and need_frame:
+                draw_prompt_frame()
             try:
                 line = read_line()
             except (EOFError, KeyboardInterrupt):
@@ -311,7 +380,12 @@ def run_chat(
                 if tty_terminal:
                     out.write(CLEAR_LINE)
                     out.flush()
+                    need_frame = False
                 continue
+            if tty_terminal:
+                out.write("\n")
+                out.flush()
+                need_frame = True
             if message.lower() in {"exit", "quit"}:
                 out.write("\n")
                 out.flush()
@@ -325,6 +399,8 @@ def run_chat(
                     return 0
                 if command == "/help":
                     out.write(_HELP_TEXT)
+                    if tty_terminal:
+                        out.write("\n")
                     out.flush()
                     continue
                 if command == "/status":
@@ -333,6 +409,8 @@ def run_chat(
                         if status_text:
                             out.write(status_text + "\n")
                     _display_context_usage(agent, out)
+                    if tty_terminal:
+                        out.write("\n")
                     out.flush()
                     continue
                 if message.split(maxsplit=1)[0].lower() == "/compact":
@@ -357,6 +435,8 @@ def run_chat(
                         continue
                     out.write("已压缩上下文。\n")
                     _display_context_usage(agent, out)
+                    if tty_terminal:
+                        out.write("\n")
                     out.flush()
                     save_current()
                     continue

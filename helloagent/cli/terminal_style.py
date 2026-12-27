@@ -5,13 +5,16 @@ import os
 from typing import TextIO
 
 PROMPT = "› "
+RICH_PROMPT = "❯ "
 COLOR_PROMPT = f"\033[1;36m{PROMPT}\033[0m"
+COLOR_RICH_PROMPT = f"\033[1;36m{RICH_PROMPT}\033[0m"
 CLEAR_LINE = "\x1b[1A\r\x1b[2K"
 BOLD = "\033[1m"
 DIM = "\033[2m"
 CYAN = "\033[36m"
 GREEN = "\033[32m"
 RED = "\033[31m"
+BRAND_COLOR = "\033[38;5;208m"
 TOOL_HEADER_COLOR = "\033[1;36m"
 CONFIRM_COLOR = "\033[1;33m"
 WARNING_COLOR = "\033[1;33m"

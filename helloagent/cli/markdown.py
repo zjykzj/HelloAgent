@@ -162,16 +162,17 @@ class StreamingMarkdownRenderer:
                 styled = self._render_inline(raw)
                 if header_row:
                     styled = self._style(styled, BOLD)
-                if index < columns - 1:
-                    styled += " " * (widths[index] - _display_width(raw))
+                styled += " " * (widths[index] - _display_width(raw))
                 cells.append(styled)
-            return " │ ".join(cells) + "\n"
+            return "│ " + " │ ".join(cells) + " │\n"
 
-        outputs = [format_row(header, header_row=True)]
-        separator = "─┼─".join("─" * width for width in widths)
-        outputs.append(self._style(separator, DIM) + "\n")
+        top = "┌" + "┬".join("─" * (width + 2) for width in widths) + "┐\n"
+        middle = "├" + "┼".join("─" * (width + 2) for width in widths) + "┤\n"
+        bottom = "└" + "┴".join("─" * (width + 2) for width in widths) + "┘\n"
+        outputs = [top, format_row(header, header_row=True), middle]
         for row in data_rows:
             outputs.append(format_row(row))
+        outputs.append(bottom)
         return "".join(outputs)
 
     def _style(self, text: str, code: str) -> str:
