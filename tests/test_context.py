@@ -107,6 +107,64 @@ def test_over_budget_summarizes_old_turn_and_keeps_latest():
     assert messages == [*_old_turn("old answer " + "x" * 120), _user("latest")]
 
 
+def _view_estimate(system_prompt, messages):
+    return estimate_payload_tokens(
+        [{"role": "system", "content": system_prompt}, *messages], []
+    )
+
+
+def test_auto_compaction_triggers_at_eighty_percent_threshold():
+    summarizer = FakeSummarizer(result="S")
+    messages = [*_old_turn("old answer " + "x" * 120), _user("latest")]
+    base = _view_estimate("sys", messages)
+    max_tokens = (base * 100) // 85
+    manager = ContextManager(max_tokens=max_tokens, summarizer=summarizer)
+
+    result = manager.build(system_prompt="sys", messages=messages)
+
+    assert summarizer.calls
+    assert manager.compaction is not None
+    assert manager.last_usage is not None
+    assert manager.last_usage.compacted is True
+    assert manager.last_usage.fallback is False
+    assert manager.last_usage.used_tokens * 100 < max_tokens * 80
+    assert result[1:] == [_user("latest")]
+
+
+def test_auto_compaction_not_triggered_below_eighty_percent():
+    summarizer = FakeSummarizer(result="S")
+    messages = [*_old_turn("old answer " + "x" * 120), _user("latest")]
+    base = _view_estimate("sys", messages)
+    max_tokens = (base * 100) // 70
+    manager = ContextManager(max_tokens=max_tokens, summarizer=summarizer)
+
+    result = manager.build(system_prompt="sys", messages=messages)
+
+    assert summarizer.calls == []
+    assert manager.compaction is None
+    assert manager.last_usage is not None
+    assert manager.last_usage.compacted is False
+    assert manager.last_usage.fallback is False
+    assert result[1:] == messages
+
+
+def test_summary_failure_between_warning_and_budget_keeps_view():
+    summarizer = FakeSummarizer(error=RuntimeError("down"))
+    messages = [*_old_turn("old answer " + "x" * 120), _user("latest")]
+    base = _view_estimate("sys", messages)
+    max_tokens = (base * 100) // 85
+    manager = ContextManager(max_tokens=max_tokens, summarizer=summarizer)
+
+    result = manager.build(system_prompt="sys", messages=messages)
+
+    assert len(summarizer.calls) == 1
+    assert manager.compaction is None
+    assert manager.last_usage is not None
+    assert manager.last_usage.compacted is False
+    assert manager.last_usage.fallback is False
+    assert result == [{"role": "system", "content": "sys"}, *messages]
+
+
 def test_tools_are_included_in_budget_estimate():
     summarizer = FakeSummarizer(result="s")
     manager = ContextManager(max_tokens=130, summarizer=summarizer)

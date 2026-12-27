@@ -1,6 +1,6 @@
 # Session & Context Contract：会话文件 / 会话存储 / 上下文视图 / 摘要器
 
-> **Version:** v4.2 | **Last Updated:** 2026-12-27
+> **Version:** v4.3 | **Last Updated:** 2026-12-27
 
 ## 1. 目的
 
@@ -155,6 +155,7 @@ class SessionData:
 ```python
 DEFAULT_CONTEXT_TOKENS = 32000
 WARNING_PERCENT = 80
+AUTO_COMPACT_PERCENT = WARNING_PERCENT
 
 
 def estimate_text_tokens(text: str) -> int: ...
@@ -235,12 +236,12 @@ class ContextManager:
 ### 预算与压缩规则
 
 1. 预算按将发送的模型消息（含系统消息）与工具说明的估算 token 数计算；
-2. 估算未超预算时：系统消息内容为原始 `system_prompt`，后接全部消息副本；
+2. 估算未达到自动压缩触发阈值（`estimate * 100 >= max_tokens * AUTO_COMPACT_PERCENT`，`AUTO_COMPACT_PERCENT = 80`）时：系统消息内容为原始 `system_prompt`，后接全部消息副本；
 3. 存在 `compaction` 时，模型上下文视图 = 系统指令（含 `compaction.summary`）+ `messages[covered_message_count:]`；完整 `messages` 不变；
-4. 估算未超预算时不新增压缩；超预算且存在摘要器时，仅对当前剩余消息中较早的**完整轮次**做增量摘要（把已有摘要与新轮次合并），成功后更新 `compaction` 检查点并返回视图；不拆分工具调用与结果；
-5. 摘要器为 `None`、抛出异常、返回空字符串或非字符串时，不提交新的检查点，改为确定性的只读兜底裁剪（丢弃最旧完整轮次/当前轮次较早工具组，保留最新用户消息与最新工具调用组），并在系统消息中追加：
-   `更早的对话因长度限制已省略。`；
-6. 所有较早轮次已摘要但当前轮次仍超预算时，提交已成功生成的检查点，并对当前轮次做只读兜底裁剪；
+4. 达到触发阈值且存在摘要器时，仅对当前剩余消息中较早的**完整轮次**做增量摘要（把已有摘要与新轮次合并），每次成功后检查是否低于触发阈值；低于时更新 `compaction` 检查点并返回视图；所有较早轮次已摘要且当前轮次不超过硬预算 `max_tokens` 时也提交检查点并返回；不拆分工具调用与结果；
+5. 摘要器为 `None`、抛出异常、返回空字符串或非字符串时，不提交新的检查点：若基准视图超过硬预算 `max_tokens` 则改为确定性的只读兜底裁剪（丢弃最旧完整轮次/当前轮次较早工具组，保留最新用户消息与最新工具调用组），并在系统消息中追加：
+   `更早的对话因长度限制已省略。`；若未超过硬预算则返回原视图（`compacted=False, fallback=False`）；
+6. 所有较早轮次已摘要但当前轮次仍超过硬预算时，提交已成功生成的检查点，并对当前轮次做只读兜底裁剪；
 7. 摘要生成与兜底裁剪均不得向模型发送不合法的消息序列；最新用户消息与最近工具调用组必须保留；
 8. 摘要请求通过摘要器接口发送，消息中不携带工具说明；`LLMSummarizer` 负责以空工具列表调用模型客户端并返回文字；摘要请求本身过长时按 `max_tokens` 估算分批摘要；
 9. `compact(messages, *, instructions=None)` 为手动压缩入口：把已有摘要与 `messages[covered:]` 合并生成新摘要，设置 `covered_message_count=len(messages)` 并返回/保存新 `CompactionState`，不修改完整消息；可选 `instructions`（字符串，去除首尾空白后非空时作为压缩关注点写入摘要请求的 `压缩要求` 部分；非字符串抛 `ValueError`）；没有可压缩内容、摘要器缺失或摘要失败时抛出 `CompactionError`，已有检查点保持不变；

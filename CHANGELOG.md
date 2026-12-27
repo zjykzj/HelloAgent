@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Context usage display**: context usage now formats token counts with thousands separators and rounds percentages, with CLI warning text and documentation aligned.
 - **Status actual token usage**: `/status` shows the latest actual prompt-token count when the model response provides it.
 - **Atomic workspace writes**: `write_file` and `edit_file` write through a same-directory temp file and atomic replace, preserving existing content on failure.
+- **Earlier auto-compaction**: automatic compaction now triggers at 80% of the context budget, stops once usage drops below the threshold, and keeps the original view when summarization fails below the hard budget.
 
 ## [3.0.0] - 2026-12-27
 

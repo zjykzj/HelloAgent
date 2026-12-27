@@ -115,7 +115,7 @@ def _display_context_usage(agent: Agent, out: TextIO) -> None:
     )
     if max_tokens > 0 and used_tokens * 100 >= max_tokens * WARNING_PERCENT:
         warning = (
-            f"⚠ 上下文已使用 {percent}%；可输入 /compact 手动压缩，超过上限将自动压缩。"
+            f"⚠ 上下文已使用 {percent}%；可输入 /compact 手动压缩，接近上限时会自动整理上下文。"
         )
         out.write(style(warning, WARNING_COLOR, out) + "\n")
     out.flush()

@@ -142,7 +142,7 @@ python -m helloagent [--workspace DIR]
   - `compacted=True, fallback=False` 时追加 `（本轮已自动压缩）`；
   - `fallback=True` 时追加 `（摘要失败，已按组裁剪）`；
   - 当估算用量达到阈值的 80% 及以上（`used_tokens * 100 >= max_tokens * 80`）时，再输出警告行：
-    `⚠ 上下文已使用 <percent>%；可输入 /compact 手动压缩，超过上限将自动压缩。`
+    `⚠ 上下文已使用 <percent>%；可输入 /compact 手动压缩，接近上限时会自动整理上下文。`
     （输出流满足 TTY、未设置 `NO_COLOR` 且 `TERM` 不是 `dumb` 时可使用 ANSI 样式，纯文本内容不变）
   - 尚未产生上下文用量时不输出；用量为近似 token 估算值；
 - 确认提示输出到与普通输出相同的输出流（默认标准输出），与最终回复区分。

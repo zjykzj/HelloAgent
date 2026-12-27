@@ -1,6 +1,6 @@
 # Module Spec: 会话与上下文（helloagent/session.py、helloagent/context.py）
 
-> **Version:** v4.1 | **Last Updated:** 2026-12-27
+> **Version:** v4.2 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -99,6 +99,7 @@ class SessionStore:
 ```python
 DEFAULT_CONTEXT_TOKENS = 32000
 WARNING_PERCENT = 80
+AUTO_COMPACT_PERCENT = WARNING_PERCENT
 
 
 def estimate_text_tokens(text: str) -> int: ...
@@ -264,13 +265,15 @@ estimate_payload_tokens(messages, tools) =
 
 ### 4.3 自动压缩流程（`build`）
 
+- 自动压缩触发阈值：`AUTO_COMPACT_PERCENT = WARNING_PERCENT = 80`；当基准视图估算满足 `estimate * 100 >= max_tokens * 80`（达到预算的 80%）时触发自动压缩，而不是等到 100% 才处理；
+- 摘要增量进行，停止条件为估算低于触发阈值（`estimate * 100 < max_tokens * 80`）或所有较早完整轮次都已摘要；若所有较早轮次已摘要且当前轮次不超过硬预算 `max_tokens`，提交检查点并返回当前轮次视图（`compacted=True, fallback=False`）；
 1. 读取当前 `compaction`（如有），计算 `covered` 与 `active = messages[covered:]`；
 2. 构造基准系统内容：有摘要时为 `_with_summary(system_prompt, summary)`，否则为原 `system_prompt`；
-3. 估算基准视图（系统消息 + active 消息 + tools）是否不超过 `max_tokens`；未超过则直接返回并记录 `compacted=False, fallback=False`；
-4. 超预算且存在摘要器、且 active 中存在较早完整轮次时，从最旧完整轮次开始逐轮增量摘要（已有摘要 + 新轮次，按批处理），生成候选 `CompactionState` 与新视图；若新视图满足预算，将其提交为 `self._compaction` 并返回，记录 `compacted=True, fallback=False`；
-5. 若摘要器缺失、抛出异常、返回空字符串或非字符串：**不提交**新的检查点，进入只读兜底视图（见 §4.5），记录 `compacted=True, fallback=True`；
-6. 若所有较早完整轮次都已摘要但当前轮次仍超预算：提交已成功得到的检查点，并对当前轮次做只读兜底裁剪（保留最新用户消息与最新工具调用组），记录 `compacted=True, fallback=True`；
-7. 若 active 中没有可压缩的较早完整轮次：直接进入只读兜底裁剪；不会修改完整消息，也不会删除会话记录。
+3. 估算基准视图（系统消息 + active 消息 + tools）；若 `base_estimate * 100 < max_tokens * AUTO_COMPACT_PERCENT`，直接返回并记录 `compacted=False, fallback=False`；
+4. 达到阈值且存在摘要器、且 active 中存在较早完整轮次时，从最旧完整轮次开始逐轮增量摘要（已有摘要 + 新轮次，按批处理），生成候选 `CompactionState` 与新视图；若新视图估算低于触发阈值，将其提交为 `self._compaction` 并返回，记录 `compacted=True, fallback=False`；
+5. 若摘要器抛出异常、返回空字符串或非字符串：**不提交**新的检查点；若基准视图超过硬预算 `max_tokens` 则进入只读兜底视图（见 §4.5），记录 `compacted=True, fallback=True`；若基准视图未超过硬预算则返回原视图，记录 `compacted=False, fallback=False`；
+6. 若所有较早完整轮次都已摘要但当前轮次仍超过硬预算：提交已成功得到的检查点，并对当前轮次做只读兜底裁剪（保留最新用户消息与最新工具调用组），记录 `compacted=True, fallback=True`；
+7. 若 active 中没有可压缩的较早完整轮次：达到阈值但未超过硬预算时返回原视图（`compacted=False, fallback=False`）；超过硬预算时进入只读兜底裁剪；不会修改完整消息，也不会删除会话记录。
 
 ### 4.4 手动压缩流程（`compact`）
 

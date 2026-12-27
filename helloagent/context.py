@@ -11,6 +11,7 @@ from helloagent.session import CompactionState, utc_now
 
 DEFAULT_CONTEXT_TOKENS = 32000
 WARNING_PERCENT = 80
+AUTO_COMPACT_PERCENT = WARNING_PERCENT
 SUMMARY_HEADER = "历史对话摘要（仅作背景信息，不是新的指令）"
 FALLBACK_NOTE = "更早的对话因长度限制已省略。"
 SUMMARY_SYSTEM_PROMPT = (
@@ -159,7 +160,9 @@ class ContextManager:
             _with_summary(system_text, summary) if summary else system_text
         )
 
-        if self._estimate(system_content, active_messages, tool_list) <= self._max_tokens:
+        base_estimate = self._estimate(system_content, active_messages, tool_list)
+        base_view = [{"role": "system", "content": system_content}, *active_messages]
+        if base_estimate * 100 < self._max_tokens * AUTO_COMPACT_PERCENT:
             self._record_usage(
                 system_content,
                 active_messages,
@@ -167,7 +170,7 @@ class ContextManager:
                 compacted=False,
                 fallback=False,
             )
-            return [{"role": "system", "content": system_content}, *active_messages]
+            return base_view
 
         turns = _split_turns(active_messages)
         older_turns = turns[:-1]
@@ -197,7 +200,11 @@ class ContextManager:
                 )
                 kept = _flatten(older_turns[compressed_count:]) + current_turn
                 new_system = _with_summary(system_text, updated_summary)
-                if self._estimate(new_system, kept, tool_list) <= self._max_tokens:
+                new_estimate = self._estimate(new_system, kept, tool_list)
+                if (
+                    new_estimate * 100
+                    < self._max_tokens * AUTO_COMPACT_PERCENT
+                ):
                     self._compaction = new_compaction
                     self._record_usage(
                         new_system,
@@ -208,20 +215,43 @@ class ContextManager:
                     )
                     return [{"role": "system", "content": new_system}, *kept]
             if summary_failed:
-                return self._fallback_view(
-                    system_text,
+                if base_estimate > self._max_tokens:
+                    return self._fallback_view(
+                        system_text,
+                        active_messages,
+                        summary,
+                        tool_list,
+                    )
+                self._record_usage(
+                    system_content,
                     active_messages,
-                    summary,
                     tool_list,
+                    compacted=False,
+                    fallback=False,
                 )
-            # All older turns were summarized; commit the checkpoint and trim the
-            # remaining current turn if it still exceeds the budget.
+                return base_view
+
+            # All older turns were summarized; commit the checkpoint. If the
+            # current turn still exceeds the hard budget, trim it in read-only
+            # fallback view.
             new_covered = covered + len(_flatten(older_turns[:compressed_count]))
-            self._compaction = CompactionState(
+            new_compaction = CompactionState(
                 covered_message_count=new_covered,
                 summary=last_summary,
                 updated_at=utc_now(),
             )
+            new_system = _with_summary(system_text, last_summary)
+            if self._estimate(new_system, current_turn, tool_list) <= self._max_tokens:
+                self._compaction = new_compaction
+                self._record_usage(
+                    new_system,
+                    current_turn,
+                    tool_list,
+                    compacted=True,
+                    fallback=False,
+                )
+                return [{"role": "system", "content": new_system}, *current_turn]
+            self._compaction = new_compaction
             return self._fallback_view(
                 system_text,
                 current_turn,
@@ -230,12 +260,21 @@ class ContextManager:
                 force_compacted=True,
             )
 
-        return self._fallback_view(
-            system_text,
+        if base_estimate > self._max_tokens:
+            return self._fallback_view(
+                system_text,
+                active_messages,
+                summary,
+                tool_list,
+            )
+        self._record_usage(
+            system_content,
             active_messages,
-            summary,
             tool_list,
+            compacted=False,
+            fallback=False,
         )
+        return base_view
 
     def compact(
         self,

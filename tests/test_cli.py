@@ -1485,7 +1485,7 @@ def test_run_chat_warns_near_context_threshold():
 
     text = out.getvalue()
     assert "上下文: ≈ 850 / 1,000 tokens (85%)" in text
-    assert "⚠ 上下文已使用 85%；可输入 /compact 手动压缩，超过上限将自动压缩。" in text
+    assert "⚠ 上下文已使用 85%；可输入 /compact 手动压缩，接近上限时会自动整理上下文。" in text
 
 
 def test_run_chat_warning_uses_color_on_tty(monkeypatch):
