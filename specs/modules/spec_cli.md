@@ -1,6 +1,6 @@
 # Module Spec：CLI 交互层（helloagent/cli/）
 
-> **Version:** v6.4 | **Last Updated:** 2026-12-27
+> **Version:** v6.5 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -120,16 +120,32 @@ python -m helloagent [--workspace DIR]
 
 ### 3.1.1 用户 shell mode（`!` 前缀）
 
-- 输入去除首尾空白后以 `!` 开头时进入用户 shell mode：去掉第一个 `!` 并去除首尾空白得到命令字符串；命令为空时向错误输出流输出 `错误: 命令不能为空` 并继续输入循环（不执行、不调用模型、不修改历史、不触发保存）；
+- 非交互/注入输入：输入去除首尾空白后以 `!` 开头时进入用户 shell mode：去掉第一个 `!` 并去除首尾空白得到命令字符串；命令为空时向错误输出流输出 `错误: 命令不能为空` 并继续输入循环（不执行、不调用模型、不修改历史、不触发保存）；
+- 交互 TTY（未注入 input/output、stdout 为 TTY 且 stdin 为 TTY）：使用轻量 raw/cbreak 行编辑器（不再依赖 GNU readline 的行编辑），维护输入模式 `prompt` / `bash`，行为对齐 Claude Code shell mode：
+  - 普通提示符为 `❯ `；在空输入框输入第一个 `!` 时不写入缓冲区，而是切换为 shell mode：提示符变为 `! ` 并使用洋红色（`bashBorder` 对应 ANSI magenta/加粗）；上下分隔线同步变为洋红色；底部显示 `! shell mode` 提示；
+  - shell mode 中输入普通文本（含粘贴的 `! command` 中 `!` 后的内容）进入命令缓冲区；再次输入 `!` 作为普通字符；空缓冲区时按 `Backspace`、`Esc` 或 `Ctrl+U` 返回普通 `prompt` 模式；空命令按回车不提交；提交非空命令后执行并自动回到 `prompt` 模式；
+  - 行编辑器支持可打印 UTF-8 字符、Backspace/Delete、左右方向键、Home/End、`Ctrl+U`、`Ctrl+W`、`Ctrl+D`(空输入 EOF)、`Ctrl+C` 与 `Ctrl+O`；进入交互会话时设置 cbreak 并在退出/异常时恢复终端属性；输入框按终端宽度绘制分隔线并定位光标；
+  - 交互输入框提示框不写入 transcript blocks；提交后清除当前提示框，用户普通输入以 `❯ <message>` 文本块写入 transcript，shell 输入以 `! <command>` header 写入 shell block；
 - 用户 shell mode 是用户显式发起的直接命令，不是模型工具调用：
   - 不经过模型，不弹出 `y/N` 确认，不写入模型工具调用/结果消息配对；
   - 通过 `Agent.run_user_shell(command)` 直接使用已注册 `Bash` 工具，共享同一会话 cwd、净化环境、默认超时、30000 字符输出上限、退出码语义与非沙箱边界；
   - 命令仍在非交互子进程中运行；`!` 不能指定超时或描述，按默认执行策略执行；
   - 若 Agent 不提供 `run_user_shell` / `chat_user_shell`，向错误输出流输出 `错误: 当前 Agent 不支持直接命令` 并继续输入循环；
-- 执行前在输出流写入 `! <command>`；执行完成后展示 Bash 结果块：
-  - 交互终端：写入 `! <command>` 后按 Bash 结果的 `  ⎿ <摘要>` / 详情规则展示（成功摘要/详情、失败 `✗`、截断与 `（结果已截断）`、退出码解释 `（无输出）` 等）；不显示耗时（不伪造历史耗时），颜色规则与实时工具块一致；
-  - 非交互/注入流：同样输出纯文本 `! <command>` 与 `  ⎿ ...` 结果块（无 ANSI），这是非交互模式对用户直接命令的明确例外；随后仍按纯文本输出来自模型自动回应的最终回复；
+- shell output block 展示：
+  - 输出内容取模型可见结果文本（成功 `data`，空输出显示退出码解释文本或 `（无输出）`；失败 `error`；`metadata["bash"]["truncated"]`/`result.truncated` 为真时首行追加 `（结果已截断）`）；不显示耗时；
+  - 第一行前缀 `  ⎿ `（失败为 `  ⎿ ✗ `，`color=True` 时红色），后续行前缀 4 个空格；
+  - **当前/最新 shell block 默认展开**：显示完整模型可见输出（受 Bash 工具 30000 字符上限约束），因此第一条 `!` 命令可直接看到全部输出行；
+  - **开始执行下一条 `!` 命令时**，上一条 shell block 转为历史 block 并按 Claude Code above-the-fold 规则折叠：
+    - 可用宽度 `max(终端列数 - 10, 10)`，按显示宽度对每行折行（中文宽字符按 2 列）；
+    - 默认显示前 3 行；若总行数恰好为 4 行，则显示全部 4 行、不显示 footer；
+    - 总行数超过 4 行时显示前 3 行，并追加 dim 样式 `    … +N lines (ctrl+o to expand)`（`N = 总行数 - 3`）；
+  - `Ctrl+O` 切换 transcript 展开状态：展开时所有 shell block 显示完整保存文本且不显示折叠 footer；再次 `Ctrl+O` 恢复默认（最新 block 展开、历史 block 折叠）；切换后重绘 transcript 并重绘当前输入提示框；
+  - 非交互/注入流：无交互折叠与 Ctrl+O，输出纯文本 `! <command>` 与展开的 `  ⎿ ...` 输出块（无 ANSI）；随后仍按纯文本输出来自模型自动回应的最终回复；
   - 命令失败、超时、启动失败或网关错误同样是普通结果显示，不崩溃；
+- 交互 transcript 重绘：
+  - 交互 TTY 维护 transcript blocks：`text` blocks（启动横幅/恢复历史、普通用户输入、模型事件与回复、斜杠命令输出、上下文提示等）与 `shell` blocks（命令与完整结果）；模型/命令输出先进入 pending 文本，下一次输入前提交为 text block；
+  - 新 shell block 开始时：先刷新 pending 文本、将旧 shell block 标记为历史，若此前有 shell block 则用 `\x1b[H\x1b[2J` 清屏并重绘所有 blocks（旧 shell 折叠、文本保留），再输出新 `! <command>` header；Ctrl+O 同样清屏重绘 blocks；
+  - `main` 在交互 TTY 下把启动横幅与恢复历史渲染到内存缓冲并作为 `initial_output` 传给 `run_chat`，纳入 transcript blocks；非交互路径保持直接输出；
 - 命令完成并展示后，自动调用 `Agent.chat_user_shell(command, result, on_event=renderer.on_event)` 触发一次模型响应：
   - 模型上下文包含 shell 上下文用户消息（标签格式见 `spec_session_context_contract.md`）；
   - 渲染模型事件/最终回复与普通模型回合相同，`renderer.start_turn()` 在展示 shell 结果块之后、模型请求之前调用；
@@ -285,6 +301,7 @@ def run_chat(
     error: TextIO | None = None,
     save_session: Callable[[list[dict], CompactionState | None], None] | None = None,
     status_provider: Callable[[], str] | None = None,
+    initial_output: str = "",
 ) -> int: ...
 
 
@@ -295,6 +312,7 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 - `run_chat` 根据输入/输出是否被注入和输出流是否为 TTY 创建 `TerminalRenderer`；调用 Agent 时传入 `on_event=renderer.on_event`；渲染器不得修改 Agent 返回的历史或错误语义；`TerminalRenderer.render_history(messages, *, prompt)` 供交互式恢复历史回放只读使用；
 - `save_session` 为可选的保存回调：接收 `agent.conversation_messages()` 返回的消息列表与 `agent.conversation_compaction()` 返回的压缩检查点；回调抛出 `SessionError` 时由 `run_chat` 输出 `会话保存错误: ...` 并继续；
 - `status_provider` 为可选状态文本提供者，供 `/status` 使用；
+- `initial_output` 为可选初始渲染文本（启动横幅与恢复历史），由 `main` 在交互 TTY 下捕获后传入并写入 transcript blocks；缺省为空字符串；非交互调用方保持直接输出；
 - `helloagent/cli/renderer.py` 的 `TerminalRenderer` 与 `helloagent/cli/markdown.py` 的流式 Markdown 渲染器应可独立测试；测试使用假输出流与显式 `interactive`/`color` 开关验证输出、截断、差异、Markdown、`NO_COLOR` 与非交互降级，不依赖真实终端或真实模型；
 - `main` 解析命令行参数、加载配置、选择并加载会话（含压缩检查点）、构建确认器与 Agent，然后调用 `run_chat`；
 - `helloagent/__main__.py` 调用 `main()` 并将返回值作为进程退出码。

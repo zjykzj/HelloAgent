@@ -121,7 +121,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 - **非交互执行与输出**：stdout/stderr 分别捕获、清洗并合并为纯文本回传模型；默认上限 `30000` 字符，超出附 `... [N lines truncated] ...`；成功且无输出使用 `(Bash completed with no output)`。
 - **超时与退出码**：超时终止整个进程组（SIGTERM → 宽限 → SIGKILL）并返回 `Command timed out after <seconds>s` 与部分输出；非零退出默认返回 `Exit code <N>` 与输出，搜索/比较/测试类命令的退出码 1 按特殊语义解释（`No matches found`、`Files differ`、`Condition is false` 等）。
 - **逐次确认**：提示展示操作摘要（`description` 或默认）与完整命令原文（不截断、不改写）；默认拒绝、可带拒绝反馈，不提供“不再询问”或会话级授权；命令输出与展示元数据不写入会话文件。
-- **用户 shell mode（`!`）**：输入 `! <命令>` 由用户直接执行本地命令（不经过模型工具调用，也不再弹额外 `y/N` 确认）；与 `Bash` 工具共享会话 cwd 与执行策略，展示 `! <命令>` 与 `⎿` 结果块，把命令和输出加入对话上下文并自动请求模型回应；随会话保存，恢复时只读回放。
+- **用户 shell mode（`!`）**：空输入框按 `!` 切换为 Claude Code 风格 shell mode（洋红色 `! ` 提示符、分隔线变色、`! shell mode` 提示；空输入按 `Backspace`/`Esc`/`Ctrl+U` 返回普通模式）；命令由用户直接执行（不经过模型工具调用与额外 `y/N` 确认），与 `Bash` 共享会话 cwd 与执行策略，展示 `! <命令>` 与 `⎿` 结果块并自动请求模型回应。当前 shell 输出完整展开；开始下一条 `!` 时上一条折叠为 above-the-fold（3 行 + `… +N lines (ctrl+o to expand)`，恰好 4 行不折叠），`Ctrl+O` 切换全部 shell block 展开/收起；随会话保存，恢复时只读回放。
 
 ### 🧠 会话与上下文
 

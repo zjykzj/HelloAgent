@@ -480,7 +480,18 @@ raise SystemExit(run_chat(FakeAgent()))
         os.write(master, b"abc\x1b[D\x1b[DX\n")
         assert read_until(b"MESSAGE='aXbc'", timeout=15.0)
         os.write(master, b"exit\n")
-        proc.wait(timeout=15)
+        deadline = time.time() + 15.0
+        while proc.poll() is None and time.time() < deadline:
+            ready, _, _ = select.select([master], [], [], 0.1)
+            if ready:
+                try:
+                    chunk = os.read(master, 4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                output += chunk
+        assert proc.poll() is not None
         text = output.decode("utf-8", "replace")
         assert "MESSAGE='aXbc'" in text
         assert "\x1b[D" not in text

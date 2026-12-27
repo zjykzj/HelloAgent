@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import difflib
 import json
+import shutil
+import unicodedata
 from collections.abc import Sequence
 from typing import TextIO
 
@@ -36,6 +38,10 @@ DIFF_MAX_LINES = 12
 GENERIC_SUMMARY_MAX_CHARS = 160
 BASH_EMPTY_OUTPUT = "(Bash completed with no output)"
 BASH_NO_OUTPUT_SUMMARY = "（无输出）"
+SHELL_ABOVE_FOLD_LINES = 3
+SHELL_WRAP_MARGIN = 10
+SHELL_EXPAND_HINT = "(ctrl+o to expand)"
+SHELL_FOOTER_TEMPLATE = "… +{count} lines {hint}"
 
 
 class TerminalRenderer:
@@ -115,13 +121,11 @@ class TerminalRenderer:
     def finish_shell_command(self, result: ToolResult) -> None:
         """展示用户直接 shell mode 的结果块（无耗时）。"""
         self._ensure_newline()
-        lines = _format_tool_result_data(
-            "Bash",
-            {},
+        lines = format_shell_block(
             result,
+            expanded=True,
+            columns=_terminal_columns(),
             color=self._color,
-            duration_seconds=None,
-            historical=False,
         )
         self._write("\n".join(lines) + "\n")
 
@@ -175,13 +179,11 @@ class TerminalRenderer:
                             if stderr
                             else ToolResult.success(stdout)
                         )
-                        lines = _format_tool_result_data(
-                            "Bash",
-                            {"command": command},
+                        lines = format_shell_block(
                             result,
+                            expanded=True,
+                            columns=_terminal_columns(),
                             color=self._color,
-                            duration_seconds=None,
-                            historical=True,
                         )
                         self._write("\n".join(lines) + "\n")
                     else:
@@ -329,6 +331,101 @@ def _format_tool_start_args(name: str, arguments: object) -> str:
     if name == "Bash":
         return _format_bash_args(arguments)
     return _format_args(arguments)
+
+
+def _terminal_columns() -> int:
+    return max(20, shutil.get_terminal_size((80, 24)).columns)
+
+
+def _char_display_width(char: str) -> int:
+    if unicodedata.combining(char):
+        return 0
+    if unicodedata.east_asian_width(char) in {"W", "F"}:
+        return 2
+    return 1
+
+
+def _display_width(text: str) -> int:
+    return sum(_char_display_width(char) for char in text)
+
+
+def _wrap_shell_line(line: str, width: int) -> list[str]:
+    if line == "":
+        return [""]
+    chunks: list[str] = []
+    current = ""
+    current_width = 0
+    for char in line:
+        char_width = _char_display_width(char)
+        if current and current_width + char_width > width:
+            chunks.append(current)
+            current = char
+            current_width = char_width
+        else:
+            current += char
+            current_width += char_width
+    chunks.append(current)
+    return chunks
+
+
+def _shell_content_lines(result: ToolResult) -> list[str]:
+    if result.ok:
+        data = (
+            result.data if isinstance(result.data, str) else str(result.data)
+        )
+        if data == "" or data == BASH_EMPTY_OUTPUT:
+            metadata = _bash_metadata(result)
+            interpretation = metadata.get("return_code_interpretation")
+            if isinstance(interpretation, str) and interpretation:
+                lines = [interpretation]
+            else:
+                lines = [BASH_NO_OUTPUT_SUMMARY]
+        else:
+            lines = data.splitlines() or [data]
+    else:
+        error = result.error or "工具执行失败"
+        lines = error.splitlines() or [error]
+    if _bash_truncated(result):
+        lines[0] += "（结果已截断）"
+    return lines
+
+
+def format_shell_block(
+    result: ToolResult,
+    *,
+    expanded: bool,
+    columns: int = 80,
+    color: bool = False,
+) -> list[str]:
+    """按 Claude Code 的 above-the-fold 规则渲染用户 shell mode 输出块。"""
+    raw_lines = _shell_content_lines(result)
+    wrap_width = max(columns - SHELL_WRAP_MARGIN, 10)
+    wrapped: list[str] = []
+    for line in raw_lines:
+        wrapped.extend(_wrap_shell_line(line, wrap_width))
+    total = len(wrapped)
+    if expanded or total <= SHELL_ABOVE_FOLD_LINES + 1:
+        visible = wrapped
+        remaining = 0
+    else:
+        visible = wrapped[:SHELL_ABOVE_FOLD_LINES]
+        remaining = total - SHELL_ABOVE_FOLD_LINES
+    lines: list[str] = []
+    first = visible[0] if visible else ""
+    if result.ok:
+        lines.append(f"{TOOL_RESULT_PREFIX}{first}")
+    else:
+        lines.append(
+            _style(f"{TOOL_RESULT_PREFIX}✗ {first}", RED, color)
+        )
+    for line in visible[1:]:
+        lines.append(f"{DETAIL_PREFIX}{line}")
+    if remaining > 0:
+        footer = DETAIL_PREFIX + SHELL_FOOTER_TEMPLATE.format(
+            count=remaining, hint=SHELL_EXPAND_HINT
+        )
+        lines.append(_style(footer, DIM, color))
+    return lines
 
 
 def _format_bash_args(arguments: object) -> str:

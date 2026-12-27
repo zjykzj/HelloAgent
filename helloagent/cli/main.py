@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import shutil
 import sys
 import uuid
@@ -15,6 +16,10 @@ except ImportError:  # pragma: no cover - platform-dependent
 
 from helloagent import __version__
 from helloagent.agent import Agent, AgentError
+from helloagent.cli.interactive import (
+    InteractiveTranscript,
+    RawLineEditor,
+)
 from helloagent.cli.renderer import TerminalRenderer
 from helloagent.cli.terminal_approver import TerminalApprover
 from helloagent.cli.terminal_style import (
@@ -236,6 +241,13 @@ def _notify_context_state(
 SESSION_PAGE_SIZE = 5
 
 
+class _TTYCapture(io.StringIO):
+    """让启动信息/恢复历史按 TTY 交互格式写入内存缓冲。"""
+
+    def isatty(self) -> bool:
+        return True
+
+
 def _render_session_page(
     out: TextIO,
     sessions: list[SessionSummary],
@@ -379,19 +391,37 @@ def run_chat(
     error: TextIO | None = None,
     save_session: Callable[[list[dict], CompactionState | None], None] | None = None,
     status_provider: Callable[[], str] | None = None,
+    initial_output: str = "",
 ) -> int:
     """运行交互输入循环；返回进程退出码。"""
     reader = input if input_fn is None else input_fn
-    out = sys.stdout if output is None else output
+    base_out = sys.stdout if output is None else output
+    out = base_out
     err = sys.stderr if error is None else error
     terminal_input = input_fn is None and output is None
-    tty_terminal = terminal_input and is_tty(out)
-    prompt = _prompt_for(out, terminal_input, rich=tty_terminal)
-    renderer = TerminalRenderer(
-        out,
-        interactive=tty_terminal,
-        color=supports_color(out) if tty_terminal else False,
-    )
+    tty_terminal = terminal_input and is_tty(base_out)
+    live_tty = tty_terminal and sys.stdin.isatty()
+    prompt = _prompt_for(base_out, terminal_input, rich=tty_terminal)
+    color = supports_color(base_out) if tty_terminal else False
+    transcript = None
+    editor = None
+    if live_tty:
+        transcript = InteractiveTranscript(base_out, color=color)
+        if initial_output:
+            transcript.add_initial(initial_output)
+        out = transcript.stream
+        renderer = TerminalRenderer(out, interactive=True, color=color)
+        editor = RawLineEditor(transcript, color=color)
+    else:
+        renderer = TerminalRenderer(
+            out,
+            interactive=tty_terminal,
+            color=color,
+        )
+        if initial_output:
+            out.write(initial_output)
+            out.flush()
+
     def write_rule() -> str:
         width = max(20, shutil.get_terminal_size((80, 24)).columns)
         return style("─" * width, DIM, out)
@@ -424,36 +454,61 @@ def run_chat(
             err.write(f"会话保存错误: {exc}\n")
             err.flush()
 
-    need_frame = tty_terminal
+    need_frame = tty_terminal and not live_tty
     warning_shown = False
     try:
+        if editor is not None:
+            editor.start()
         while True:
-            if tty_terminal and need_frame:
-                draw_prompt_frame()
-            try:
-                line = read_line()
-            except (EOFError, KeyboardInterrupt):
-                out.write("\n")
-                out.flush()
-                return 0
-
-            message = _normalize_input(line).strip()
-            if not message:
-                if tty_terminal:
-                    out.write(CLEAR_LINE)
+            shell_command: str | None = None
+            if live_tty:
+                try:
+                    kind, raw_line = editor.read_line(
+                        on_toggle=transcript.toggle_expanded
+                    )
+                except (EOFError, KeyboardInterrupt):
+                    out.write("\n")
                     out.flush()
-                    need_frame = False
-                continue
-            if tty_terminal:
-                out.write("\n")
-                out.flush()
-                need_frame = True
-            if message.lower() in {"exit", "quit"}:
-                out.write("\n")
-                out.flush()
-                return 0
+                    return 0
+                if kind == "bash":
+                    shell_command = _normalize_input(raw_line).strip()
+                    if not shell_command:
+                        continue
+                    message = ""
+                else:
+                    message = _normalize_input(raw_line).strip()
+                    if not message:
+                        continue
+                    if message.lower() in {"exit", "quit"}:
+                        return 0
+                    transcript.add_text(f"{prompt}{message}\n")
+            else:
+                if tty_terminal and need_frame:
+                    draw_prompt_frame()
+                try:
+                    line = read_line()
+                except (EOFError, KeyboardInterrupt):
+                    out.write("\n")
+                    out.flush()
+                    return 0
 
-            if message.startswith("/"):
+                message = _normalize_input(line).strip()
+                if not message:
+                    if tty_terminal:
+                        out.write(CLEAR_LINE)
+                        out.flush()
+                        need_frame = False
+                    continue
+                if tty_terminal:
+                    out.write("\n")
+                    out.flush()
+                    need_frame = True
+                if message.lower() in {"exit", "quit"}:
+                    out.write("\n")
+                    out.flush()
+                    return 0
+
+            if shell_command is None and message.startswith("/"):
                 command = message.lower()
                 if command in {"/exit", "/quit"}:
                     out.write("\n")
@@ -528,21 +583,27 @@ def run_chat(
                 err.flush()
                 continue
 
-            if message.startswith("!"):
+            if shell_command is None and message.startswith("!"):
                 command = message[1:].strip()
                 if not command:
                     err.write("错误: 命令不能为空\n")
                     err.flush()
                     continue
+                shell_command = command
+
+            if shell_command is not None:
                 shell_fn = getattr(agent, "run_user_shell", None)
                 chat_shell_fn = getattr(agent, "chat_user_shell", None)
                 if not callable(shell_fn) or not callable(chat_shell_fn):
                     err.write("错误: 当前 Agent 不支持直接命令\n")
                     err.flush()
                     continue
-                renderer.start_shell_command(command)
+                if live_tty:
+                    transcript.start_shell(shell_command)
+                else:
+                    renderer.start_shell_command(shell_command)
                 try:
-                    shell_result = shell_fn(command)
+                    shell_result = shell_fn(shell_command)
                 except KeyboardInterrupt:
                     if tty_terminal:
                         out.write("已取消当前请求。\n")
@@ -554,11 +615,14 @@ def run_chat(
                     err.write(f"错误: {exc}\n")
                     err.flush()
                     continue
-                renderer.finish_shell_command(shell_result)
+                if live_tty:
+                    transcript.finish_shell(shell_command, shell_result)
+                else:
+                    renderer.finish_shell_command(shell_result)
                 renderer.start_turn()
                 try:
                     response = chat_shell_fn(
-                        command,
+                        shell_command,
                         shell_result,
                         on_event=renderer.on_event,
                     )
@@ -618,6 +682,9 @@ def run_chat(
         out.write("\n")
         out.flush()
         return 0
+    finally:
+        if editor is not None:
+            editor.close()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -704,8 +771,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         initial_history=session_data.messages,
         initial_compaction=session_data.compaction,
     )
-    _print_startup_header(settings, session_id)
-    _print_resumed_transcript(session_data)
+    initial_output = ""
+    if is_tty(sys.stdout):
+        capture = _TTYCapture()
+        _print_startup_header(settings, session_id, output=capture)
+        _print_resumed_transcript(session_data, output=capture)
+        initial_output = capture.getvalue()
+    else:
+        _print_startup_header(settings, session_id)
+        _print_resumed_transcript(session_data)
 
     save_session = None
     if store is not None and session_id is not None:
@@ -738,4 +812,5 @@ def main(argv: Sequence[str] | None = None) -> int:
         agent,
         save_session=save_session,
         status_provider=status_provider,
+        initial_output=initial_output,
     )

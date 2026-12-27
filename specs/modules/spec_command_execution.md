@@ -1,11 +1,11 @@
 # Module Spec: 命令执行（Bash 工具与命令执行器）
 
-> **Version:** v1.1 | **Last Updated:** 2026-12-27
+> **Version:** v1.2 | **Last Updated:** 2026-12-27
 
 ## 1. 目的与范围
 
 本文档定义 v4.0 新增的 `Bash` 命令执行工具及其进程执行行为。参考基准为本地 Claude Code CLI 2.1.289 的 `Bash` 工具 schema、执行包装与模型结果映射；对 v4.0 明确排除的能力（后台任务、沙箱、权限规则、超大输出落盘、shell profile 快照）在本文档标明边界。
-同一命令执行单元同时服务两种入口：模型通过 `Bash` 工具请求的命令（调用前必须逐次确认），以及用户通过 CLI `!` shell mode 直接输入的命令（用户显式调用，不经过模型与确认，直接调用已注册的 `Bash` 工具网关）；两者共享同一个 `CommandRunner` 的会话级 cwd、净化环境、默认超时、输出上限与退出码语义。
+同一命令执行单元同时服务两种入口：模型通过 `Bash` 工具请求的命令（调用前必须逐次确认），以及用户通过 CLI `!` shell mode 直接输入的命令（用户显式调用，不经过模型与确认，直接调用已注册的 `Bash` 工具网关）；两者共享同一个 `CommandRunner` 的会话级 cwd、净化环境、默认超时、输出上限与退出码语义。命令执行器只产生模型可见文本与 `metadata["bash"]`；交互终端的当前展开/历史折叠、above-the-fold 行数与 `Ctrl+O` 展开属于 CLI 展示层，不改变执行器的输出上限或结果内容。
 
 实现位于 `tools/command_tools.py`（工具注册与参数/结果映射）与 `tools/command_runner.py`（子进程执行、cwd 状态、超时与输出捕获）；两者只依赖 Python 标准库与 `tools` 包内契约，不 import `helloagent/`。
 

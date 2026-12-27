@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Bash command execution**: add the Claude Code-aligned `Bash` tool with non-interactive shell execution, session cwd persistence/reset, timeout clamping and process-group cleanup, 30000-character output truncation, exit-code interpretations, sanitized command environment, and non-sandbox boundaries.
 - **Bash approval and terminal rendering**: approval requests carry the full untruncated command with description-based summaries; interactive terminals render `Bash(...)` headers, output summaries, truncation, failures, and read-only history replay.
 - **User shell mode**: `! <command>` executes a local command directly without model approval, shares the session cwd with `Bash`, renders a `!`/`⎿` block, records tagged command/output context, and auto-queries the model; saved history replays it read-only.
+- **Interactive shell prompt and transcript folding**: `!` at an empty prompt switches to a magenta `! ` shell-mode prompt with `! shell mode` hint; the latest shell output stays expanded while starting the next `!` folds the previous block above the fold (3 lines or 4 with one overflow, plus `… +N lines (ctrl+o to expand)`), and `Ctrl+O` toggles transcript expansion.
 - **Command execution course topic**: added the v4.0 Build Agent topic and Claude Code-aligned specs; the capability map now records v4.0 as implemented and pending manual release.
 
 ### Changed

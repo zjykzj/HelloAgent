@@ -736,3 +736,51 @@ def test_shell_context_history_replay_renders_read_only_block():
     assert "! false\n  ⎿ ✗ Exit code 1\n" in text
     assert "<bash-input>" not in text
     assert "(0.0" not in text
+
+
+def test_shell_block_above_the_fold_wrapping_and_four_line_rule():
+    from helloagent.cli.renderer import format_shell_block
+
+    lines = [f"line-{i}" for i in range(10)]
+    folded = format_shell_block(
+        ToolResult.success("\n".join(lines)),
+        expanded=False,
+        columns=80,
+        color=False,
+    )
+    assert folded[0] == "  ⎿ line-0"
+    assert folded[1] == "    line-1"
+    assert folded[2] == "    line-2"
+    assert folded[3] == "    … +7 lines (ctrl+o to expand)"
+    assert len(folded) == 4
+
+    four_lines = format_shell_block(
+        ToolResult.success("a\nb\nc\nd"),
+        expanded=False,
+        columns=80,
+        color=False,
+    )
+    assert four_lines == [
+        "  ⎿ a",
+        "    b",
+        "    c",
+        "    d",
+    ]
+
+    wrapped = format_shell_block(
+        ToolResult.success("x" * 30),
+        expanded=False,
+        columns=25,
+        color=False,
+    )
+    assert wrapped == ["  ⎿ " + "x" * 15, "    " + "x" * 15]
+
+    expanded = format_shell_block(
+        ToolResult.success("\n".join(lines)),
+        expanded=True,
+        columns=80,
+        color=False,
+    )
+    assert len(expanded) == 10
+    assert expanded[-1] == "    line-9"
+    assert all("ctrl+o to expand" not in line for line in expanded)
