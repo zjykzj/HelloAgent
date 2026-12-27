@@ -279,14 +279,13 @@
     <!-- jQuery (搜索插件依赖 - 必须在 search/main.js 之前加载) -->
     <script src="{{ "js/jquery.min.js"|url }}"></script>
 
+    <!-- 主题 JavaScript -->
+    <script src="{{ "js/theme.js"|url }}"></script>
+
     <!-- 用户自定义 JavaScript -->
     {% for script in config.extra_javascript %}
     {{ script | script_tag }}
     {% endfor %}
-
-
-    <!-- 主题 JavaScript -->
-    <script src="{{ "js/theme.js"|url }}"></script>
 
     <!-- Mermaid.js (本地) -->
     <script src="{{ "js/mermaid.min.js"|url }}"></script>

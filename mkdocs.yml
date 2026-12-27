@@ -12,6 +12,7 @@ theme:
 
 extra_javascript:
   - html/js/mermaid-compat.js
+  - html/js/sidebar-enhance.js
 
 extra_css:
   - html/css/book.css
