@@ -2490,3 +2490,189 @@ def test_main_resume_restores_compaction_state(monkeypatch, capsys, tmp_path):
     assert "会话消息: ≈ 200 tokens（保留 2 条，共 4 条）" in captured.out
     assert "上下文: ≈" not in captured.out
     assert "最近实际输入" not in captured.out
+
+
+def test_run_chat_user_shell_mode_executes_without_confirmation_and_auto_responds(
+    tmp_path,
+):
+    register_command_tools(tmp_path, env=dict(os.environ))
+    llm = ScriptedLLM(
+        [
+            ModelReply(
+                raw={"role": "assistant", "content": "收到输出"},
+                text="收到输出",
+            )
+        ]
+    )
+    agent = Agent(llm, workspace_root=tmp_path)
+    out = io.StringIO()
+    err = io.StringIO()
+    saved = []
+
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(["! echo hi", "exit"]),
+        output=out,
+        error=err,
+        save_session=lambda messages, compaction: saved.append(
+            (messages, compaction)
+        ),
+    )
+
+    assert code == 0
+    text = out.getvalue()
+    assert "! echo hi\n" in text
+    assert "  ⎿ hi\n" in text
+    assert "收到输出" in text
+    assert "将执行" not in text
+    assert err.getvalue() == ""
+    assert len(llm.calls) == 1
+    context_message = llm.calls[0][0][-1]
+    assert context_message["role"] == "user"
+    assert "<bash-input>echo hi</bash-input>" in context_message["content"]
+    assert "<bash-stdout>hi</bash-stdout>" in context_message["content"]
+    assert [m["role"] for m in agent.history()] == [
+        "system",
+        "user",
+        "assistant",
+    ]
+    assert len(saved) == 1
+    assert saved[0][0][0]["content"].startswith(
+        "<bash-input>echo hi</bash-input>"
+    )
+
+
+def test_run_chat_user_shell_failure_is_shown_and_still_queries_model(tmp_path):
+    register_command_tools(tmp_path, env=dict(os.environ))
+    llm = ScriptedLLM(
+        [
+            ModelReply(
+                raw={"role": "assistant", "content": "命令失败了"},
+                text="命令失败了",
+            )
+        ]
+    )
+    agent = Agent(llm, workspace_root=tmp_path)
+    out = io.StringIO()
+    err = io.StringIO()
+
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(
+            ["! sh -c 'echo bad >&2; exit 2'", "exit"]
+        ),
+        output=out,
+        error=err,
+    )
+
+    assert code == 0
+    text = out.getvalue()
+    assert "! sh -c 'echo bad >&2; exit 2'\n" in text
+    assert "  ⎿ ✗ Exit code 2\n" in text
+    assert "    bad\n" in text
+    assert "命令失败了" in text
+    assert len(llm.calls) == 1
+    context_message = llm.calls[0][0][-1]
+    assert "<bash-stderr>Exit code 2\nbad</bash-stderr>" in context_message["content"]
+
+
+def test_run_chat_user_shell_empty_command_and_unsupported_agent(tmp_path):
+    out = io.StringIO()
+    err = io.StringIO()
+    agent = Agent(ScriptedLLM([]), workspace_root=tmp_path)
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(["!", "exit"]),
+        output=out,
+        error=err,
+    )
+    assert code == 0
+    assert "错误: 命令不能为空" in err.getvalue()
+    assert [m["role"] for m in agent.history()] == ["system"]
+
+    fake = FakeAgent([])
+    out = io.StringIO()
+    err = io.StringIO()
+    code = cli_main.run_chat(
+        fake,
+        input_fn=input_from(["! ls", "exit"]),
+        output=out,
+        error=err,
+    )
+    assert code == 0
+    assert "错误: 当前 Agent 不支持直接命令" in err.getvalue()
+    assert fake.messages == []
+
+
+def test_run_chat_user_shell_shares_cwd_with_model_bash(tmp_path):
+    (tmp_path / "sub").mkdir()
+    register_command_tools(tmp_path, env=dict(os.environ))
+    llm = ScriptedLLM(
+        [
+            ModelReply(
+                raw={"role": "assistant", "content": "已切换目录"},
+                text="已切换目录",
+            ),
+            tool_reply([("Bash", {"command": "pwd"})]),
+            ModelReply(
+                raw={"role": "assistant", "content": "目录是 sub"},
+                text="目录是 sub",
+            ),
+        ]
+    )
+    inputs = iter(["! cd sub", "显示当前目录", "y", "exit"])
+    out = io.StringIO()
+    err = io.StringIO()
+
+    def input_fn():
+        try:
+            return next(inputs)
+        except StopIteration as exc:
+            raise EOFError from exc
+
+    approver = TerminalApprover(input_fn=input_fn, output=out)
+    agent = Agent(llm, workspace_root=tmp_path, approver=approver)
+    code = cli_main.run_chat(
+        agent, input_fn=input_fn, output=out, error=err
+    )
+
+    assert code == 0
+    text = out.getvalue()
+    assert "! cd sub\n" in text
+    assert "已切换目录" in text
+    assert "将执行: Bash" in text
+    assert "目录是 sub" in text
+    assert err.getvalue() == ""
+    tool_message = [m for m in agent.history() if m["role"] == "tool"][0]
+    assert tool_message["content"] == str((tmp_path / "sub").resolve())
+
+
+def test_render_session_transcript_formats_shell_context_messages():
+    messages = [
+        {
+            "role": "user",
+            "content": (
+                "<bash-input>pwd</bash-input>\n"
+                "<bash-stdout>/tmp/ws</bash-stdout>"
+                "<bash-stderr></bash-stderr>"
+            ),
+        },
+        {"role": "assistant", "content": "当前目录是 /tmp/ws"},
+        {
+            "role": "user",
+            "content": (
+                "<bash-input>true</bash-input>\n"
+                "<bash-stdout>(Bash completed with no output)</bash-stdout>"
+                "<bash-stderr></bash-stderr>"
+            ),
+        },
+        {"role": "assistant", "content": "没有输出"},
+    ]
+    rendered = render_session_transcript(messages)
+    assert rendered == (
+        "! pwd\n"
+        "/tmp/ws\n"
+        "当前目录是 /tmp/ws\n\n"
+        "! true\n"
+        "没有输出\n\n"
+    )

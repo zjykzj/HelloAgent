@@ -1,10 +1,11 @@
 # Module Spec: 命令执行（Bash 工具与命令执行器）
 
-> **Version:** v1.0 | **Last Updated:** 2026-12-27
+> **Version:** v1.1 | **Last Updated:** 2026-12-27
 
 ## 1. 目的与范围
 
 本文档定义 v4.0 新增的 `Bash` 命令执行工具及其进程执行行为。参考基准为本地 Claude Code CLI 2.1.289 的 `Bash` 工具 schema、执行包装与模型结果映射；对 v4.0 明确排除的能力（后台任务、沙箱、权限规则、超大输出落盘、shell profile 快照）在本文档标明边界。
+同一命令执行单元同时服务两种入口：模型通过 `Bash` 工具请求的命令（调用前必须逐次确认），以及用户通过 CLI `!` shell mode 直接输入的命令（用户显式调用，不经过模型与确认，直接调用已注册的 `Bash` 工具网关）；两者共享同一个 `CommandRunner` 的会话级 cwd、净化环境、默认超时、输出上限与退出码语义。
 
 实现位于 `tools/command_tools.py`（工具注册与参数/结果映射）与 `tools/command_runner.py`（子进程执行、cwd 状态、超时与输出捕获）；两者只依赖 Python 标准库与 `tools` 包内契约，不 import `helloagent/`。
 
@@ -88,7 +89,7 @@ def register_command_tools(
 
 ## 4. 工作目录与 shell 状态
 
-- `CommandRunner` 持有会话级 `cwd`，初始为解析后的固定 `workspace_root`；它是进程内运行时状态，不写入完整历史或会话文件；恢复会话时从工作区根目录重新开始；
+- `CommandRunner` 持有会话级 `cwd`，初始为解析后的固定 `workspace_root`；它是进程内运行时状态，不写入完整历史或会话文件；恢复会话时从工作区根目录重新开始；模型 `Bash` 工具与用户 `!` shell mode 共享该运行期 cwd，任一入口的成功命令都可改变后续另一入口的起始工作目录；
 - 每条命令启动新的 shell 子进程，子进程初始 cwd 为当前 `cwd`；
 - **命令之间持久化 cwd**（与 Claude Code 一致）：命令以退出码 0 正常结束后，shell 包装代码把最终 `pwd -P` 写入临时文件，执行器读取并校验：
   - 回读路径是存在的目录且位于 `workspace_root` 内（按解析后的路径判断包含关系）时，更新 `cwd` 为该路径；
@@ -176,4 +177,4 @@ def register_command_tools(
 - 不 import `helloagent/`；只依赖标准库；
 - 模块级不持有跨 Agent 的全局 cwd 或进程状态；每个 `CommandRunner` 独立保存自己的 cwd；
 - 命令结果中的 `metadata` 不参与 `Agent` 序列化与历史/会话保存；
-- 测试使用临时工作区与轻量本地命令验证：cwd 持久化/越界重置与提示、shell 状态不残留、stdin EOF、stdout/stderr 合并、退出码与特殊解释、超时钳制/进程组清理/部分输出、输出截断与标记、非 UTF-8、环境变量隔离、中断清理、命令启动失败；超时测试使用毫秒级超时并留余量。
+- 测试使用临时工作区与轻量本地命令验证：cwd 持久化/越界重置与提示、shell 状态不残留、stdin EOF、stdout/stderr 合并、退出码与特殊解释、超时钳制/进程组清理/部分输出、输出截断与标记、非 UTF-8、环境变量隔离、中断清理、命令启动失败；超时测试使用毫秒级超时并留余量；用户 `!` shell mode 复用同一 `CommandRunner`，不新增第二套执行语义。

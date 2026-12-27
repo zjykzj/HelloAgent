@@ -1,6 +1,6 @@
 # Module Spec: 权限与审批（helloagent/approval.py）
 
-> **Version:** v1.2 | **Last Updated:** 2026-12-27
+> **Version:** v1.3 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -10,7 +10,7 @@
 - 调用注入的 `Approver` 并返回 `ApprovalDecision`；
 - 执行默认拒绝规则（无确认器、输入结束、中断、异常、无效结果一律拒绝）。
 
-本模块不判断哪些工具需要确认（由 Agent 核心查询 `tools.registry.requires_approval`），不执行工具，不校验文件路径，不解析或分析 shell 命令，不修改消息历史，不访问终端或标准输入，不保存会话级授权。
+本模块不判断哪些工具需要确认（由 Agent 核心查询 `tools.registry.requires_approval`），不执行工具，不校验文件路径，不解析或分析 shell 命令，不修改消息历史，不访问终端或标准输入，不保存会话级授权。用户直接输入的 `!` shell mode 命令由交互入口显式发起，不经过本模块；模型发起的 `Bash` 调用仍按逐次确认与默认拒绝处理。
 
 ## 2. 公开接口
 

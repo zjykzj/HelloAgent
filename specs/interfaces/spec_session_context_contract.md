@@ -1,6 +1,6 @@
 # Session & Context Contract：会话文件 / 会话存储 / 上下文视图 / 摘要器
 
-> **Version:** v4.5 | **Last Updated:** 2026-12-27
+> **Version:** v4.6 | **Last Updated:** 2026-12-27
 
 ## 1. 目的
 
@@ -12,7 +12,7 @@
 - 上下文管理调用模型生成摘要时使用的摘要器接口。
 
 本版本使用 UUID 会话与按工作区隔离的项目目录，并新增可持久化的压缩检查点（compaction checkpoint）、手动压缩接口与 `/compact` 所需契约；`SessionData` 同时供交互入口只读渲染恢复后的会话历史。摘要算法、原子写入与压缩状态更新细节见 `specs/modules/spec_session_context.md`。
-`Bash` 命令工具调用与结果作为普通 `assistant.tool_calls` / `role="tool"` 消息保存、校验、压缩与恢复；命令执行器的会话级 cwd 是运行期状态，不写入会话文件；恢复会话时命令从工作区根目录重新开始。
+`Bash` 命令工具调用与结果作为普通 `assistant.tool_calls` / `role="tool"` 消息保存、校验、压缩与恢复；命令执行器的会话级 cwd 是运行期状态，不写入会话文件；恢复会话时命令从工作区根目录重新开始。用户通过 `!` shell mode 直接执行的命令及输出也作为一条普通 `role="user"` 消息保存、压缩与恢复，内容采用固定标签格式（见 §消息结构），不构成工具调用配对。
 
 ## 2. SessionError —— 会话错误
 
@@ -44,7 +44,7 @@ class SessionError(ValueError):
 
 | role | 必需字段 | 说明 |
 |---|---|---|
-| `user` | `content: str` | 用户输入 |
+| `user` | `content: str` | 用户输入；用户直接 `!` shell mode 的上下文消息使用固定格式 `<bash-input>命令</bash-input>\n<bash-stdout>输出或空</bash-stdout><bash-stderr>错误或空</bash-stderr>`（成功命令把模型可见输出放在 stdout、stderr 为空；失败命令把错误文本放在 stderr、stdout 为空），校验时按普通 user 消息处理 |
 | `assistant` | 可选 `content: str \| null`，可选 `tool_calls: list[dict]` | 模型原始消息；包含工具调用请求时保留 `id`、`type="function"`、`function.name`、`function.arguments` |
 | `tool` | `tool_call_id: str`、`content: str` | 工具结果消息，必须与同一轮中某个 assistant 工具调用 ID 对应 |
 
@@ -128,7 +128,7 @@ class SessionData:
 - `load_existing` 在会话文件不存在时抛出 `SessionError("会话不存在: ...")`（用于 `--continue` / `--resume` 等显式恢复场景）；
 - 会话文件存在时读取并校验：JSON 对象、版本为 1 或 2、`session_id` 一致、`workspace_root` 与传入工作区解析结果一致、`messages` 通过消息校验；版本 2 校验可选 `compaction`；
 - 返回 `SessionData`，其中 `messages` 为深拷贝，`compaction` 为 `CompactionState` 或 `None`；调用方修改返回值不影响存储或后续读取；
-- 调用方可将返回的 `messages` 只读用于按正常对话格式回放恢复后的会话历史（交互入口的会话历史回放）；`compaction` 用于模型上下文视图；展示不得重新执行历史工具调用、恢复历史授权或改写会话文件；
+- 调用方可将返回的 `messages` 只读用于按正常对话格式回放恢复后的会话历史（交互入口的会话历史回放）；交互终端把符合 shell 上下文格式的 user 消息回放为 `! 命令` 与只读结果块，非 TTY 回放为可读命令/输出文本；`compaction` 用于模型上下文视图；展示不得重新执行历史工具调用、恢复历史授权或改写会话文件；
 - 任何读取、解析或校验失败都抛出 `SessionError`，不修改、不覆盖原文件。
 
 ### `save(session_id, workspace_root, messages, compaction=None)`
@@ -300,6 +300,7 @@ class ContextManager:
 - 上下文用量与阈值仅用于近似展示与压缩判断，不改变会话文件中保存的完整消息；
 - 手动 `/compact` 与自动压缩只更新压缩检查点，不删除 `messages` 中的原始记录；恢复会话直接复用检查点；
 - `Bash` 调用与结果参与完整历史、会话文件与上下文压缩；命令工作目录不是会话字段，恢复会话后 cwd 回到工作区根目录；命令工具展示元数据 `metadata["bash"]` 不进入会话文件。
+- `!` user shell 上下文消息按普通 user 消息进入完整历史、会话文件、上下文压缩与摘要；它不包含工具调用/结果配对，也不保存运行期 cwd 或展示元数据；恢复会话只回放保存的命令与输出，不重新执行命令。
 
 ## 7. 稳定性承诺
 

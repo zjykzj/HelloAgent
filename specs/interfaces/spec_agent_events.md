@@ -1,6 +1,6 @@
 # Agent Events：过程事件契约
 
-> **Version:** v1.1 | **Last Updated:** 2026-12-27
+> **Version:** v1.2 | **Last Updated:** 2026-12-27
 
 ## 1. 目的
 
@@ -80,6 +80,7 @@ EventCallback = Callable[[AgentEvent], None]
 - 文本增量是增量展示材料，不是完整回复；完整文字由模型客户端组装后返回，并由 Agent 核心写入完整历史；
 - 模型请求耗尽轮数后抛出 `AgentError` 之前，已完成的轮次已有对应的开始/结束事件；未完成的模型请求或工具调用不补发成功结束事件；
 - 模型请求、上下文构造、确认或工具执行抛出系统级异常或 `KeyboardInterrupt` 时，不发出未完成步骤的 `ModelRequestFinished` / `ToolCallFinished`；Agent 仍按整轮回滚；
+- 用户直接 `!` shell mode 的命令执行（`Agent.run_user_shell()`）不发出过程事件；自动触发的 `Agent.chat_user_shell()` 只为其随后的模型请求/工具调用发出上述事件；
 - 没有流式能力的模型后端只发出模型请求开始/结束与工具事件，不发出 `TextDelta`；最终文字通过 `AgentResponse.text` 返回；
 - `duration_seconds` 使用实际计时：模型耗时覆盖模型调用，工具耗时只覆盖网关执行工具的时间（不包括确认等待）；被拒绝或未执行的工具为 `0.0`；
 - 事件按同步顺序在调用线程上发出，不并发发送。

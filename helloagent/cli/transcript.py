@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from helloagent.types import parse_shell_context
+
 DEFAULT_PROMPT = "› "
 
 
@@ -18,7 +20,15 @@ def render_session_transcript(
         if role == "user":
             content = message.get("content")
             if isinstance(content, str):
-                chunks.append(f"{prompt}{content}\n")
+                shell = parse_shell_context(content)
+                if shell is not None:
+                    command, stdout, stderr = shell
+                    chunks.append(f"! {command}\n")
+                    output = stderr or stdout
+                    if output and output != "(Bash completed with no output)":
+                        chunks.append(f"{output}\n")
+                else:
+                    chunks.append(f"{prompt}{content}\n")
         elif role == "assistant":
             if message.get("tool_calls"):
                 continue

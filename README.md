@@ -121,6 +121,7 @@ File tools only operate inside the configured workspace root; path escapes (incl
 - **Non-interactive execution**: stdout/stderr are captured separately, cleaned, merged as plain text for the model, and capped at `30000` characters with `... [N lines truncated] ...`; empty successful output becomes `(Bash completed with no output)`.
 - **Timeouts and exit codes**: timeouts terminate the process group (`SIGTERM`, grace, then `SIGKILL`) and return `Command timed out after <seconds>s` with partial output; non-zero exits return `Exit code <N>` plus output, except documented exit-1 interpretations for search/diff/test commands (`No matches found`, `Files differ`, `Condition is false`, etc.).
 - **Per-call approval**: prompts show the summary (`description` or default) and full command without truncation; default deny, optional denial feedback, no “don't ask again” or session-level authorization. Command output and metadata are not added to session files.
+- **User shell mode (`!`)**: typing `! <command>` directly executes a local command as the user (no model tool call and no extra `y/N` prompt), shares the same session cwd and execution policy as the `Bash` tool, renders `! <command>` with a `⎿` result block, records the command and output in conversation context, and automatically asks the model to respond. Shell context is saved and replayed read-only in history.
 
 ### 🧠 Sessions & Context
 

@@ -125,6 +125,7 @@ class TestBasics:
         assert "非交互" in prompt
         assert "不是沙箱" in prompt
         assert "工作目录" in prompt
+        assert "<bash-input>" in prompt
         assert "不执行系统命令" not in prompt
         assert "Read" not in prompt and "Glob" not in prompt and "Grep" not in prompt
 
@@ -1469,3 +1470,94 @@ class TestBashCommandSemantics:
 
         assert (tmp_path / "side-effect.txt").exists()
         assert [m["role"] for m in agent.history()] == ["system"]
+
+
+class TestUserShellMode:
+    def test_run_user_shell_skips_approval_and_shares_cwd_with_bash(self, tmp_path):
+        (tmp_path / "sub").mkdir()
+        register_command_tools(tmp_path, env=dict(os.environ))
+        approver = ScriptedApprover([ApprovalDecision.allow()])
+        llm = ScriptedLLM(
+            [
+                tool_reply([("Bash", {"command": "pwd"})]),
+                final_reply("目录如下"),
+            ]
+        )
+        agent = Agent(llm, workspace_root=tmp_path, approver=approver)
+
+        direct = agent.run_user_shell("cd sub")
+        assert direct.ok
+        assert approver.requests == []
+        assert agent.history() == [agent.history()[0]]  # history unchanged
+
+        response = agent.chat("显示当前目录")
+
+        assert response.text == "目录如下"
+        assert len(approver.requests) == 1
+        tool_message = [m for m in agent.history() if m["role"] == "tool"][0]
+        assert tool_message["content"] == str((tmp_path / "sub").resolve())
+        assert direct.metadata["bash"]["exit_code"] == 0
+
+    def test_chat_user_shell_records_context_and_auto_queries_model(self, tmp_path):
+        register_command_tools(tmp_path, env=dict(os.environ))
+        llm = ScriptedLLM([final_reply("收到输出")])
+        agent = Agent(llm, workspace_root=tmp_path)
+        result = agent.run_user_shell("echo hi")
+
+        response = agent.chat_user_shell("echo hi", result)
+
+        assert response.text == "收到输出"
+        assert len(llm.calls) == 1
+        messages = llm.calls[0][0]
+        assert messages[-1]["role"] == "user"
+        assert "<bash-input>echo hi</bash-input>" in messages[-1]["content"]
+        assert "<bash-stdout>hi</bash-stdout>" in messages[-1]["content"]
+        assert "<bash-stderr></bash-stderr>" in messages[-1]["content"]
+        assert [m["role"] for m in agent.history()] == [
+            "system",
+            "user",
+            "assistant",
+        ]
+        assert agent.history()[1]["content"].startswith(
+            "<bash-input>echo hi</bash-input>"
+        )
+
+    def test_chat_user_shell_failure_records_stderr_and_rolls_back_keeps_context(
+        self, tmp_path
+    ):
+        class FailLLM:
+            def complete(self, messages, tools):
+                raise LLMError("模型服务调用失败。")
+
+        register_command_tools(tmp_path, env=dict(os.environ))
+        agent = Agent(FailLLM(), workspace_root=tmp_path)
+        result = agent.run_user_shell("sh -c 'exit 2'")
+
+        with pytest.raises(LLMError):
+            agent.chat_user_shell("sh -c 'exit 2'", result)
+
+        assert [m["role"] for m in agent.history()] == ["system", "user"]
+        content = agent.history()[1]["content"]
+        assert "<bash-stderr>Exit code 2</bash-stderr>" in content
+        assert "<bash-stdout></bash-stdout>" in content
+
+    def test_chat_user_shell_validates_inputs(self, tmp_path):
+        register_command_tools(tmp_path, env=dict(os.environ))
+        agent = Agent(ScriptedLLM([]), workspace_root=tmp_path)
+        result = ToolResult.success("ok")
+
+        with pytest.raises(ValueError):
+            agent.run_user_shell(123)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            agent.run_user_shell("bad\ud800")
+        with pytest.raises(ValueError):
+            agent.chat_user_shell("echo", "not-result")  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            agent.chat_user_shell("echo", result, on_event=123)  # type: ignore[arg-type]
+        assert [m["role"] for m in agent.history()] == ["system"]
+
+    def test_run_user_shell_without_registered_bash_returns_failure(self):
+        agent = Agent(ScriptedLLM([]))
+        result = agent.run_user_shell("echo hi")
+        assert not result.ok
+        assert result.error.startswith("未知工具:")

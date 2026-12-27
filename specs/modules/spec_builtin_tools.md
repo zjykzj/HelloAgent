@@ -1,6 +1,6 @@
 # Module Spec: 内置工具契约（工作区文件工具、Bash 与 count_words）
 
-> **Version:** v4.0 | **Last Updated:** 2026-12-27
+> **Version:** v4.1 | **Last Updated:** 2026-12-27
 
 ## 1. 范围
 
@@ -25,7 +25,7 @@
 - 文件工具在启动注册时共享一个内存中的文件读取状态跟踪器（`FileSnapshotTracker`）：`read_file` 成功后记录目标文件完整内容的哈希；`write_file`/`edit_file` 修改已存在文件前检查必须先读取且文件内容未在读取后被外部修改；状态不写入会话文件，不跨进程/重启保留；
 - `count_words` 在 `tools/__init__.py` 中显式 import，导入即注册；
 - 工作区文件工具由 `tools/workspace_tools.py` 的 `register_workspace_tools(workspace_root)` 在启动时注册；文件工具创建时绑定固定工作区根目录，不接受模型在参数中指定根目录；
-- 命令执行工具由 `tools/command_tools.py` 的 `register_command_tools(workspace_root, ...)` 在启动时注册；其 `Bash` 工具绑定固定工作区根目录的初始 cwd、净化后的命令环境与执行策略，不接受模型传入工作目录；
+- 命令执行工具由 `tools/command_tools.py` 的 `register_command_tools(workspace_root, ...)` 在启动时注册；其 `Bash` 工具绑定固定工作区根目录的初始 cwd、净化后的命令环境与执行策略，不接受模型传入工作目录；模型 `Bash` 工具调用需要确认，用户 `!` shell mode 直接调用同一已注册 `Bash` 工具但由交互入口显式发起，不经过确认、共享同一执行器与 cwd；
 - 路径解析与边界校验由 `tools/paths.py` 完成，所有文件工具在每次访问前调用；`write_file`、`edit_file` 与 `Bash` 的 `ToolSpec.requires_approval=True`，由 Agent 核心负责确认，工具自身不询问用户；文件工具的路径边界不适用于 `Bash` 命令。
 
 ## 2. 工作区路径边界

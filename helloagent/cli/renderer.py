@@ -22,6 +22,7 @@ from helloagent.events import (
     ToolCallFinished,
     ToolCallStarted,
 )
+from helloagent.types import parse_shell_context
 from tools.spec import TRUNCATE_MARKER, ToolResult
 
 MODEL_START_TEXT = "… 正在请求模型"
@@ -106,6 +107,24 @@ class TerminalRenderer:
             lines = _format_tool_result(event, color=self._color)
             self._write("\n".join(lines) + "\n")
 
+    def start_shell_command(self, command: str) -> None:
+        """展示用户直接 shell mode 命令头。"""
+        self._ensure_newline()
+        self._write(self._style(f"! {command}", TOOL_HEADER_COLOR) + "\n")
+
+    def finish_shell_command(self, result: ToolResult) -> None:
+        """展示用户直接 shell mode 的结果块（无耗时）。"""
+        self._ensure_newline()
+        lines = _format_tool_result_data(
+            "Bash",
+            {},
+            result,
+            color=self._color,
+            duration_seconds=None,
+            historical=False,
+        )
+        self._write("\n".join(lines) + "\n")
+
     def finish_turn(self, response_text: str) -> None:
         if not self._interactive:
             if response_text:
@@ -141,7 +160,32 @@ class TerminalRenderer:
             if role == "user":
                 content = message.get("content")
                 if isinstance(content, str):
-                    self._write(f"{prompt}{content}\n")
+                    shell = parse_shell_context(content)
+                    if shell is not None:
+                        command, stdout, stderr = shell
+                        self._ensure_newline()
+                        self._write(
+                            self._style(
+                                f"! {command}", TOOL_HEADER_COLOR
+                            )
+                            + "\n"
+                        )
+                        result = (
+                            ToolResult.failure(stderr)
+                            if stderr
+                            else ToolResult.success(stdout)
+                        )
+                        lines = _format_tool_result_data(
+                            "Bash",
+                            {"command": command},
+                            result,
+                            color=self._color,
+                            duration_seconds=None,
+                            historical=True,
+                        )
+                        self._write("\n".join(lines) + "\n")
+                    else:
+                        self._write(f"{prompt}{content}\n")
                 index += 1
                 continue
             if role != "assistant":

@@ -1,12 +1,12 @@
 # Module Spec: 会话与上下文（helloagent/session.py、helloagent/context.py）
 
-> **Version:** v4.4 | **Last Updated:** 2026-12-27
+> **Version:** v4.5 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
 本单元由两个协作模块组成，对外契约见 `specs/interfaces/spec_session_context_contract.md`：
 
-- `Bash` 工具调用与普通工具调用一样按消息配对保存、加载、压缩与恢复；命令结果的模型可见文本进入 `role="tool"` 消息，展示元数据不持久化；命令执行器的 cwd 状态不写入会话文件；
+- `Bash` 工具调用与普通工具调用一样按消息配对保存、加载、压缩与恢复；命令结果的模型可见文本进入 `role="tool"` 消息，展示元数据不持久化；命令执行器的 cwd 状态不写入会话文件；用户 `!` shell mode 的命令与输出保存为一条普通 `role="user"` 上下文消息（带 `<bash-input>`/`<bash-stdout>`/`<bash-stderr>` 标签），不参与工具配对，按普通 user 消息参与压缩与恢复；
 
 - `helloagent/session.py`：
   - 校验 UUID 会话 ID 与工作区绑定；
@@ -210,7 +210,7 @@ class ContextManager:
    - 若存在 `tool_calls`，必须是列表；每项为 `dict`，包含非空字符串 `id`、`type == "function"`、`function` 为 `dict`，其中 `name` 是非空字符串、`arguments` 是字符串；
 4. `tool`：`tool_call_id` 是非空字符串，`content` 是字符串；
 5. 配对检查：遇到带 `tool_calls` 的 assistant 消息时，记录其全部调用 ID 为待配对集合；随后必须出现 `role="tool"` 且 `tool_call_id` 属于待配对集合的消息，每个调用 ID 恰好对应一条结果；在待配对集合清空前，不得出现下一条 assistant/user 消息；没有待配对调用时出现 `tool` 消息也视为不合法；
-6. 校验通过后返回消息列表的深拷贝。
+6. 校验通过后返回消息列表的深拷贝；`user` 消息内容可以是普通输入或 `!` shell mode 上下文标签文本，两者均按字符串内容校验，不要求解析标签。
 
 ### 3.2 路径与项目目录
 

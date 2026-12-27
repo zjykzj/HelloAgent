@@ -366,6 +366,7 @@ _HELP_TEXT = """可用命令:
   /exit      退出
   /quit      退出
 
+输入 ! <命令> 可直接执行本地命令（不经过模型，随后自动请求模型回应）。
 输入 exit 或 quit 也可以退出。
 """
 
@@ -525,6 +526,65 @@ def run_chat(
                     continue
                 err.write(f"错误: 未知命令: {message}（输入 /help 查看可用命令）\n")
                 err.flush()
+                continue
+
+            if message.startswith("!"):
+                command = message[1:].strip()
+                if not command:
+                    err.write("错误: 命令不能为空\n")
+                    err.flush()
+                    continue
+                shell_fn = getattr(agent, "run_user_shell", None)
+                chat_shell_fn = getattr(agent, "chat_user_shell", None)
+                if not callable(shell_fn) or not callable(chat_shell_fn):
+                    err.write("错误: 当前 Agent 不支持直接命令\n")
+                    err.flush()
+                    continue
+                renderer.start_shell_command(command)
+                try:
+                    shell_result = shell_fn(command)
+                except KeyboardInterrupt:
+                    if tty_terminal:
+                        out.write("已取消当前请求。\n")
+                    else:
+                        out.write("\n已取消当前请求。\n")
+                    out.flush()
+                    continue
+                except Exception as exc:
+                    err.write(f"错误: {exc}\n")
+                    err.flush()
+                    continue
+                renderer.finish_shell_command(shell_result)
+                renderer.start_turn()
+                try:
+                    response = chat_shell_fn(
+                        command,
+                        shell_result,
+                        on_event=renderer.on_event,
+                    )
+                except KeyboardInterrupt:
+                    renderer.abort_turn()
+                    if tty_terminal:
+                        out.write("已取消当前请求。\n")
+                    else:
+                        out.write("\n已取消当前请求。\n")
+                    out.flush()
+                    save_current()
+                    continue
+                except (LLMError, AgentError, ValueError) as exc:
+                    renderer.abort_turn()
+                    err.write(f"错误: {exc}\n")
+                    err.flush()
+                    warning_shown = _notify_context_state(
+                        agent, out, warning_shown
+                    )
+                    save_current()
+                    continue
+                renderer.finish_turn(response.text)
+                warning_shown = _notify_context_state(
+                    agent, out, warning_shown
+                )
+                save_current()
                 continue
 
             renderer.start_turn()

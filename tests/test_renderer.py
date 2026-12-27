@@ -676,3 +676,63 @@ def test_bash_history_replay_uses_description_and_saved_text():
     assert "    bad\n" in text
     assert "command=" not in text
     assert "(0.0" not in text
+
+
+def test_shell_mode_renders_command_and_result_block():
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.start_shell_command("ls -al")
+    renderer.finish_shell_command(
+        ToolResult.success(
+            "total 180\nfile-a\nfile-b",
+            metadata={"bash": {"exit_code": 0, "truncated": False}},
+        )
+    )
+    text = out.getvalue()
+    assert text.startswith("! ls -al\n")
+    assert "  ⎿ total 180\n" in text
+    assert "    file-a\n" in text
+    assert "    file-b\n" in text
+    assert "0.0" not in text
+
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.start_shell_command("sh -c 'exit 3'")
+    renderer.finish_shell_command(ToolResult.failure("Exit code 3\nbad"))
+    text = out.getvalue()
+    assert text.startswith("! sh -c 'exit 3'\n")
+    assert "  ⎿ ✗ Exit code 3\n" in text
+    assert "    bad\n" in text
+
+
+def test_shell_context_history_replay_renders_read_only_block():
+    messages = [
+        {"role": "user", "content": "之前的问题"},
+        {
+            "role": "user",
+            "content": (
+                "<bash-input>pwd</bash-input>\n"
+                "<bash-stdout>/tmp/ws</bash-stdout>"
+                "<bash-stderr></bash-stderr>"
+            ),
+        },
+        {"role": "assistant", "content": "当前目录是 /tmp/ws"},
+        {
+            "role": "user",
+            "content": (
+                "<bash-input>false</bash-input>\n"
+                "<bash-stdout></bash-stdout>"
+                "<bash-stderr>Exit code 1</bash-stderr>"
+            ),
+        },
+        {"role": "assistant", "content": "命令失败"},
+    ]
+    renderer, out = make_renderer()
+    renderer.render_history(messages, prompt="❯ ")
+
+    text = out.getvalue()
+    assert "❯ 之前的问题\n" in text
+    assert "! pwd\n  ⎿ /tmp/ws\n" in text
+    assert "! false\n  ⎿ ✗ Exit code 1\n" in text
+    assert "<bash-input>" not in text
+    assert "(0.0" not in text

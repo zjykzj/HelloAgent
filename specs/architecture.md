@@ -1,6 +1,6 @@
 # Architecture：定位、原则与决策记录
 
-> **Version:** v6.0 | **Last Updated:** 2026-12-27
+> **Version:** v6.1 | **Last Updated:** 2026-12-27
 
 ## 1. 目的与边界
 
@@ -32,6 +32,7 @@ v3.0 在 v2.0 工作区 Agent 的基础上增加会话保存与恢复、上下�
 - 确认：`Bash` 标记为需要确认；每次执行前展示 `Bash`、操作摘要（`description` 或默认）与完整命令原文（不截断、不改写）；默认拒绝、逐次确认、可带拒绝反馈；不持久化授权、不恢复历史授权；不提供“不再询问”（权限规则属于后续版本）；
 - 明确非沙箱：固定初始 cwd 不是路径边界；命令以当前用户权限运行，可访问工作区外路径、网络与系统资源；程序不做命令安全检查；超时与中断清理进程组；命令副作用不自动撤销；
 - 渲染：`● Bash(<description 或命令摘要>)`、`⎿` 输出摘要、耗时、截断与退出码错误；恢复历史按保存文本只读回放；
+- 用户 shell mode：CLI 输入以 `!` 开头时由用户显式直接执行命令，不经过模型工具调用与 `y/N` 确认，直接使用同一 `Bash` 执行器并共享会话 cwd；命令与输出以带标签的 user 上下文消息进入历史，随后自动触发模型回应；模型发起的 `Bash` 调用仍逐次确认；
 - 启动装配把净化后的命令环境传给命令执行工具（移除模型访问密钥）；工作区路径边界继续只约束文件工具；
 - 文件工具、会话、上下文预算/压缩/摘要失败兜底、斜杠命令、恢复历史回放、流式事件与终端降级语义保持不变。
 
@@ -55,7 +56,7 @@ v3.0 在 v2.0 工作区 Agent 的基础上增加会话保存与恢复、上下�
 
 | 层 | 职责 | 实现 | 契约 |
 |---|---|---|---|
-| 交互层（CLI） | 解析工作区与会话选项、选择/恢复/分叉会话、按正常对话格式回放恢复历史、读取输入、展示文件写入与 `Bash` 确认提示（完整命令）、调用 Agent 并消费过程事件、渲染状态/工具过程/`Bash` 摘要/差异/Markdown 与终端降级、处理本地斜杠命令（含只读 `/context`）、打印回复与错误、每轮后保存会话 | `helloagent/cli/` | `modules/spec_cli.md`、`interfaces/spec_agent_facade.md`、`interfaces/spec_agent_events.md`、`interfaces/spec_approval_contract.md`、`interfaces/spec_session_context_contract.md` |
+| 交互层（CLI） | 解析工作区与会话选项、选择/恢复/分叉会话、按正常对话格式回放恢复历史、读取输入、展示文件写入与 `Bash` 确认提示（完整命令）、处理用户 `!` shell mode 并调用 facade 直接执行与自动回应、调用 Agent 并消费过程事件、渲染状态/工具过程/`Bash` 摘要/差异/Markdown 与终端降级、处理本地斜杠命令（含只读 `/context`）、打印回复与错误、每轮后保存会话 | `helloagent/cli/` | `modules/spec_cli.md`、`interfaces/spec_agent_facade.md`、`interfaces/spec_agent_events.md`、`interfaces/spec_approval_contract.md`、`interfaces/spec_session_context_contract.md` |
 | 任务编排层 | 配置、完整历史、Agent 循环、确认步骤、LLM 访问、过程事件发射、工具结果序列化、护栏与回滚、启动装配 | `helloagent/` | `interfaces/spec_agent_facade.md`、`interfaces/spec_agent_events.md`、`interfaces/spec_session_context_contract.md`、`modules/spec_agent_loop.md`、`modules/spec_approval.md`、`modules/spec_startup.md`、`modules/spec_llm.md`、`modules/spec_config.md` |
 | 会话与上下文 | 会话文件读写校验、工作区项目目录、会话列表与摘要、原子写入、上下文预算、消息分组、摘要与兜底裁剪 | `helloagent/session.py`、`helloagent/context.py` | `interfaces/spec_session_context_contract.md`、`modules/spec_session_context.md` |
 | 权限与审批 | 确认请求、确认结果、确认器接口、默认拒绝；`Bash` 完整命令进入确认请求 | `helloagent/approval.py` | `interfaces/spec_approval_contract.md`、`modules/spec_approval.md` |

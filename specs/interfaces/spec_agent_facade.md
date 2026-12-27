@@ -1,13 +1,13 @@
 # Agent Facade：交互层与编排层的接口契约
 
-> **Version:** v4.8 | **Last Updated:** 2026-12-27
+> **Version:** v4.9 | **Last Updated:** 2026-12-27
 
 ## 1. 目的
 
 定义交互层（CLI）对编排层的**唯一依赖面**。
 交互层不得 import 编排层内部实现，只通过本 facade 消费。
 本版本包含工具执行前确认（权限与审批）的注入、初始历史加载、上下文管理视图、完整历史快照，以及只读过程事件回调；事件类型与顺序见 `specs/interfaces/spec_agent_events.md`。模型流式响应由模型客户端内部组装为完整 `ModelReply`，不在 facade 中暴露协议细节。
-`Bash` 命令执行作为需要确认的工具接入 facade 循环；其工作目录、超时、输出限制与进程清理属于工具执行单元，运行期 cwd 不属于 facade 的持久化状态，不进入完整历史或会话文件。
+`Bash` 命令执行作为需要确认的工具接入 facade 循环；其工作目录、超时、输出限制与进程清理属于工具执行单元，运行期 cwd 不属于 facade 的持久化状态，不进入完整历史或会话文件。v4.0 同时提供用户直接 shell mode（`!` 前缀）的 facade：用户显式命令直接调用同一 `Bash` 执行器并共享 cwd，不需要模型工具确认；命令与输出以带标签的用户上下文消息写入完整历史，并自动触发一次模型响应。
 
 ## 2. 类型契约
 
@@ -50,6 +50,14 @@ class Agent:
         *,
         on_event: Callable[[AgentEvent], None] | None = None,
     ) -> AgentResponse: ...
+    def run_user_shell(self, command: str) -> ToolResult: ...
+    def chat_user_shell(
+        self,
+        command: str,
+        result: ToolResult,
+        *,
+        on_event: Callable[[AgentEvent], None] | None = None,
+    ) -> AgentResponse: ...
     def history(self) -> list[dict]: ...
     def conversation_messages(self) -> list[dict]: ...
     def conversation_compaction(self) -> CompactionState | None: ...
@@ -66,6 +74,8 @@ class Agent:
 - `initial_history`：可选的初始对话消息（来自会话恢复），只包含非系统消息；Agent 复制保存，不执行其中的历史工具调用；包含 `system` 角色或结构非法时抛出 `ValueError`；缺省为空；
 - `context_manager`：实现 `build(system_prompt=..., messages=..., tools=...) -> list[dict]` 的上下文管理对象；缺省使用默认 `ContextManager`（默认 token 预算 32000，无摘要器，超预算时使用确定性兜底裁剪）；
 - `chat(message, *, on_event=None)`：处理一条用户消息。`on_event` 为可选同步过程事件回调，类型与顺序见 `spec_agent_events.md`；`on_event` 不是 `None` 或可调用对象时，在修改历史前抛出 `ValueError`；回调抛出的普通 `Exception` 被隔离并忽略，不影响历史、循环或返回值；`on_event=None` 时行为与无事件机制一致；
+- `run_user_shell(command)`：执行用户直接输入的 `!` shell mode 命令。`command` 必须是可编码为 UTF-8 的字符串，否则在执行前抛出 `ValueError`；直接调用已注册的 `Bash` 工具网关（不经过模型循环、不请求确认、不发出过程事件、不修改历史），共享 `Bash` 工具的会话级 cwd、净化环境、默认超时、输出上限与退出码语义；返回 `ToolResult`（含 `metadata["bash"]`）；`Bash` 未注册时返回网关失败结果 `未知工具: Bash`；
+- `chat_user_shell(command, result, *, on_event=None)`：把用户直接执行的命令及输出记为一条用户上下文消息（格式见 `spec_session_context_contract.md`），随后自动执行一次模型循环并返回 `AgentResponse`。`command` 必须可编码为 UTF-8、`result` 必须是 `ToolResult`、`on_event` 必须为 `None` 或可调用对象，否则在修改历史前抛出 `ValueError`；成功结果取 `data` 作为 `<bash-stdout>`、空 `<bash-stderr>`，失败结果取 `error` 作为 `<bash-stderr>`、空 `<bash-stdout>`；该上下文消息进入完整历史、模型上下文视图、会话保存与压缩；模型循环发生系统级异常或 `KeyboardInterrupt` 时只回滚该轮模型新增消息，保留用户 shell 上下文消息；过程事件仅描述随后的模型/工具循环，不新增 shell 执行事件；
 - `history()`：返回当前消息历史副本（首条为系统指令，其后为初始历史与本轮消息），仅用于测试与调试；
 - `conversation_messages()`：返回当前完整对话消息的副本，**不包含系统指令**，包含初始历史与本轮全部真实消息（user / assistant / tool）；用于会话保存与测试；返回副本，外部修改不影响内部状态；
 - `context_usage()`：返回最近一次模型上下文视图的 `ContextUsage`（含 `used_tokens`、`max_tokens`、`compacted`、`fallback` 与最近一次模型响应的 `actual_prompt_tokens`）；尚未构建过上下文时返回 `None`；
@@ -99,6 +109,7 @@ class Agent:
 | `KeyboardInterrupt` | 调用被取消（如交互层 Ctrl+C） | 回滚本轮新增消息后上抛；交互层可捕获并回到输入循环 |
 | `AgentError` | 超过最大轮数 | 保留已配对的工具调用/结果消息（无悬挂 `tool_call`） |
 | `ValueError`（`chat()`） | 消息不是字符串、包含无法 UTF-8 编码的字符，或 `on_event` 非法 | 不修改历史 |
+| `ValueError`（`run_user_shell()` / `chat_user_shell()`） | 命令不是字符串或无法 UTF-8 编码、`result` 不是 `ToolResult`、`on_event` 非法 | 不执行命令 / 不修改历史 |
 
 使用者拒绝执行不是异常；它通过失败工具结果回传给模型。确认器缺失、中断或异常按默认拒绝处理。摘要请求失败由上下文管理转为兜底裁剪，不作为系统异常上抛。
 

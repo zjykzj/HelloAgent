@@ -27,7 +27,11 @@ from helloagent.events import (
 )
 from helloagent.llm import ModelReply
 from helloagent.session import CompactionState, validate_messages
-from helloagent.types import AgentResponse, ToolCallRecord
+from helloagent.types import (
+    AgentResponse,
+    ToolCallRecord,
+    format_shell_context,
+)
 from tools.registry import call, requires_approval, schemas
 from tools.spec import TRUNCATE_MARKER, ToolResult
 
@@ -52,10 +56,11 @@ BASE_SYSTEM_PROMPT = """你是 HelloAgent，一个运行在命令行里的助手
 2. 需要运行测试、git、构建或其他本地命令时使用 Bash 工具；读取、搜索、编辑文件时优先使用专用文件工具。Bash 拥有当前用户的权限，不是沙箱，也不会自动撤销命令产生的副作用；不要执行未经用户授权的越权或破坏性操作。
 3. Bash 的工作目录在命令之间保留（初始为工作区根目录，离开工作区会被重置）；shell 状态（变量、别名、函数）不会跨命令保留；每条命令都是非交互的，不提供 TTY，不要请求需要人工输入或长期驻留的命令。
 4. 调用 Bash 时提供简洁的 description（用主动语态描述做什么），命令保持聚焦以减少输出；可选 timeout 为毫秒数（默认 120000，最大 600000）。
-5. 每次 Bash 执行前程序会请求用户确认，模型不能假定会被允许；确认可以读取工作区里的文件，但命令拥有当前用户权限且不是沙箱。
-6. 统计文本中的单词数量时使用 count_words 工具。
-7. 工具返回错误时，向用户解释原因并尝试换一种做法。
-8. 回答简洁，使用中文。"""
+5. 每次模型调用 Bash 执行前程序会请求用户确认，模型不能假定会被允许；确认可以读取工作区里的文件，但命令拥有当前用户权限且不是沙箱。
+6. 用户可能用 ! 直接运行本地命令；这类命令与输出会以 <bash-input>、<bash-stdout>、<bash-stderr> 标签出现在用户消息中，表示用户已亲自执行，不需要你再次确认或重复执行，可据此继续协助。
+7. 统计文本中的单词数量时使用 count_words 工具。
+8. 工具返回错误时，向用户解释原因并尝试换一种做法。
+9. 回答简洁，使用中文。"""
 
 
 def build_system_prompt(workspace_root: Path | None = None) -> str:
@@ -133,6 +138,47 @@ class Agent:
 
         start = len(self._history)
         self._history.append({"role": "user", "content": message})
+        return self._run_loop(start=start, on_event=on_event)
+
+    def run_user_shell(self, command: str) -> ToolResult:
+        """执行用户直接输入的 shell mode 命令，不经过模型确认或历史修改。"""
+        self._validate_shell_command(command)
+        return call("Bash", {"command": command})
+
+    def chat_user_shell(
+        self,
+        command: str,
+        result: ToolResult,
+        *,
+        on_event: EventCallback | None = None,
+    ) -> AgentResponse:
+        """记录用户直接执行的命令与结果，并自动运行模型循环。"""
+        self._validate_shell_command(command)
+        if not isinstance(result, ToolResult):
+            raise ValueError("result 必须是 ToolResult")
+        if on_event is not None and not callable(on_event):
+            raise ValueError("on_event 必须是可调用对象或 None")
+        content = format_shell_context(command, result)
+        self._history.append({"role": "user", "content": content})
+        # 回滚只撤销此次模型循环新增的消息，保留用户直接命令的上下文记录。
+        start = len(self._history)
+        return self._run_loop(start=start, on_event=on_event)
+
+    @staticmethod
+    def _validate_shell_command(command: str) -> None:
+        if not isinstance(command, str):
+            raise ValueError("命令必须是字符串")
+        try:
+            command.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ValueError("命令包含无法编码的字符，请检查输入编码。") from exc
+
+    def _run_loop(
+        self,
+        *,
+        start: int,
+        on_event: EventCallback | None,
+    ) -> AgentResponse:
         steps: list[ToolCallRecord] = []
 
         def emit(event: AgentEvent) -> None:
