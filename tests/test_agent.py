@@ -1,5 +1,6 @@
 """Agent 循环单测：用脚本化假 LLM 驱动循环，不调用真实 API。"""
 import json
+import os
 from itertools import count
 
 import pytest
@@ -17,6 +18,7 @@ from helloagent.events import (
 from helloagent.llm import LLMError, ModelReply, ToolCall
 from tools.registry import register
 from tools.spec import MAX_RESULT_CHARS, ToolResult, ToolSpec
+from tools.command_tools import register_command_tools
 from tools.workspace_tools import register_workspace_tools
 
 _call_ids = count(1)
@@ -117,6 +119,13 @@ class TestBasics:
         assert "count_words" in prompt
         assert "read_file" in prompt
         assert "write_file" in prompt
+        assert "Bash" in prompt
+        assert "description" in prompt
+        assert "timeout" in prompt
+        assert "非交互" in prompt
+        assert "不是沙箱" in prompt
+        assert "工作目录" in prompt
+        assert "不执行系统命令" not in prompt
         assert "Read" not in prompt and "Glob" not in prompt and "Grep" not in prompt
 
         agent = Agent(ScriptedLLM([]), workspace_root=tmp_path)
@@ -279,6 +288,30 @@ class TestToolLoop:
             "tool",
             "assistant",
         ]
+
+    def test_string_tool_result_serialized_without_json_escaping(self):
+        raw_text = 'line1\n"quoted"\\tail'
+        register(
+            ToolSpec(
+                name="__test_raw_text__",
+                description="raw text",
+                parameters={"type": "object", "properties": {}},
+            ),
+            lambda: ToolResult.success(raw_text),
+        )
+        llm = ScriptedLLM(
+            [
+                tool_reply([("__test_raw_text__", {})]),
+                final_reply("完成"),
+            ]
+        )
+        agent = Agent(llm)
+
+        response = agent.chat("返回文本")
+
+        assert response.steps[0].result.ok
+        tool_message = [m for m in agent.history() if m["role"] == "tool"][0]
+        assert tool_message["content"] == raw_text
 
     def test_history_persists_across_chats(self):
         llm = ScriptedLLM([final_reply("第一轮"), final_reply("第二轮")])
@@ -1278,3 +1311,161 @@ class TestManualCompaction:
         compaction = agent.conversation_compaction()
         assert compaction is not None
         assert compaction.summary == "focused summary"
+
+
+class TestBashCommandSemantics:
+    def test_bash_approved_result_is_raw_and_event_keeps_metadata(self, tmp_path):
+        register_command_tools(tmp_path, env=dict(os.environ))
+        approver = ScriptedApprover([ApprovalDecision.allow()])
+        events = []
+        llm = ScriptedLLM(
+            [
+                tool_reply(
+                    [
+                        (
+                            "Bash",
+                            {
+                                "command": "echo hi",
+                                "description": "打印问候",
+                            },
+                        )
+                    ]
+                ),
+                final_reply("完成"),
+            ]
+        )
+        agent = Agent(llm, workspace_root=tmp_path, approver=approver)
+
+        response = agent.chat("执行", on_event=events.append)
+
+        assert response.text == "完成"
+        step = response.steps[0]
+        assert step.approval == "approved"
+        assert step.result.ok
+        assert step.result.data == "hi"
+        request = approver.requests[0]
+        assert request.tool_name == "Bash"
+        assert request.command == "echo hi"
+        assert request.summary == "打印问候"
+        tool_message = [m for m in agent.history() if m["role"] == "tool"][0]
+        assert tool_message["content"] == "hi"
+        assert "bash" not in tool_message["content"]
+        finished = [
+            event
+            for event in events
+            if isinstance(event, ToolCallFinished)
+        ]
+        assert len(finished) == 1
+        assert finished[0].result.metadata["bash"]["exit_code"] == 0
+        assert finished[0].result.metadata["bash"]["timeout_ms"] == 120000
+
+    def test_bash_denied_has_no_side_effect_and_does_not_roll_back(self, tmp_path):
+        register_command_tools(tmp_path, env=dict(os.environ))
+        approver = ScriptedApprover([ApprovalDecision.deny("用户拒绝执行")])
+        llm = ScriptedLLM(
+            [
+                tool_reply([("Bash", {"command": "touch marker.txt"})]),
+                final_reply("未执行"),
+            ]
+        )
+        agent = Agent(llm, workspace_root=tmp_path, approver=approver)
+
+        response = agent.chat("执行")
+
+        assert not (tmp_path / "marker.txt").exists()
+        assert response.text == "未执行"
+        step = response.steps[0]
+        assert step.approval == "denied"
+        assert not step.result.ok
+        assert step.result.error == "用户拒绝执行"
+        assert [m["role"] for m in agent.history()] == [
+            "system",
+            "user",
+            "assistant",
+            "tool",
+            "assistant",
+        ]
+        assert agent.history()[3]["content"] == "错误: 用户拒绝执行"
+
+    def test_bash_nonzero_and_timeout_are_business_results(self, tmp_path):
+        register_command_tools(
+            tmp_path,
+            env=dict(os.environ),
+            default_timeout_ms=80,
+            max_timeout_ms=100,
+        )
+        approver = ScriptedApprover(
+            [ApprovalDecision.allow(), ApprovalDecision.allow()]
+        )
+        llm = ScriptedLLM(
+            [
+                tool_reply(
+                    [
+                        (
+                            "Bash",
+                            {"command": "echo out; echo err >&2; exit 3"},
+                        ),
+                        (
+                            "Bash",
+                            {"command": "sleep 5", "timeout": 5000},
+                        ),
+                    ]
+                ),
+                final_reply("继续完成"),
+            ]
+        )
+        agent = Agent(llm, workspace_root=tmp_path, approver=approver)
+
+        response = agent.chat("执行")
+
+        assert response.text == "继续完成"
+        assert len(response.steps) == 2
+        failure, timeout = response.steps
+        assert failure.approval == "approved"
+        assert not failure.result.ok
+        assert failure.result.error == "Exit code 3\nout\nerr"
+        assert timeout.approval == "approved"
+        assert not timeout.result.ok
+        assert timeout.result.error.startswith("Command timed out after 0.1s")
+        assert timeout.result.metadata["bash"]["timed_out"] is True
+        assert timeout.result.metadata["bash"]["timeout_clamped"] is True
+        history = agent.history()
+        assert [m["role"] for m in history] == [
+            "system",
+            "user",
+            "assistant",
+            "tool",
+            "tool",
+            "assistant",
+        ]
+        assert history[3]["content"] == "错误: Exit code 3\nout\nerr"
+        assert history[4]["content"].startswith(
+            "错误: Command timed out after 0.1s"
+        )
+
+    def test_bash_side_effects_survive_llm_failure_rollback(self, tmp_path):
+        register_command_tools(tmp_path, env=dict(os.environ))
+        approver = ScriptedApprover([ApprovalDecision.allow()])
+
+        class ToolThenFailLLM:
+            def __init__(self):
+                self.calls = 0
+
+            def complete(self, messages, tools):
+                self.calls += 1
+                if self.calls == 1:
+                    return tool_reply(
+                        [("Bash", {"command": "touch side-effect.txt"})]
+                    )
+                raise LLMError("模型服务调用失败。")
+
+        agent = Agent(
+            ToolThenFailLLM(),
+            workspace_root=tmp_path,
+            approver=approver,
+        )
+        with pytest.raises(LLMError):
+            agent.chat("执行")
+
+        assert (tmp_path / "side-effect.txt").exists()
+        assert [m["role"] for m in agent.history()] == ["system"]

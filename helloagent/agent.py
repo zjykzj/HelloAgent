@@ -48,12 +48,14 @@ BASE_SYSTEM_PROMPT = """你是 HelloAgent，一个运行在命令行里的助手
 操作系统: {platform}
 
 行为规则:
-1. 只操作工作区内的文件，不执行系统命令，不访问网络。
-2. 列出、读取或搜索工作区文件时使用 list_files、read_file 或 search_text 工具。
-3. 创建、覆盖或修改文件时使用 write_file 或 edit_file；程序会在执行前请求用户确认。
-4. 统计文本中的单词数量时使用 count_words 工具。
-5. 工具返回错误时，向用户解释原因并尝试换一种做法。
-6. 回答简洁，使用中文。"""
+1. 列出、读取或搜索工作区文件时优先使用 list_files、read_file 或 search_text 工具，不要用 shell 命令替代；创建、覆盖或修改文件时使用 write_file 或 edit_file。
+2. 需要运行测试、git、构建或其他本地命令时使用 Bash 工具；读取、搜索、编辑文件时优先使用专用文件工具。Bash 拥有当前用户的权限，不是沙箱，也不会自动撤销命令产生的副作用；不要执行未经用户授权的越权或破坏性操作。
+3. Bash 的工作目录在命令之间保留（初始为工作区根目录，离开工作区会被重置）；shell 状态（变量、别名、函数）不会跨命令保留；每条命令都是非交互的，不提供 TTY，不要请求需要人工输入或长期驻留的命令。
+4. 调用 Bash 时提供简洁的 description（用主动语态描述做什么），命令保持聚焦以减少输出；可选 timeout 为毫秒数（默认 120000，最大 600000）。
+5. 每次 Bash 执行前程序会请求用户确认，模型不能假定会被允许；确认可以读取工作区里的文件，但命令拥有当前用户权限且不是沙箱。
+6. 统计文本中的单词数量时使用 count_words 工具。
+7. 工具返回错误时，向用户解释原因并尝试换一种做法。
+8. 回答简洁，使用中文。"""
 
 
 def build_system_prompt(workspace_root: Path | None = None) -> str:
@@ -318,7 +320,7 @@ class Agent:
 def _serialize(result: ToolResult) -> str:
     """工具结果转成回传给 LLM 的文本。"""
     if result.ok:
-        if result.truncated and isinstance(result.data, str):
+        if isinstance(result.data, str):
             text = result.data
         else:
             try:
