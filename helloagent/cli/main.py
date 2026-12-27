@@ -300,6 +300,10 @@ def run_chat(
                         continue
                     try:
                         compact_fn(instructions=instructions)
+                    except KeyboardInterrupt:
+                        out.write("\n已取消当前请求。\n")
+                        out.flush()
+                        continue
                     except Exception as exc:
                         err.write(f"错误: {exc}\n")
                         err.flush()
@@ -315,6 +319,11 @@ def run_chat(
 
             try:
                 response = agent.chat(message)
+            except KeyboardInterrupt:
+                out.write("\n已取消当前请求。\n")
+                out.flush()
+                save_current()
+                continue
             except (LLMError, AgentError, ValueError) as exc:
                 err.write(f"错误: {exc}\n")
                 err.flush()

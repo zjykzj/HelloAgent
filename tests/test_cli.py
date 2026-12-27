@@ -319,6 +319,42 @@ def test_keyboard_interrupt_on_input_exits():
     assert out.getvalue().endswith("\n")
 
 
+class InterruptOnceAgent:
+    def __init__(self):
+        self.calls = 0
+
+    def chat(self, message):
+        self.calls += 1
+        if self.calls == 1:
+            raise KeyboardInterrupt
+        return AgentResponse("继续成功")
+
+    def conversation_messages(self):
+        return []
+
+
+def test_ctrl_c_during_agent_request_cancels_and_returns_to_prompt():
+    agent = InterruptOnceAgent()
+    out = io.StringIO()
+    err = io.StringIO()
+    snapshots = []
+
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(["第一次", "第二次", "exit"]),
+        output=out,
+        error=err,
+        save_session=lambda messages, compaction: snapshots.append(messages),
+    )
+
+    assert code == 0
+    assert agent.calls == 2
+    assert "已取消当前请求。" in out.getvalue()
+    assert "继续成功" in out.getvalue()
+    assert err.getvalue() == ""
+    assert len(snapshots) == 2
+
+
 class ScriptedLLM:
     def __init__(self, replies):
         self.replies = list(replies)
@@ -1675,6 +1711,27 @@ def test_run_chat_slash_compact_failure_reports_error():
     assert agent.compact_calls == 1
     assert "错误: 没有可压缩的对话" in err.getvalue()
     assert len(snapshots) == 1
+
+
+def test_ctrl_c_during_compact_cancels_and_returns_to_prompt():
+    agent = CompactAgent([], error=KeyboardInterrupt())
+    out = io.StringIO()
+    err = io.StringIO()
+    snapshots = []
+
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(["/compact", "/exit"]),
+        output=out,
+        error=err,
+        save_session=lambda messages, compaction: snapshots.append(messages),
+    )
+
+    assert code == 0
+    assert agent.compact_calls == 1
+    assert "已取消当前请求。" in out.getvalue()
+    assert err.getvalue() == ""
+    assert snapshots == []
 
 
 def test_main_slash_compact_persists_checkpoint_and_status(

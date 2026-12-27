@@ -567,6 +567,38 @@ class TestRollbackAndGuard:
             agent.chat("统计")
         assert [m["role"] for m in agent.history()] == ["system"]
 
+    def test_keyboard_interrupt_rolls_back_turn(self):
+        class InterruptLLM:
+            def complete(self, messages, tools):
+                raise KeyboardInterrupt
+
+        initial = [
+            {"role": "user", "content": "old"},
+            {"role": "assistant", "content": "old answer"},
+        ]
+        agent = Agent(
+            InterruptLLM(), system_prompt="sys", initial_history=initial
+        )
+        with pytest.raises(KeyboardInterrupt):
+            agent.chat("取消我")
+        assert agent.conversation_messages() == initial
+
+    def test_keyboard_interrupt_after_tool_call_rolls_back_whole_turn(self):
+        class ToolThenInterruptLLM:
+            def __init__(self):
+                self.calls = 0
+
+            def complete(self, messages, tools):
+                self.calls += 1
+                if self.calls == 1:
+                    return tool_reply([("count_words", {"text": "one"})])
+                raise KeyboardInterrupt
+
+        agent = Agent(ToolThenInterruptLLM())
+        with pytest.raises(KeyboardInterrupt):
+            agent.chat("统计")
+        assert [m["role"] for m in agent.history()] == ["system"]
+
     def test_max_rounds_guard(self):
         llm = ScriptedLLM(
             [

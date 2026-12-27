@@ -1,6 +1,6 @@
 # Agent Facade：交互层与编排层的接口契约
 
-> **Version:** v4.4 | **Last Updated:** 2026-12-27
+> **Version:** v4.5 | **Last Updated:** 2026-12-27
 
 ## 1. 目的
 
@@ -84,6 +84,7 @@ class Agent:
 |---|---|---|
 | `ValueError`（构造时） | `max_rounds` 非正整数、`initial_history` 结构非法或包含 system 消息 | 不创建 Agent / 不修改传入历史 |
 | `LLMError` / 模型调用异常 | 普通模型请求的 `llm.complete()` 抛出异常 | 回滚本轮新增消息后上抛 |
+| `KeyboardInterrupt` | 调用被取消（如交互层 Ctrl+C） | 回滚本轮新增消息后上抛；交互层可捕获并回到输入循环 |
 | `AgentError` | 超过最大轮数 | 保留已配对的工具调用/结果消息（无悬挂 `tool_call`） |
 | `ValueError`（`chat()`） | 消息不是字符串或包含无法 UTF-8 编码的字符 | 不修改历史 |
 

@@ -82,7 +82,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 Run `python -m helloagent --continue` to continue this conversation. Resuming, continuing, or forking replays the prior conversation in the same format as an uninterrupted session — user messages with the prompt marker and final assistant replies only, without banners, role labels, tool-call lines, or compaction summaries. Different workspaces keep separate session directories; a session file is bound to its workspace, and a mismatched or corrupt file is rejected with a clear error.
 
 Read/list/search tools run automatically; create/overwrite/replace tools always ask for confirmation, show a short content or edit preview, and default to deny. Only an explicit `y` or `yes` allows a write; answering `n <reason>` denies with a short explanation forwarded to the model, while anything else, EOF, or Ctrl+C denies it. The CLI prints only the final answer in normal input mode.
-Interactive commands: `/help`, `/status`, `/compact [instructions]` (manual context compaction), `/exit`, `/quit`; unknown slash commands are handled locally without calling the model. Type `exit` or `quit` (or press `Ctrl+D` / `Ctrl+C`) to leave.
+Interactive commands: `/help`, `/status`, `/compact [instructions]` (manual context compaction), `/exit`, `/quit`; unknown slash commands are handled locally without calling the model. Type `exit` or `quit` (or press `Ctrl+D` / `Ctrl+C` at the prompt) to leave; pressing `Ctrl+C` while an Agent request or `/compact` is running cancels it and returns to the prompt.
 
 ### 🛠️ Built-in Tools
 

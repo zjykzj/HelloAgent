@@ -172,7 +172,7 @@ class Agent:
                             "content": _serialize(result),
                         }
                     )
-        except Exception:
+        except BaseException:
             del self._history[start:]
             raise
 
