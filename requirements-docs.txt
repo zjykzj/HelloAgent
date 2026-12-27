@@ -1,4 +1,4 @@
-mkdocs>=1.5
-mkdocs-smzhbook-theme>=1.5
-pymdown-extensions>=10.0
-jieba
+mkdocs==1.6.1
+mkdocs-smzhbook-theme==1.5.1
+pymdown-extensions==14.0
+jieba==0.42.1

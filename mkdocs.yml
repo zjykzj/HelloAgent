@@ -7,7 +7,7 @@ edit_uri: edit/main/docs/
 
 theme:
   name: smzhbook
-  custom_dir: overrides
+  custom_dir: docs/overrides
   include_search_page: false
 
 extra_javascript:
@@ -16,6 +16,9 @@ extra_javascript:
 extra_css:
   - css/book.css
   - css/docs.css
+
+exclude_docs: |
+  overrides/
 
 nav:
   - 首页: index.md
