@@ -1,20 +1,22 @@
 # HelloAgent
 
-> 🧭 **A command-capable, memory-enabled workspace agent CLI built from scratch in Python, aligned with the Build Agent course.**
+> 🧭 **From first principles, build a complete, transparent, extensible AI Agent by hand.**
 >
-> Learn foundational agent capabilities through an explicit tool-calling loop, per-call confirmation for file writes and local commands, Claude Code-style auto-saved sessions, automatic context compaction, streamed terminal rendering, and a clean layered architecture.
+> HelloAgent is a learning-oriented Python implementation that follows mainstream Agent principles: its core mechanisms — tool calling, context management, session persistence, safety boundaries, and command execution — stay clear, readable, and verifiable, while its behavior and interaction details align with Claude Code.
 
 <p align="center">
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.12+-blue.svg" alt="Python 3.12+"></a>
+  <a href="https://github.com/zjykzj/HelloAgent/releases"><img src="https://img.shields.io/github/v/release/zjykzj/HelloAgent?display_name=tag&sort=semver&label=release&color=2f9e44" alt="Latest release"></a>
   <a href="https://api-docs.deepseek.com/"><img src="https://img.shields.io/badge/LLM-DeepSeek-4D6BFE" alt="DeepSeek"></a>
-  <a href="requirements.txt"><img src="https://img.shields.io/badge/SDK-OpenAI%20compatible-00a67e" alt="OpenAI-compatible SDK"></a>
+  <a href="specs/architecture.md"><img src="https://img.shields.io/badge/specs-SDD-orange" alt="SDD"></a>
   <br>
+  <a href="requirements.txt"><img src="https://img.shields.io/badge/SDK-OpenAI%20compatible-00a67e" alt="OpenAI-compatible SDK"></a>
   <img src="https://img.shields.io/badge/interface-CLI-333333" alt="CLI">
-  <img src="https://img.shields.io/badge/tools-function%20calling-6f42c1" alt="Function Calling">
-  <img src="https://img.shields.io/badge/specs-SDD-orange" alt="SDD">
+  <a href="docs/index.md"><img src="https://img.shields.io/badge/docs-Course%20%26%20Handbook-0b7285" alt="Documentation"></a>
+  <a href="specs/architecture.md"><img src="https://img.shields.io/badge/alignment-Claude%20Code-7c3aed" alt="Claude Code aligned"></a>
 </p>
 
-HelloAgent is a learning-oriented agent project. It keeps a clean layered architecture and explicit contracts while implementing a runnable agent loop with controlled local file access, Claude Code-aligned `Bash` command execution, auto-saved resumable sessions, and automatic context management.
+HelloAgent is an Agent engineering project implemented from scratch in Python and the reference implementation for the *Build Agent* course. Around the core mechanisms of mainstream Agents — tool calling, context management, session persistence, permission approval, and command execution — it builds clear module boundaries and verifiable engineering structure step by step, while aligning its behavior and interaction details with Claude Code, turning abstract Agent principles into a system you can run, read, test, and extend.
 
 ---
 

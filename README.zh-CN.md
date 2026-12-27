@@ -1,20 +1,22 @@
 # HelloAgent
 
-> 🧭 **按《构建 Agent》课程实现、用 Python 从零编写的、可执行命令的有记忆工作区 Agent CLI。**
+> 🧭 **从第一性原理出发，亲手构建一个完整、透明、可扩展的 AI Agent。**
 >
-> 通过显式的工具调用循环、逐次确认的文件修改与本地命令执行、Claude Code 风格的自动会话保存与恢复、自动上下文整理与流式终端呈现，学习基础 Agent 能力。
+> HelloAgent 是一个学习型 Python 实现：遵循主流 Agent 原理，在工具调用、上下文管理、会话持久化、安全边界与命令执行等核心机制上保持清晰、可读、可验证，并在行为与交互细节上对齐 Claude Code。
 
 <p align="center">
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.12+-blue.svg" alt="Python 3.12+"></a>
+  <a href="https://github.com/zjykzj/HelloAgent/releases"><img src="https://img.shields.io/github/v/release/zjykzj/HelloAgent?display_name=tag&sort=semver&label=release&color=2f9e44" alt="Latest release"></a>
   <a href="https://api-docs.deepseek.com/"><img src="https://img.shields.io/badge/LLM-DeepSeek-4D6BFE" alt="DeepSeek"></a>
-  <a href="requirements.txt"><img src="https://img.shields.io/badge/SDK-OpenAI%20compatible-00a67e" alt="OpenAI-compatible SDK"></a>
+  <a href="specs/architecture.md"><img src="https://img.shields.io/badge/specs-SDD-orange" alt="SDD"></a>
   <br>
+  <a href="requirements.txt"><img src="https://img.shields.io/badge/SDK-OpenAI%20compatible-00a67e" alt="OpenAI-compatible SDK"></a>
   <img src="https://img.shields.io/badge/interface-CLI-333333" alt="CLI">
-  <img src="https://img.shields.io/badge/tools-function%20calling-6f42c1" alt="Function Calling">
-  <img src="https://img.shields.io/badge/specs-SDD-orange" alt="SDD">
+  <a href="docs/index.md"><img src="https://img.shields.io/badge/docs-Course%20%26%20Handbook-0b7285" alt="Documentation"></a>
+  <a href="specs/architecture.md"><img src="https://img.shields.io/badge/alignment-Claude%20Code-7c3aed" alt="Claude Code aligned"></a>
 </p>
 
-HelloAgent 是一个学习型 Agent 工程，保留清晰的分层结构与显式契约，实现可独立运行的 Agent 闭环，支持在工作区内受控地读写文件、以 Claude Code 对齐语义执行 `Bash` 命令，并能自动保存、继续与恢复对话并整理长上下文。
+HelloAgent 是一个用 Python 从零实现的 Agent 工程项目，也是《构建 Agent》课程的参考实现。它围绕主流 Agent 的核心机制——工具调用、上下文管理、会话持久化、权限审批与命令执行——逐步搭建清晰的模块边界和可验证的工程结构，并在行为与交互细节上对齐 Claude Code，让抽象的 Agent 原理成为可以直接运行、阅读、测试和扩展的系统。
 
 ---
 
