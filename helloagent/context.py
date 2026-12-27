@@ -36,6 +36,26 @@ class ContextUsage:
     actual_prompt_tokens: int | None = None
 
 
+@dataclass(frozen=True)
+class ContextBreakdown:
+    """当前上下文视图的只读近似组成。"""
+
+    used_tokens: int
+    max_tokens: int
+    system_prompt_tokens: int
+    summary_tokens: int
+    tools_tokens: int
+    messages_tokens: int
+    active_message_count: int
+    total_message_count: int
+    covered_message_count: int
+    actual_prompt_tokens: int | None = None
+
+    @property
+    def remaining_tokens(self) -> int:
+        return max(0, self.max_tokens - self.used_tokens)
+
+
 def estimate_text_tokens(text: str) -> int:
     """近似估算文本 token 数：ASCII 约 4 字符/token，非 ASCII 约 1 字符/token。"""
     if not text:
@@ -275,6 +295,68 @@ class ContextManager:
             fallback=False,
         )
         return base_view
+
+    def describe(
+        self,
+        *,
+        system_prompt: str,
+        messages: Sequence[dict],
+        tools: Sequence[dict] | None = None,
+    ) -> ContextBreakdown:
+        """只读计算当前上下文视图的近似组成，不触发摘要或修改状态。"""
+        if isinstance(messages, (str, bytes)) or not isinstance(messages, Sequence):
+            raise ValueError("messages 必须是消息序列")
+        system_text = (
+            system_prompt
+            if isinstance(system_prompt, str)
+            else str(system_prompt)
+        )
+        message_list = list(messages)
+        tool_list = list(tools or [])
+        covered = (
+            self._compaction.covered_message_count
+            if self._compaction is not None
+            else 0
+        )
+        if covered > len(message_list):
+            raise ValueError("压缩检查点超出当前完整历史")
+        active = message_list[covered:]
+        summary = (
+            self._compaction.summary
+            if self._compaction is not None
+            else ""
+        )
+        system_content = (
+            _with_summary(system_text, summary) if summary else system_text
+        )
+        used = self._estimate(system_content, active, tool_list)
+        base_system = self._estimate(system_text, [], [])
+        full_system = (
+            self._estimate(system_content, [], [])
+            if summary
+            else base_system
+        )
+        summary_tokens = max(0, full_system - base_system)
+        tools_tokens = (
+            estimate_text_tokens(json.dumps(tool_list, ensure_ascii=False))
+            if tool_list
+            else 0
+        )
+        messages_tokens = max(
+            0,
+            used - base_system - summary_tokens - tools_tokens,
+        )
+        return ContextBreakdown(
+            used_tokens=used,
+            max_tokens=self._max_tokens,
+            system_prompt_tokens=base_system,
+            summary_tokens=summary_tokens,
+            tools_tokens=tools_tokens,
+            messages_tokens=messages_tokens,
+            active_message_count=len(active),
+            total_message_count=len(message_list),
+            covered_message_count=covered,
+        )
 
     def compact(
         self,

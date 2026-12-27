@@ -148,30 +148,89 @@ def _context_percent(used_tokens: int, max_tokens: int) -> int:
     return (used_tokens * 200 + max_tokens) // (2 * max_tokens)
 
 
-def _display_context_usage(agent: Agent, out: TextIO) -> None:
+def _display_context_breakdown(breakdown, out: TextIO) -> None:
+    used_tokens = breakdown.used_tokens
+    max_tokens = breakdown.max_tokens
+    percent = _context_percent(used_tokens, max_tokens)
+    remaining = breakdown.remaining_tokens
+    remaining_percent = _context_percent(remaining, max_tokens)
+    out.write("上下文使用情况（近似估算）\n")
+    out.write(
+        f"已用: ≈ {used_tokens:,} / {max_tokens:,} tokens ({percent}%)\n"
+    )
+    out.write(
+        f"  系统指令: ≈ {breakdown.system_prompt_tokens:,} tokens\n"
+    )
+    out.write(
+        f"  工具说明: ≈ {breakdown.tools_tokens:,} tokens\n"
+    )
+    if (
+        breakdown.covered_message_count > 0
+        or breakdown.summary_tokens > 0
+    ):
+        out.write(
+            f"  压缩摘要: ≈ {breakdown.summary_tokens:,} tokens"
+            f"（覆盖 {breakdown.covered_message_count} 条消息）\n"
+        )
+    out.write(
+        f"  会话消息: ≈ {breakdown.messages_tokens:,} tokens"
+        f"（保留 {breakdown.active_message_count} 条，共 "
+        f"{breakdown.total_message_count} 条）\n"
+    )
+    out.write(
+        f"剩余: ≈ {remaining:,} tokens ({remaining_percent}%)\n"
+    )
+    if breakdown.actual_prompt_tokens is not None:
+        out.write(
+            f"最近实际输入: {breakdown.actual_prompt_tokens:,} tokens\n"
+        )
+    out.flush()
+
+
+def _notify_context_state(
+    agent: Agent,
+    out: TextIO,
+    warning_shown: bool,
+) -> bool:
     usage_fn = getattr(agent, "context_usage", None)
     if not callable(usage_fn):
-        return
+        return warning_shown
     usage = usage_fn()
     if usage is None:
-        return
+        return warning_shown
+
+    wrote = False
+    if usage.fallback:
+        out.write(
+            style("摘要失败，已按组裁剪。", WARNING_COLOR, out) + "\n"
+        )
+        wrote = True
+    elif usage.compacted:
+        out.write(
+            style("上下文已自动整理。", WARNING_COLOR, out) + "\n"
+        )
+        wrote = True
+
     max_tokens = usage.max_tokens
     used_tokens = usage.used_tokens
-    percent = _context_percent(used_tokens, max_tokens)
-    suffix = ""
-    if usage.fallback:
-        suffix = "（摘要失败，已按组裁剪）"
-    elif usage.compacted:
-        suffix = "（本轮已自动压缩）"
-    out.write(
-        f"上下文: ≈ {used_tokens:,} / {max_tokens:,} tokens ({percent}%){suffix}\n"
+    at_threshold = (
+        max_tokens > 0
+        and used_tokens * 100 >= max_tokens * WARNING_PERCENT
     )
-    if max_tokens > 0 and used_tokens * 100 >= max_tokens * WARNING_PERCENT:
+    if at_threshold and not warning_shown:
+        percent = _context_percent(used_tokens, max_tokens)
         warning = (
-            f"⚠ 上下文已使用 {percent}%；可输入 /compact 手动压缩，接近上限时会自动整理上下文。"
+            f"⚠ 上下文已使用 {percent}%；可输入 /compact 手动压缩，"
+            "接近上限时会自动整理上下文。"
         )
         out.write(style(warning, WARNING_COLOR, out) + "\n")
-    out.flush()
+        warning_shown = True
+        wrote = True
+    elif not at_threshold:
+        warning_shown = False
+    if wrote:
+        out.flush()
+    return warning_shown
 
 
 SESSION_PAGE_SIZE = 5
@@ -301,7 +360,8 @@ def _select_session(
 
 _HELP_TEXT = """可用命令:
   /help      显示本帮助
-  /status    显示当前会话与上下文用量
+  /status    显示当前会话与环境信息
+  /context   查看当前上下文用量分解
   /compact   手动压缩当前上下文（/compact <指令> 可附加关注点）
   /exit      退出
   /quit      退出
@@ -364,6 +424,7 @@ def run_chat(
             err.flush()
 
     need_frame = tty_terminal
+    warning_shown = False
     try:
         while True:
             if tty_terminal and need_frame:
@@ -408,7 +469,29 @@ def run_chat(
                         status_text = status_provider().rstrip()
                         if status_text:
                             out.write(status_text + "\n")
-                    _display_context_usage(agent, out)
+                    if tty_terminal:
+                        out.write("\n")
+                    out.flush()
+                    continue
+                if command == "/context":
+                    breakdown_fn = getattr(
+                        agent, "context_breakdown", None
+                    )
+                    if not callable(breakdown_fn):
+                        err.write("错误: 当前 Agent 不支持上下文查看\n")
+                        err.flush()
+                        continue
+                    try:
+                        breakdown = breakdown_fn()
+                    except Exception as exc:
+                        err.write(f"错误: {exc}\n")
+                        err.flush()
+                        continue
+                    if breakdown is None:
+                        err.write("错误: 当前 Agent 不支持上下文查看\n")
+                        err.flush()
+                        continue
+                    _display_context_breakdown(breakdown, out)
                     if tty_terminal:
                         out.write("\n")
                     out.flush()
@@ -434,7 +517,7 @@ def run_chat(
                         err.flush()
                         continue
                     out.write("已压缩上下文。\n")
-                    _display_context_usage(agent, out)
+                    warning_shown = False
                     if tty_terminal:
                         out.write("\n")
                     out.flush()
@@ -460,12 +543,16 @@ def run_chat(
                 renderer.abort_turn()
                 err.write(f"错误: {exc}\n")
                 err.flush()
-                _display_context_usage(agent, out)
+                warning_shown = _notify_context_state(
+                    agent, out, warning_shown
+                )
                 save_current()
                 continue
 
             renderer.finish_turn(response.text)
-            _display_context_usage(agent, out)
+            warning_shown = _notify_context_state(
+                agent, out, warning_shown
+            )
             save_current()
     except KeyboardInterrupt:
         out.write("\n")
@@ -585,11 +672,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             lines.append(
                 f"压缩检查点: 覆盖 {compaction.covered_message_count} 条消息"
             )
-        usage_fn = getattr(agent, "context_usage", None)
-        usage = usage_fn() if callable(usage_fn) else None
-        actual = getattr(usage, "actual_prompt_tokens", None)
-        if actual is not None:
-            lines.append(f"实际输入: {actual:,} tokens")
         return "\n".join(lines)
 
     return run_chat(

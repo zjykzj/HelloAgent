@@ -502,3 +502,104 @@ def test_summary_failure_does_not_commit_compaction_state():
     assert manager.compaction is None
     assert first == second
     assert len(summarizer.calls) == 2
+
+
+def test_describe_breakdown_is_read_only_and_sums_to_used():
+    summarizer = FakeSummarizer(result="unused")
+    manager = ContextManager(max_tokens=1000, summarizer=summarizer)
+    messages = [*_old_turn("old answer"), _user("latest")]
+    tools = [{"type": "function", "function": {"name": "read_file"}}]
+
+    breakdown = manager.describe(
+        system_prompt="sys", messages=messages, tools=tools
+    )
+
+    assert summarizer.calls == []
+    assert manager.last_usage is None
+    assert manager.compaction is None
+    assert breakdown.max_tokens == 1000
+    assert breakdown.active_message_count == len(messages)
+    assert breakdown.total_message_count == len(messages)
+    assert breakdown.covered_message_count == 0
+    assert breakdown.summary_tokens == 0
+    assert breakdown.system_prompt_tokens > 0
+    assert breakdown.tools_tokens > 0
+    assert breakdown.messages_tokens > 0
+    assert (
+        breakdown.system_prompt_tokens
+        + breakdown.summary_tokens
+        + breakdown.tools_tokens
+        + breakdown.messages_tokens
+        == breakdown.used_tokens
+    )
+    assert breakdown.remaining_tokens == 1000 - breakdown.used_tokens
+    assert breakdown.actual_prompt_tokens is None
+
+    manager.build(system_prompt="sys", messages=messages, tools=tools)
+    assert manager.last_usage is not None
+    assert manager.last_usage.used_tokens == breakdown.used_tokens
+
+
+def test_describe_uses_compaction_checkpoint_without_mutation():
+    from helloagent.session import CompactionState
+
+    messages = [*_old_turn("old answer"), _user("latest"), _assistant("ok")]
+    state = CompactionState(
+        covered_message_count=2,
+        summary="保留的事实",
+        updated_at="2026-12-27T10:00:00Z",
+    )
+    summarizer = FakeSummarizer(result="unused")
+    manager = ContextManager(
+        max_tokens=1000, summarizer=summarizer, compaction=state
+    )
+
+    breakdown = manager.describe(system_prompt="sys", messages=messages)
+
+    assert summarizer.calls == []
+    assert manager.compaction == state
+    assert manager.last_usage is None
+    assert breakdown.covered_message_count == 2
+    assert breakdown.active_message_count == 2
+    assert breakdown.total_message_count == 4
+    assert breakdown.summary_tokens > 0
+    assert (
+        breakdown.system_prompt_tokens
+        + breakdown.summary_tokens
+        + breakdown.tools_tokens
+        + breakdown.messages_tokens
+        == breakdown.used_tokens
+    )
+
+
+def test_describe_remaining_tokens_never_negative():
+    from helloagent.context import ContextBreakdown
+
+    breakdown = ContextBreakdown(
+        used_tokens=1200,
+        max_tokens=1000,
+        system_prompt_tokens=100,
+        summary_tokens=0,
+        tools_tokens=100,
+        messages_tokens=1000,
+        active_message_count=1,
+        total_message_count=1,
+        covered_message_count=0,
+    )
+    assert breakdown.remaining_tokens == 0
+
+
+def test_describe_rejects_invalid_inputs():
+    from helloagent.session import CompactionState
+
+    manager = ContextManager(max_tokens=1000)
+    with pytest.raises(ValueError, match="messages"):
+        manager.describe(system_prompt="sys", messages="bad")  # type: ignore[arg-type]
+    state = CompactionState(
+        covered_message_count=2,
+        summary="S",
+        updated_at="2026-12-27T10:00:00Z",
+    )
+    invalid = ContextManager(max_tokens=1000, compaction=state)
+    with pytest.raises(ValueError, match="压缩检查点"):
+        invalid.describe(system_prompt="sys", messages=[_user("only one")])

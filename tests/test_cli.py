@@ -1680,7 +1680,34 @@ class UsageAgent(FakeAgent):
         return self._usage
 
 
-def test_run_chat_displays_context_usage():
+class SequenceUsageAgent(FakeAgent):
+    def __init__(self, items, usages):
+        super().__init__(items)
+        self._usages = list(usages)
+
+    def context_usage(self):
+        if not self._usages:
+            return None
+        return self._usages.pop(0)
+
+
+class BreakdownAgent(FakeAgent):
+    def __init__(self, items, breakdown):
+        super().__init__(items)
+        self._breakdown = breakdown
+        self.breakdown_calls = 0
+
+    def context_breakdown(self):
+        self.breakdown_calls += 1
+        return self._breakdown
+
+
+class NoneBreakdownAgent(FakeAgent):
+    def context_breakdown(self):
+        return None
+
+
+def test_run_chat_does_not_display_raw_context_usage():
     from types import SimpleNamespace
 
     usage = SimpleNamespace(
@@ -1702,35 +1729,124 @@ def test_run_chat_displays_context_usage():
     )
 
     assert code == 0
-    assert "上下文: ≈ 100 / 1,000 tokens (10%)" in out.getvalue()
-    assert "⚠" not in out.getvalue()
+    text = out.getvalue()
+    assert "上下文:" not in text
+    assert "上下文使用情况" not in text
+    assert "⚠" not in text
     assert err.getvalue() == ""
 
 
-def test_run_chat_formats_context_usage_with_separators_and_rounding():
-    from types import SimpleNamespace
+def test_run_chat_context_command_formats_breakdown():
+    from helloagent.context import ContextBreakdown
 
-    usage = SimpleNamespace(
+    breakdown = ContextBreakdown(
         used_tokens=4120,
         max_tokens=32000,
-        compacted=False,
-        fallback=False,
-        actual_prompt_tokens=None,
+        system_prompt_tokens=120,
+        summary_tokens=340,
+        tools_tokens=660,
+        messages_tokens=3000,
+        active_message_count=4,
+        total_message_count=6,
+        covered_message_count=2,
+        actual_prompt_tokens=4096,
     )
-    agent = UsageAgent([AgentResponse("ok")], usage)
+    agent = BreakdownAgent([], breakdown)
     out = io.StringIO()
     err = io.StringIO()
 
     code = cli_main.run_chat(
         agent,
-        input_fn=input_from(["hi", "exit"]),
+        input_fn=input_from(["/context", "exit"]),
         output=out,
         error=err,
     )
 
     assert code == 0
-    assert "上下文: ≈ 4,120 / 32,000 tokens (13%)" in out.getvalue()
+    expected = (
+        "上下文使用情况（近似估算）\n"
+        "已用: ≈ 4,120 / 32,000 tokens (13%)\n"
+        "  系统指令: ≈ 120 tokens\n"
+        "  工具说明: ≈ 660 tokens\n"
+        "  压缩摘要: ≈ 340 tokens（覆盖 2 条消息）\n"
+        "  会话消息: ≈ 3,000 tokens（保留 4 条，共 6 条）\n"
+        "剩余: ≈ 27,880 tokens (87%)\n"
+        "最近实际输入: 4,096 tokens\n"
+    )
+    assert expected in out.getvalue()
+    assert agent.breakdown_calls == 1
+    assert agent.messages == []
     assert err.getvalue() == ""
+
+
+def test_run_chat_context_command_omits_optional_lines():
+    from helloagent.context import ContextBreakdown
+
+    breakdown = ContextBreakdown(
+        used_tokens=100,
+        max_tokens=1000,
+        system_prompt_tokens=20,
+        summary_tokens=0,
+        tools_tokens=30,
+        messages_tokens=50,
+        active_message_count=0,
+        total_message_count=0,
+        covered_message_count=0,
+        actual_prompt_tokens=None,
+    )
+    agent = BreakdownAgent([], breakdown)
+    out = io.StringIO()
+    err = io.StringIO()
+
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(["/context", "exit"]),
+        output=out,
+        error=err,
+    )
+
+    assert code == 0
+    text = out.getvalue()
+    assert "上下文使用情况（近似估算）\n" in text
+    assert "已用: ≈ 100 / 1,000 tokens (10%)\n" in text
+    assert "压缩摘要" not in text
+    assert "最近实际输入" not in text
+    assert "剩余: ≈ 900 tokens (90%)\n" in text
+    assert err.getvalue() == ""
+
+
+def test_run_chat_context_command_unsupported_reports_error():
+    agent = FakeAgent([])
+    out = io.StringIO()
+    err = io.StringIO()
+
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(["/context", "/exit"]),
+        output=out,
+        error=err,
+    )
+
+    assert code == 0
+    assert "错误: 当前 Agent 不支持上下文查看" in err.getvalue()
+    assert agent.messages == []
+
+
+def test_run_chat_context_command_none_breakdown_reports_error():
+    agent = NoneBreakdownAgent([])
+    out = io.StringIO()
+    err = io.StringIO()
+
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(["/context", "/exit"]),
+        output=out,
+        error=err,
+    )
+
+    assert code == 0
+    assert "错误: 当前 Agent 不支持上下文查看" in err.getvalue()
+    assert agent.messages == []
 
 
 def test_run_chat_warns_near_context_threshold():
@@ -1755,8 +1871,53 @@ def test_run_chat_warns_near_context_threshold():
     )
 
     text = out.getvalue()
-    assert "上下文: ≈ 850 / 1,000 tokens (85%)" in text
-    assert "⚠ 上下文已使用 85%；可输入 /compact 手动压缩，接近上限时会自动整理上下文。" in text
+    assert "上下文: ≈" not in text
+    assert (
+        "⚠ 上下文已使用 85%；可输入 /compact 手动压缩，接近上限时会自动整理上下文。"
+        in text
+    )
+
+
+def test_run_chat_threshold_warning_is_deduplicated_until_below_threshold():
+    from types import SimpleNamespace
+
+    def usage(used):
+        return SimpleNamespace(
+            used_tokens=used,
+            max_tokens=1000,
+            compacted=False,
+            fallback=False,
+            actual_prompt_tokens=None,
+        )
+
+    agent = SequenceUsageAgent(
+        [AgentResponse(str(i)) for i in range(4)],
+        [usage(850), usage(900), usage(500), usage(800)],
+    )
+    out = io.StringIO()
+    err = io.StringIO()
+
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(["a", "b", "c", "d", "exit"]),
+        output=out,
+        error=err,
+    )
+
+    assert code == 0
+    text = out.getvalue()
+    warning = (
+        "⚠ 上下文已使用 85%；可输入 /compact 手动压缩，接近上限时会自动整理上下文。"
+    )
+    warning_second = (
+        "⚠ 上下文已使用 90%；可输入 /compact 手动压缩，接近上限时会自动整理上下文。"
+    )
+    warning_last = (
+        "⚠ 上下文已使用 80%；可输入 /compact 手动压缩，接近上限时会自动整理上下文。"
+    )
+    assert text.count(warning) == 1
+    assert warning_second not in text
+    assert text.count(warning_last) == 1
 
 
 def test_run_chat_warning_uses_color_on_tty(monkeypatch):
@@ -1785,13 +1946,15 @@ def test_run_chat_warning_uses_color_on_tty(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "compacted, fallback, suffix",
+    "compacted, fallback, expected",
     [
-        (True, False, "（本轮已自动压缩）"),
-        (True, True, "（摘要失败，已按组裁剪）"),
+        (True, False, "上下文已自动整理。"),
+        (True, True, "摘要失败，已按组裁剪。"),
     ],
 )
-def test_run_chat_marks_compacted_and_fallback_usage(compacted, fallback, suffix):
+def test_run_chat_marks_compacted_and_fallback_usage(
+    compacted, fallback, expected
+):
     from types import SimpleNamespace
 
     usage = SimpleNamespace(
@@ -1812,7 +1975,11 @@ def test_run_chat_marks_compacted_and_fallback_usage(compacted, fallback, suffix
         error=err,
     )
 
-    assert f"上下文: ≈ 100 / 1,000 tokens (10%){suffix}" in out.getvalue()
+    text = out.getvalue()
+    assert expected in text
+    assert "上下文: ≈" not in text
+    if fallback:
+        assert "上下文已自动整理。" not in text
 
 
 class CompactAgent(FakeAgent):
@@ -1871,9 +2038,10 @@ def test_run_chat_slash_help_status_and_exit():
     text = out.getvalue()
     assert "可用命令:" in text
     assert "/compact" in text
+    assert "/context" in text
     assert "模型: m" in text
     assert "工作区: /w" in text
-    assert "上下文: ≈ 100 / 1,000 tokens (10%)" in text
+    assert "上下文:" not in text
     assert agent.messages == []
     assert err.getvalue() == ""
 
@@ -1923,7 +2091,9 @@ def test_run_chat_slash_compact_saves_checkpoint():
     assert code == 0
     assert agent.compact_calls == 1
     assert agent.compact_instructions == [None]
-    assert "已压缩上下文" in out.getvalue()
+    assert "已压缩上下文。" in out.getvalue()
+    assert "上下文: ≈" not in out.getvalue()
+    assert "上下文已自动整理" not in out.getvalue()
     assert len(snapshots) == 2
     assert snapshots[0][1] is None
     assert snapshots[1][1] is not None
@@ -1982,6 +2152,44 @@ def test_run_chat_slash_compact_failure_reports_error():
     assert agent.compact_calls == 1
     assert "错误: 没有可压缩的对话" in err.getvalue()
     assert len(snapshots) == 1
+
+
+def test_run_chat_slash_compact_resets_threshold_warning():
+    from types import SimpleNamespace
+
+    usage = SimpleNamespace(
+        used_tokens=850,
+        max_tokens=1000,
+        compacted=False,
+        fallback=False,
+        actual_prompt_tokens=None,
+    )
+
+    class CompactResetAgent(CompactAgent):
+        def chat(self, message, *, on_event=None):
+            return super().chat(message, on_event=on_event)
+
+    agent = CompactResetAgent(
+        [AgentResponse("ok"), AgentResponse("ok2")], usage=usage
+    )
+    out = io.StringIO()
+    err = io.StringIO()
+
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(["hi", "/compact", "again", "exit"]),
+        output=out,
+        error=err,
+    )
+
+    assert code == 0
+    warning = (
+        "⚠ 上下文已使用 85%；可输入 /compact 手动压缩，接近上限时会自动整理上下文。"
+    )
+    text = out.getvalue()
+    assert text.count(warning) == 2
+    assert "已压缩上下文。" in text
+    assert err.getvalue() == ""
 
 
 def test_ctrl_c_during_compact_cancels_and_returns_to_prompt():
@@ -2056,10 +2264,12 @@ def test_main_slash_compact_persists_checkpoint_and_status(
     assert data.compaction.summary == "manual summary"
     assert "已压缩上下文" in captured.out
     assert "压缩检查点: 覆盖 2 条消息" in captured.out
-    assert "上下文:" in captured.out
+    assert "上下文: ≈" not in captured.out
 
 
-def test_main_status_shows_actual_prompt_tokens(monkeypatch, capsys, tmp_path):
+def test_main_status_omits_context_usage_and_actual_tokens(
+    monkeypatch, capsys, tmp_path
+):
     from types import SimpleNamespace
 
     settings = _settings(tmp_path)
@@ -2080,11 +2290,15 @@ def test_main_status_shows_actual_prompt_tokens(monkeypatch, capsys, tmp_path):
 
     assert cli_main.main([]) == 0
     captured = capsys.readouterr()
-    assert "实际输入: 123,456 tokens" in captured.out
-    assert "上下文: ≈ 100 / 1,000 tokens (10%)" in captured.out
+    assert "模型: deepseek-flash" in captured.out
+    assert "实际输入" not in captured.out
+    assert "上下文:" not in captured.out
+    assert "会话:" in captured.out
 
 
 def test_main_resume_restores_compaction_state(monkeypatch, capsys, tmp_path):
+    from helloagent.context import ContextBreakdown
+
     settings = _settings(tmp_path)
     store = SessionStore(settings.session_dir)
     messages = [
@@ -2100,6 +2314,18 @@ def test_main_resume_restores_compaction_state(monkeypatch, capsys, tmp_path):
     )
     store.save(SESSION_A, tmp_path, messages, state)
     seen = {}
+    breakdown = ContextBreakdown(
+        used_tokens=500,
+        max_tokens=1000,
+        system_prompt_tokens=100,
+        summary_tokens=80,
+        tools_tokens=120,
+        messages_tokens=200,
+        active_message_count=2,
+        total_message_count=4,
+        covered_message_count=2,
+        actual_prompt_tokens=None,
+    )
 
     def fake_build_agent(
         passed_settings,
@@ -2111,13 +2337,14 @@ def test_main_resume_restores_compaction_state(monkeypatch, capsys, tmp_path):
     ):
         seen["history"] = initial_history
         seen["compaction"] = initial_compaction
-        return FakeAgent([])
+        return BreakdownAgent([], breakdown)
 
     monkeypatch.setattr(
         cli_main, "load_settings", lambda *, workspace=None: settings
     )
     monkeypatch.setattr(cli_main, "build_agent", fake_build_agent)
-    monkeypatch.setattr("builtins.input", lambda prompt="": "exit")
+    inputs = iter(["/context", "exit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
 
     assert cli_main.main(["--resume", SESSION_A]) == 0
     captured = capsys.readouterr()
@@ -2126,3 +2353,8 @@ def test_main_resume_restores_compaction_state(monkeypatch, capsys, tmp_path):
     assert "› old\nold answer\n\n› new\nnew answer\n\n" in captured.out
     assert "已压缩历史摘要" not in captured.out
     assert "old summary" not in captured.out
+    assert "上下文使用情况（近似估算）" in captured.out
+    assert "压缩摘要: ≈ 80 tokens（覆盖 2 条消息）" in captured.out
+    assert "会话消息: ≈ 200 tokens（保留 2 条，共 4 条）" in captured.out
+    assert "上下文: ≈" not in captured.out
+    assert "最近实际输入" not in captured.out

@@ -855,6 +855,109 @@ class TestContextUsageFacade:
         assert usage.compacted is True
         assert usage.fallback is True
 
+    def test_context_breakdown_is_read_only_before_chat(self):
+        manager = ContextManager(max_tokens=1000)
+        agent = Agent(
+            ScriptedLLM([]),
+            system_prompt="sys",
+            initial_history=[{"role": "user", "content": "hi"}],
+            context_manager=manager,
+        )
+        history_before = agent.history()
+
+        breakdown = agent.context_breakdown()
+
+        assert breakdown is not None
+        assert breakdown.max_tokens == 1000
+        assert breakdown.total_message_count == 1
+        assert breakdown.active_message_count == 1
+        assert breakdown.covered_message_count == 0
+        assert breakdown.actual_prompt_tokens is None
+        assert (
+            breakdown.system_prompt_tokens
+            + breakdown.summary_tokens
+            + breakdown.tools_tokens
+            + breakdown.messages_tokens
+            == breakdown.used_tokens
+        )
+        assert agent.history() == history_before
+        assert manager.last_usage is None
+        assert manager.compaction is None
+
+    def test_context_breakdown_uses_current_history_and_actual_prompt_tokens(self):
+        from helloagent.llm import ModelUsage
+
+        reply = ModelReply(
+            raw={"role": "assistant", "content": "ok"},
+            text="ok",
+            usage=ModelUsage(
+                prompt_tokens=321,
+                completion_tokens=5,
+                total_tokens=326,
+            ),
+        )
+        agent = Agent(ScriptedLLM([reply]), system_prompt="sys")
+
+        before = agent.context_breakdown()
+        agent.chat("hello")
+        after = agent.context_breakdown()
+
+        assert before is not None
+        assert before.total_message_count == 0
+        assert before.actual_prompt_tokens is None
+        assert after is not None
+        assert after.total_message_count == 2
+        assert after.active_message_count == 2
+        assert after.actual_prompt_tokens == 321
+        assert after.used_tokens >= before.used_tokens
+
+    def test_context_breakdown_reflects_compaction_checkpoint(self):
+        from helloagent.session import CompactionState
+
+        state = CompactionState(
+            covered_message_count=2,
+            summary="摘要",
+            updated_at="2026-12-27T10:00:00Z",
+        )
+        manager = ContextManager(max_tokens=1000, compaction=state)
+        initial = [
+            {"role": "user", "content": "old"},
+            {"role": "assistant", "content": "answer"},
+        ]
+        agent = Agent(
+            ScriptedLLM([]),
+            system_prompt="sys",
+            initial_history=initial,
+            context_manager=manager,
+        )
+
+        breakdown = agent.context_breakdown()
+
+        assert breakdown is not None
+        assert breakdown.covered_message_count == 2
+        assert breakdown.active_message_count == 0
+        assert breakdown.total_message_count == 2
+        assert breakdown.summary_tokens > 0
+        assert manager.compaction == state
+        assert manager.last_usage is None
+
+    def test_context_breakdown_none_without_describe(self):
+        class MinimalContextManager:
+            def build(self, *, system_prompt, messages, tools=None):
+                return [
+                    {"role": "system", "content": system_prompt},
+                    *messages,
+                ]
+
+        agent = Agent(
+            ScriptedLLM([]),
+            system_prompt="sys",
+            context_manager=MinimalContextManager(),
+        )
+
+        assert agent.context_breakdown() is None
+        assert agent.context_usage() is None
+
 
 class StreamingLLM:
     """按脚本发出文本片段并返回完整回复，或在中途抛出异常。"""

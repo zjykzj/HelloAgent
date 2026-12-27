@@ -1,6 +1,6 @@
 # Module Spec: Agent 循环（helloagent/agent.py）
 
-> **Version:** v4.4 | **Last Updated:** 2026-12-27
+> **Version:** v4.5 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -68,7 +68,8 @@
 - `context_manager` 缺省时使用默认 `ContextManager`（默认预算 32000 tokens、无摘要器，超预算时确定性兜底裁剪）；
 - 传入 `messages` 为不含系统指令的完整对话消息；传入 `tools` 为本次 `schemas()` 结果；
 - 上下文视图只用于本次模型调用，不追加到完整历史；摘要与兜底裁剪说明不进入完整历史快照；
-- 每次模型响应后，若 `reply.usage` 存在且含整数 `prompt_tokens`，记录为最近一次实际输入 token，供 `Agent.context_usage()` 展示；
+- 每次模型响应后，若 `reply.usage` 存在且含整数 `prompt_tokens`，记录为最近一次实际输入 token，供 `Agent.context_usage()` 与 `Agent.context_breakdown()` 使用；
+- `context_breakdown()` 只读调用上下文管理的 `describe(...)`（若可用），传入当前系统指令、完整对话消息与工具说明，并用最近一次实际输入 token 填充 `actual_prompt_tokens`；不触发摘要/压缩/裁剪，不修改历史；上下文管理不支持 `describe` 时返回 `None`；
 - 模型调用优先使用后端的流式入口；流式失败时与完整调用失败一致：整轮回滚并上抛 `LLMError`；没有流式入口时回退到 `complete`，不产生 `TextDelta`；
 - 摘要失败由上下文管理内部处理为兜底裁剪，不作为异常触发回滚；上下文管理抛出的未预期异常属于系统级异常，按 §6 处理。
 

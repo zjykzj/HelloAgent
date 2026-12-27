@@ -1,6 +1,6 @@
 # Session & Context Contract：会话文件 / 会话存储 / 上下文视图 / 摘要器
 
-> **Version:** v4.3 | **Last Updated:** 2026-12-27
+> **Version:** v4.4 | **Last Updated:** 2026-12-27
 
 ## 1. 目的
 
@@ -150,7 +150,7 @@ class SessionData:
 - `latest_session` 返回 `list_sessions` 的第一项；没有任何合法会话时返回 `None`；
 - 两个接口都不创建目录或文件，不抛出损坏文件错误。
 
-## 5. ContextManager、ContextUsage 与摘要器接口
+## 5. ContextManager、ContextUsage、ContextBreakdown 与摘要器接口
 
 ```python
 DEFAULT_CONTEXT_TOKENS = 32000
@@ -174,6 +174,23 @@ class ContextUsage:
     compacted: bool = False
     fallback: bool = False
     actual_prompt_tokens: int | None = None
+
+
+@dataclass(frozen=True)
+class ContextBreakdown:
+    used_tokens: int
+    max_tokens: int
+    system_prompt_tokens: int
+    summary_tokens: int
+    tools_tokens: int
+    messages_tokens: int
+    active_message_count: int
+    total_message_count: int
+    covered_message_count: int
+    actual_prompt_tokens: int | None = None
+
+    @property
+    def remaining_tokens(self) -> int: ...
 
 
 class Summarizer(Protocol):
@@ -210,6 +227,14 @@ class ContextManager:
         tools: Sequence[dict] | None = None,
     ) -> list[dict]: ...
 
+    def describe(
+        self,
+        *,
+        system_prompt: str,
+        messages: Sequence[dict],
+        tools: Sequence[dict] | None = None,
+    ) -> ContextBreakdown: ...
+
     def compact(
         self,
         messages: Sequence[dict],
@@ -232,6 +257,22 @@ class ContextManager:
 - 返回值是可直接发送给模型客户端的消息列表：首个消息为 `role="system"`，其后为本次保留的对话消息副本；
 - 不得修改传入的 `messages` 或 `tools`；摘要与裁剪只影响返回值，不写回完整历史；
 - 每次 `build` 更新 `last_usage`：`used_tokens` 为返回视图的估算 token 数，`max_tokens` 为阈值，`compacted` 表示本次构建产生或扩展了压缩检查点/裁剪，`fallback` 表示本次进入兜底裁剪，`actual_prompt_tokens` 默认为 `None`（由 Agent 在调用模型后补充最近一次响应的实际输入 token）。
+
+### `ContextManager.describe`
+
+- 只读估算当前上下文组成，不触发摘要、压缩、裁剪，不修改 `compaction`、`last_usage`、完整消息或会话文件；
+- 输入校验与 `build` 一致（`messages` 必须是消息序列，压缩检查点覆盖范围不能超过消息数）；
+- 按当前 `compaction` 构造与 `build` 相同语义的当前视图：系统指令（含摘要说明）与 `messages[covered_message_count:]`；
+- 返回 `ContextBreakdown`：
+  - `used_tokens` 与 `build` 的估算口径一致；`max_tokens` 为上下文预算；
+  - `system_prompt_tokens` 为原始系统指令的近似 token 数；
+  - `summary_tokens` 为加入压缩摘要/说明带来的增量估算；
+  - `tools_tokens` 为工具说明 JSON 的近似 token 数；
+  - `messages_tokens` 为总用量扣除以上部分后的其余近似值（含保留消息与消息开销，使四项之和等于 `used_tokens`）；
+  - `active_message_count` 为当前保留的消息条数，`total_message_count` 为完整消息条数，`covered_message_count` 为当前压缩检查点覆盖条数；
+  - `actual_prompt_tokens` 默认 `None`，由 Agent 在返回时补充最近一次模型响应的实际输入 token；
+  - `remaining_tokens` 为 `max(0, max_tokens - used_tokens)`；
+- 估算均为近似值，不代表精确 tokenizer 结果。
 
 ### 预算与压缩规则
 
@@ -261,6 +302,6 @@ class ContextManager:
 ## 7. 稳定性承诺
 
 - 交互入口与启动装配只通过 `SessionStore`、`SessionError`、`SessionSummary` 使用会话存储，不直接拼 JSON 或读写会话文件；
-- Agent 核心只通过 `ContextManager.build` 构造模型上下文视图，不实现分组、摘要或裁剪算法；
+- Agent 核心只通过 `ContextManager.build` 构造模型上下文视图，通过 `ContextManager.describe` 提供只读上下文分解，不实现分组、摘要或裁剪算法；
 - `SessionStore` 与 `ContextManager` 只依赖标准库与注入的摘要器接口，不依赖 CLI、模型客户端实现、工具实现或 Agent 核心；
 - 会话文件格式、错误语义、上下文视图结构与摘要失败兜底规则的变更须先更新本 spec。

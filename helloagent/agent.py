@@ -5,11 +5,13 @@ import copy
 import json
 import platform
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Protocol, Sequence
 
 from helloagent.approval import Approver, request_approval
 from helloagent.context import (
+    ContextBreakdown,
     ContextManager,
     ContextUsage,
     DEFAULT_CONTEXT_TOKENS,
@@ -279,6 +281,21 @@ class Agent:
     def conversation_compaction(self) -> CompactionState | None:
         """返回当前会话的压缩检查点，供持久化保存。"""
         return getattr(self._context_manager, "compaction", None)
+
+    def context_breakdown(self) -> ContextBreakdown | None:
+        """只读返回当前上下文的近似组成，不触发压缩或摘要。"""
+        describe = getattr(self._context_manager, "describe", None)
+        if not callable(describe):
+            return None
+        breakdown = describe(
+            system_prompt=self._system_prompt,
+            messages=self._history[1:],
+            tools=schemas(),
+        )
+        return replace(
+            breakdown,
+            actual_prompt_tokens=self._last_prompt_tokens,
+        )
 
     def compact(self, instructions: str | None = None) -> ContextUsage | None:
         """手动压缩当前完整对话并刷新上下文用量。"""

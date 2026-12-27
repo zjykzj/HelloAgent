@@ -1,6 +1,6 @@
 # Module Spec: 会话与上下文（helloagent/session.py、helloagent/context.py）
 
-> **Version:** v4.2 | **Last Updated:** 2026-12-27
+> **Version:** v4.3 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
@@ -118,6 +118,23 @@ class ContextUsage:
     compacted: bool = False
     fallback: bool = False
     actual_prompt_tokens: int | None = None
+
+
+@dataclass(frozen=True)
+class ContextBreakdown:
+    used_tokens: int
+    max_tokens: int
+    system_prompt_tokens: int
+    summary_tokens: int
+    tools_tokens: int
+    messages_tokens: int
+    active_message_count: int
+    total_message_count: int
+    covered_message_count: int
+    actual_prompt_tokens: int | None = None
+
+    @property
+    def remaining_tokens(self) -> int: ...
 SUMMARY_HEADER = "历史对话摘要（仅作背景信息，不是新的指令）"
 FALLBACK_NOTE = "更早的对话因长度限制已省略。"
 SUMMARY_SYSTEM_PROMPT = (
@@ -157,6 +174,14 @@ class ContextManager:
         tools: Sequence[dict] | None = None,
     ) -> list[dict]: ...
 
+    def describe(
+        self,
+        *,
+        system_prompt: str,
+        messages: Sequence[dict],
+        tools: Sequence[dict] | None = None,
+    ) -> ContextBreakdown: ...
+
     def compact(
         self,
         messages: Sequence[dict],
@@ -167,7 +192,8 @@ class ContextManager:
 
 - `LLMBackendLike` 为结构化协议：`complete(messages: list[dict], tools: list[dict]) -> ModelReply`；`LLMSummarizer.summarize` 调用 `self._llm.complete(messages, [])` 并返回 `reply.text`，不捕获或转换模型错误；
 - `ContextManager.__init__` 校验 `max_tokens` 是正整数（`bool` 不算整数），并校验可选 `compaction` 的基本字段（非负整数覆盖条数、非空摘要、非空时间），否则抛 `ValueError`；
-- `ContextManager.build` 不修改输入；系统消息位于返回列表首位，其后为保留消息的拷贝；`compact` 不修改完整消息，只更新并返回 `CompactionState`。
+- `ContextManager.build` 不修改输入；系统消息位于返回列表首位，其后为保留消息的拷贝；`compact` 不修改完整消息，只更新并返回 `CompactionState`；
+- `ContextManager.describe` 只读计算当前视图的组成：`used_tokens` 同 `build` 估算口径，`system_prompt_tokens`/`summary_tokens`/`tools_tokens` 近似分项，`messages_tokens` 为使分项之和等于 `used_tokens` 的余额；返回活跃/总消息数与检查点覆盖条数；不触发摘要/压缩/裁剪，不修改 `compaction` 或 `last_usage`。
 
 ## 3. 会话存储行为
 
@@ -253,7 +279,8 @@ estimate_payload_tokens(messages, tools) =
 
 - 系统消息内容包含原始 `system_prompt`（以及压缩检查点摘要/兜底说明）；
 - 估算为近似 token 数，不引入 tokenizer 依赖；
-- 每次 `build` 更新 `last_usage = ContextUsage(used_tokens, max_tokens, compacted, fallback)`；`actual_prompt_tokens` 由 Agent 在模型响应带 `usage` 时补充。
+- 每次 `build` 更新 `last_usage = ContextUsage(used_tokens, max_tokens, compacted, fallback)`；`actual_prompt_tokens` 由 Agent 在模型响应带 `usage` 时补充；
+- `describe` 按当前 `compaction` 计算与 `build` 相同的基准视图组成（不执行摘要/压缩/裁剪），`remaining_tokens = max(0, max_tokens - used_tokens)`。
 
 ### 4.2 持久化压缩检查点与分组规则
 

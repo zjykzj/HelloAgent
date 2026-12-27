@@ -1,6 +1,6 @@
 # Architecture：定位、原则与决策记录
 
-> **Version:** v5.1 | **Last Updated:** 2026-12-27
+> **Version:** v5.2 | **Last Updated:** 2026-12-27
 
 ## 1. 目的与边界
 
@@ -27,7 +27,7 @@ v3.0 在 v2.0 工作区 Agent 的基础上增加会话保存与恢复、上下�
 - 会话文件按工作区隔离存放，带版本化 JSON（v2，含可选压缩检查点）保存到本机；一个会话绑定一个工作区；
 - 会话文件不保存密钥、系统指令或确认授权；恢复历史不会恢复授权；
 - 完整历史与模型上下文视图分离：自动/手动压缩更新持久化检查点（摘要 + 已覆盖消息数），不删除完整消息与会话历史；
-- 上下文超过 token 预算时按完整轮次摘要较早内容；每轮展示用量与阈值，保留 `/compact` 手动压缩与 `/help`、`/status` 等斜杠命令；摘要失败时使用只读兜底裁剪；
+- 上下文超过 token 预算时按完整轮次摘要较早内容；`/context` 只读查询当前用量分解，达到 80% 阈值时提示一次（用量回落或手动压缩后重置），不再每轮输出原始用量行；保留 `/compact` 手动压缩与 `/help`、`/status` 等斜杠命令；摘要失败时使用只读兜底裁剪；
 - 恢复、继续或分叉已有会话时，在终端按正常对话格式回放恢复后的会话历史：提示符前缀的用户消息与最终助手正文；不显示角色标签、工具过程或压缩摘要；运行期过程不持久化、不重放；
 - v3.2 支持模型流式响应，Agent 核心通过只读事件回调发出模型请求开始/结束、文本增量与工具调用开始/结束事件；CLI 渲染等待状态、耗时、工具调用块、结果摘要、文件差异、长结果截断与 Markdown 回复，并按 `NO_COLOR`、非 TTY、重定向或注入输出流降级；过程事件不进入历史、会话文件与授权；
 - 文件工具、逐次确认、工作区路径边界、回滚与最大轮数语义保持不变。
@@ -51,7 +51,7 @@ v3.0 在 v2.0 工作区 Agent 的基础上增加会话保存与恢复、上下�
 
 | 层 | 职责 | 实现 | 契约 |
 |---|---|---|---|
-| 交互层（CLI） | 解析工作区与会话选项、选择/恢复/分叉会话、按正常对话格式回放恢复历史、读取输入、展示确认提示、调用 Agent 并消费过程事件、渲染状态/工具过程/差异/Markdown 与终端降级、打印回复与错误、每轮后保存会话 | `helloagent/cli/` | `modules/spec_cli.md`、`interfaces/spec_agent_facade.md`、`interfaces/spec_agent_events.md`、`interfaces/spec_approval_contract.md`、`interfaces/spec_session_context_contract.md` |
+| 交互层（CLI） | 解析工作区与会话选项、选择/恢复/分叉会话、按正常对话格式回放恢复历史、读取输入、展示确认提示、调用 Agent 并消费过程事件、渲染状态/工具过程/差异/Markdown 与终端降级、处理本地斜杠命令（含只读 `/context`）、打印回复与错误、每轮后保存会话 | `helloagent/cli/` | `modules/spec_cli.md`、`interfaces/spec_agent_facade.md`、`interfaces/spec_agent_events.md`、`interfaces/spec_approval_contract.md`、`interfaces/spec_session_context_contract.md` |
 | 任务编排层 | 配置、完整历史、Agent 循环、确认步骤、LLM 访问、过程事件发射、护栏与回滚、启动装配 | `helloagent/` | `interfaces/spec_agent_facade.md`、`interfaces/spec_agent_events.md`、`interfaces/spec_session_context_contract.md`、`modules/spec_agent_loop.md`、`modules/spec_approval.md`、`modules/spec_startup.md`、`modules/spec_llm.md`、`modules/spec_config.md` |
 | 会话与上下文 | 会话文件读写校验、工作区项目目录、会话列表与摘要、原子写入、上下文预算、消息分组、摘要与兜底裁剪 | `helloagent/session.py`、`helloagent/context.py` | `interfaces/spec_session_context_contract.md`、`modules/spec_session_context.md` |
 | 权限与审批 | 确认请求、确认结果、确认器接口、默认拒绝 | `helloagent/approval.py` | `interfaces/spec_approval_contract.md`、`modules/spec_approval.md` |
@@ -73,7 +73,7 @@ helloagent/cli/ → helloagent/（agent / events / approval / startup / session 
 - 权限与审批不依赖终端、模型客户端、会话存储或工具实现；
 - 会话与上下文不依赖具体模型客户端、CLI、Agent 核心或工具实现；摘要通过注入的摘要器接口调用；
 - 文件工具不接受模型传入的工作区根目录；
-- Agent 核心不直接读写会话文件，只通过上下文管理构造模型视图、提供完整历史快照并发出过程事件；
+- Agent 核心不直接读写会话文件，只通过上下文管理构造模型视图、提供只读上下文组成查询与完整历史快照并发出过程事件；
 - CLI 通过 `SessionStore` 选择、加载与保存会话，并从返回的 `SessionData` 只读渲染恢复历史；启动装配只负责按初始历史与上下文管理创建 Agent；事件渲染不写历史、不参与确认与回滚。
 
 ## 5. 关键设计决策
@@ -94,7 +94,7 @@ helloagent/cli/ → helloagent/（agent / events / approval / startup / session 
 | 终端渲染与降级 | CLI 渲染等待/耗时、工具调用块、结果摘要、diff、截断与 Markdown；非交互/注入流为纯文本最终回复，`NO_COLOR` 关闭颜色 | 终端体验接近 Claude Code 的“能看”；保持测试与管道可用，展示细节集中在 CLI 渲染层与 `spec_cli` |
 | 会话目录 | 默认会话根目录 `~/.helloagent/sessions`，其下按工作区哈希建立项目子目录 | 避免不同工作区会话混用，列表与最近会话查询只需扫描当前工作区目录；不提供跨进程锁 |
 | 会话文件写入 | 临时文件 + 原子替换 + 版本化 JSON（v2 兼容读取 v1） | 避免中途失败破坏已有会话；加载失败不覆盖原文件；压缩检查点随会话持久化 |
-| 上下文预算 | 按消息与工具说明近似估算 token 数（ASCII 约 4 字符/token，非 ASCII 约 1 字符/token），默认 32000 tokens | 不引入 tokenizer 依赖；每轮显示估算用量与阈值，超过阈值自动压缩 |
+| 上下文预算与展示 | 按消息与工具说明近似估算 token 数（ASCII 约 4 字符/token，非 ASCII 约 1 字符/token），默认 32000 tokens；普通对话不逐轮打印原始用量，通过只读 `/context` 按需查询组成，达到阈值时仅提示一次 | 不引入 tokenizer 依赖；对齐 Claude Code 的按需查看与低噪声提示，避免每轮刷屏且不持久化运行期用量 |
 | 上下文压缩 | 完整历史与模型视图分离；自动/手动压缩写入持久化检查点；摘要失败只读兜底裁剪 | 保留真实历史与工具配对；恢复会话直接复用检查点；摘要失败不中断当前回答 |
 | 上下文存储 | 会话文件 v2 保存完整消息与可选压缩检查点 | 原始消息完整保留；恢复后直接复用检查点；`/compact` 手动压缩会立即保存 |
 | 配置方案 | `.env` + 环境变量 + CLI 选项 | Key 不入库；显式参数 > 环境变量 > 默认当前目录；会话目录与上下文预算可配置 |

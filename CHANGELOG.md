@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Rendered resumed transcript**: interactive terminals now replay saved history with the same Markdown assistant rendering and read-only tool call/result blocks as live turns; non-TTY output stays plain text and no historical timing or approval data is fabricated.
 - **Claude Code-style terminal layout**: interactive sessions show a three-line startup banner with a HelloAgent `HA` icon, a `❯` prompt frame with upper/lower horizontal rules, `●` assistant response bullets, and boxed Markdown tables.
+- **Read-only context breakdown**: `/context` reports approximate usage for system prompt, tools, summary, conversation messages, remaining budget, and latest actual prompt tokens without calling the model or triggering compaction.
+
+### Changed
+
+- **Quieter context notices**: normal turns no longer print raw `上下文:` usage lines; threshold warnings appear once until usage drops or `/compact` succeeds, while automatic compaction and fallback trimming emit short notices.
+- **Status and compact output**: `/status` no longer duplicates context usage or actual input tokens, and `/compact` succeeds with `已压缩上下文。` without an extra usage line.
 
 ## [3.2.0] - 2026-12-27
 
