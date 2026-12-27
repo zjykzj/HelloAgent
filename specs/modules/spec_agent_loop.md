@@ -1,34 +1,40 @@
 # Module Spec: Agent 循环（helloagent/agent.py）
 
-> **Version:** v4.3 | **Last Updated:** 2026-12-27
+> **Version:** v4.4 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
 维护完整对话历史，驱动 Agent 循环（模型决策 ↔ 确认 ↔ 工具执行），实现最大轮数护栏与失败回滚；支持加载初始历史，并通过上下文管理构造发给模型的上下文视图。
-对外暴露 Agent facade（见 `interfaces/spec_agent_facade.md`）。
-确认步骤位于模型提出工具调用请求之后、工具网关执行之前；路径边界由文件工具执行，不由本模块承担；会话文件读写、摘要与裁剪由会话与上下文单元承担。
+对外暴露 Agent facade（见 `interfaces/spec_agent_facade.md`），并在循环过程中向调用方发出只读过程事件（见 `interfaces/spec_agent_events.md`）。
+模型后端提供流式入口时优先通过流式入口调用并转发文本增量；不提供时回退到 `complete()`。确认步骤位于模型提出工具调用请求之后、工具网关执行之前；路径边界由文件工具执行，不由本模块承担；会话文件读写、摘要与裁剪由会话与上下文单元承担；终端渲染不由本模块承担。
 
 ## 2. 循环语义
 
-`chat(message)` 流程：
+`chat(message, *, on_event=None)` 流程：
 
-1. 校验 `message` 是字符串且可编码为 UTF-8；否则抛出 `ValueError`（不修改历史）；
+1. 校验 `message` 是字符串且可编码为 UTF-8，且 `on_event` 为 `None` 或可调用对象；否则抛出 `ValueError`（不修改历史）；
 2. 记录本轮起点 `start = len(history)`，追加 user 消息到完整历史；
-3. 循环（最多 `max_rounds` 轮）：
+3. 循环（最多 `max_rounds` 轮，轮次从 1 开始计数）：
    - 取当前工具说明 `schemas()`；
    - 通过上下文管理构造模型上下文视图：
      `context_messages = context_manager.build(system_prompt=self._system_prompt, messages=<不含系统指令的完整对话消息>, tools=schemas)`；
-     若上下文构造抛出未预期异常，按系统级异常处理（见下）；
-   - 调用 `llm.complete(context_messages, schemas())`；若抛出异常，执行
-     `del history[start:]` 回滚本轮新增消息后上抛；
+     若上下文构造抛出未预期异常，按系统级异常处理（见下）；摘要请求不产生过程事件；
+   - 发出 `ModelRequestStarted(round_index, message_count=len(context_messages))`；
+   - 记录模型开始时间并调用模型：
+     - 若 `llm` 提供可调用的 `stream(messages, tools, on_text_delta=None)`，调用它；每收到非空文字片段，通过事件回调发出 `TextDelta(piece)`；
+     - 否则调用 `llm.complete(context_messages, schemas())`，不发出 `TextDelta`；
+     - 若抛出异常，执行 `del history[start:]` 回滚本轮新增消息后上抛；不补发 `ModelRequestFinished`；
+   - 模型成功后发出 `ModelRequestFinished(round_index, duration_seconds=<实际耗时>, has_tool_calls=bool(reply.tool_calls))`；
    - 追加 assistant 原始消息 `reply.raw` 到完整历史；
    - 若 `reply.tool_calls` 非空：
      - 逐个处理工具调用：
        - 查询 `tools.registry.requires_approval(name)`；
+       - 发出 `ToolCallStarted(call_id, name, arguments=参数快照, requires_approval)`；
        - 若需要确认：调用 `request_approval(name, arguments, approver=self._approver, workspace_root=self._workspace_root)`；
-         - 决定为拒绝：不调用工具网关，生成 `ToolResult.failure("用户拒绝执行")`（若拒绝决定带非空 `feedback`，错误信息为 `"用户拒绝执行: <feedback>"`），确认状态 `denied`；
-         - 决定为允许：调用工具网关 `call(name, arguments)`，确认状态 `approved`；
-       - 若不需要确认：直接调用工具网关 `call(name, arguments)`，确认状态 `not_required`；
+         - 决定为拒绝：不调用工具网关，生成 `ToolResult.failure("用户拒绝执行")`（若拒绝决定带非空 `feedback`，错误信息为 `"用户拒绝执行: <feedback>"`），确认状态 `denied`，执行耗时 `0.0`；
+         - 决定为允许：调用工具网关 `call(name, arguments)` 并测量实际调用耗时，确认状态 `approved`；
+       - 若不需要确认：直接调用工具网关 `call(name, arguments)` 并测量实际调用耗时，确认状态 `not_required`；
+       - 发出 `ToolCallFinished(call_id, name, arguments=参数快照, result=结果快照, approval, duration_seconds=<实际执行耗时>)`；
      - 记录 `ToolCallRecord(call_id, name, arguments, result, approval)`；
      - 把结果序列化为 `role="tool"`、`tool_call_id=call.id` 的消息追加回完整历史；
      - 继续下一轮循环（被拒绝的调用同样产生一条工具结果消息）；
@@ -37,7 +43,7 @@
 4. 循环次数用尽仍有工具调用 → 抛出
    `AgentError("达到最大轮数(N)，已中止")`；
 5. `AgentError` 不回滚历史，已追加的 `tool_calls` 均有对应 tool 结果，保证历史配对完整；
-6. 循环内发生 `KeyboardInterrupt`（调用被取消）与系统级异常相同：执行 `del history[start:]` 回滚本轮新增消息后上抛，保留初始历史与之前轮次。
+6. 循环内发生 `KeyboardInterrupt`（调用被取消）与系统级异常相同：执行 `del history[start:]` 回滚本轮新增消息后上抛，保留初始历史与之前轮次；未完成步骤不补发成功结束事件。
 
 ## 3. 完整历史与初始历史
 
@@ -51,6 +57,7 @@
 - 被拒绝的调用必须生成一条 `role="tool"` 消息，内容为序列化后的失败结果，使用原调用 ID；
 - 确认请求、确认器交互与确认决定不作为消息写入模型上下文；模型通过工具结果中的 `错误: 用户拒绝执行`（或 `错误: 用户拒绝执行: <feedback>`）得知结果；
 - 完整历史本身不写入摘要或裁剪说明，只在内存与保存快照中保留真实消息；
+- 过程事件、文本增量、耗时、确认状态与展示用元数据不写入完整历史、步骤记录或会话文件；
 - 消息历史只保存在当前进程内；持久化由交互入口调用会话存储完成，Agent 不读写会话文件；
 - `history()` 返回完整历史副本（含 system），仅用于测试与调试；
 - `conversation_messages()` 返回不含 system 的完整对话消息副本，供交互入口保存与测试使用；外部修改副本不影响内部状态。
@@ -62,6 +69,7 @@
 - 传入 `messages` 为不含系统指令的完整对话消息；传入 `tools` 为本次 `schemas()` 结果；
 - 上下文视图只用于本次模型调用，不追加到完整历史；摘要与兜底裁剪说明不进入完整历史快照；
 - 每次模型响应后，若 `reply.usage` 存在且含整数 `prompt_tokens`，记录为最近一次实际输入 token，供 `Agent.context_usage()` 展示；
+- 模型调用优先使用后端的流式入口；流式失败时与完整调用失败一致：整轮回滚并上抛 `LLMError`；没有流式入口时回退到 `complete`，不产生 `TextDelta`；
 - 摘要失败由上下文管理内部处理为兜底裁剪，不作为异常触发回滚；上下文管理抛出的未预期异常属于系统级异常，按 §6 处理。
 
 ## 5. 工具结果序列化
@@ -69,7 +77,8 @@
 - 成功且未被截断 → `json.dumps(data, ensure_ascii=False)`；序列化失败退化为 `str(data)`；
 - 成功且被网关截断 → 使用网关返回的截断文本（字符串），不再二次序列化；
 - 失败 → `"错误: {error}"`；
-- 若 `result.truncated` 为真且结果文本尚未包含截断标记，追加 `\n...[已截断]`。
+- 若 `result.truncated` 为真且结果文本尚未包含截断标记，追加 `\n...[已截断]`；
+- `ToolResult.metadata` 不参与序列化，不写入模型上下文、步骤记录或会话文件。
 
 ## 6. 系统提示词与错误边界
 
@@ -89,3 +98,13 @@
 - 系统级异常（普通模型请求错误、上下文构造未预期异常、`KeyboardInterrupt` 取消、未预期程序异常）撤销本轮新增消息后上抛；撤销只移除 `start` 之后的本轮新增消息，加载的初始历史与之前轮次保留；
 - 超过最大轮数错误保留已配对历史；
 - 确认结果不持久化；恢复历史不会影响新的确认要求。
+
+## 7. 过程事件与回调隔离
+
+- 事件类型、字段与顺序以 `interfaces/spec_agent_events.md` 为准；本模块负责在模型请求开始/结束、文本增量、工具调用开始/结束阶段发出事件；
+- 事件回调只在 `chat()` 调用参数中传入；回调为 `None` 时行为与无事件机制完全一致；事件不写入完整历史、步骤记录或会话文件；
+- 事件中的参数与结果使用独立快照副本；回调修改事件字段不得影响模型上下文、工具参数、执行结果或历史；
+- 每次调用事件回调时捕获并忽略普通 `Exception`，不触发回滚或中断；不捕获/吞掉 `KeyboardInterrupt` 与 `SystemExit`；
+- 模型请求与工具执行耗时使用单调计时；模型耗时在成功完成时写入 `ModelRequestFinished`，工具耗时仅统计网关执行时间，被拒绝时为 `0.0`；
+- 工具开始事件早于确认请求，工具结束事件在结果与确认状态确定后发出；被拒绝的调用同样发出结束事件；
+- 流的文本增量只用于展示；上下文压缩产生的摘要请求、`compact()` 与保存恢复不发出过程事件；不发出模型内部思考或虚构进度。

@@ -2,7 +2,7 @@
 
 > 🧭 **A memory-enabled workspace agent CLI built from scratch in Python, aligned with the Build Agent course.**
 >
-> Learn foundational agent capabilities through an explicit tool-calling loop, per-call confirmation for file writes, Claude Code-style auto-saved sessions, automatic context compaction, and a clean layered architecture.
+> Learn foundational agent capabilities through an explicit tool-calling loop, per-call confirmation for file writes, Claude Code-style auto-saved sessions, automatic context compaction, streamed terminal rendering, and a clean layered architecture.
 
 <p align="center">
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.12+-blue.svg" alt="Python 3.12+"></a>
@@ -81,8 +81,16 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 
 Run `python -m helloagent --continue` to continue this conversation. Resuming, continuing, or forking replays the prior conversation in the same format as an uninterrupted session — user messages with the prompt marker and final assistant replies only, without banners, role labels, tool-call lines, or compaction summaries. Different workspaces keep separate session directories; a session file is bound to its workspace, and a mismatched or corrupt file is rejected with a clear error.
 
-Read/list/search tools run automatically; create/overwrite/replace tools always ask for confirmation, show a short content or edit preview, and default to deny. Only an explicit `y` or `yes` allows a write; answering `n <reason>` denies with a short explanation forwarded to the model, while anything else, EOF, or Ctrl+C denies it. The CLI prints only the final answer in normal input mode.
+Read/list/search tools run automatically; create/overwrite/replace tools always ask for confirmation, show a short content or edit preview, and default to deny. Only an explicit `y` or `yes` allows a write; answering `n <reason>` denies with a short explanation forwarded to the model, while anything else, EOF, or Ctrl+C denies it. In an interactive terminal the CLI streams text, shows process status and tool/diff blocks, and renders the final answer as Markdown; redirected/non-interactive output stays plain text with only the final answer.
 Interactive commands: `/help`, `/status`, `/compact [instructions]` (manual context compaction), `/exit`, `/quit`; unknown slash commands are handled locally without calling the model. Type `exit` or `quit` (or press `Ctrl+D` / `Ctrl+C` at the prompt) to leave; pressing `Ctrl+C` while an Agent request or `/compact` is running cancels it and returns to the prompt.
+
+### 🖥️ Streaming & Terminal Rendering
+
+- **Agent events & streaming**: `LLMClient.stream()` consumes model text deltas and assembles streamed tool-call fragments into the same complete reply/history shape as non-streaming calls; failures still roll back the whole turn.
+- **Process display**: interactive terminals show a waiting line and real model/tool elapsed times, `● Tool(args)` headers, `⎿` result summaries, safe truncation with `… +N lines`, and file diffs for successful `write_file` / `edit_file` calls.
+- **Markdown**: headings, bold, inline code, fenced code blocks, lists, and aligned tables render in interactive terminals using a pure-Python streaming renderer.
+- **Degradation**: non-TTY, redirected, injected, or `TERM=dumb` output prints only plain final text; `NO_COLOR` disables ANSI styles while keeping readable structure; no model internal reasoning is shown or fabricated.
+- **Not persisted**: events, timings, diffs, and colors never enter history or session files; resumed transcripts still replay only user messages and final assistant replies.
 
 ### 🛠️ Built-in Tools
 
@@ -95,7 +103,7 @@ Interactive commands: `/help`, `/status`, `/compact [instructions]` (manual cont
 | `edit_file` | Replace a unique literal match in a workspace file | Yes |
 | `count_words` | Count the words in a given text | No |
 
-File tools only operate inside the configured workspace root; path escapes (including `..`, absolute outside paths, and symlink targets outside the workspace) are rejected by the program even after confirmation. The workspace boundary is an application-level restriction, not an OS sandbox. v3.1 does not execute shell commands, access the network, or delete files. Modifying an existing file requires reading it first in the current process; if the file changes after it was read, writes are rejected until it is read again (new files do not require a prior read).
+File tools only operate inside the configured workspace root; path escapes (including `..`, absolute outside paths, and symlink targets outside the workspace) are rejected by the program even after confirmation. The workspace boundary is an application-level restriction, not an OS sandbox. v3.2 does not execute shell commands, access the network, or delete files. Modifying an existing file requires reading it first in the current process; if the file changes after it was read, writes are rejected until it is read again (new files do not require a prior read).
 
 ### 🧠 Sessions & Context
 
@@ -113,6 +121,7 @@ File tools only operate inside the configured workspace root; path escapes (incl
 - v2.0.0: workspace Agent released on 2026-12-26.
 - v3.0.0: memory Agent released on 2026-12-27.
 - v3.1.0: file-tool, approval, CLI, and context-compaction refinements released on 2026-12-27.
+- v3.2.0: terminal process rendering, Markdown, streaming events, and degradation released on 2026-12-27 (same Agent capability boundary as v3.x).
 
 See [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1), [ROADMAP v2.0.0](https://github.com/zjykzj/HelloAgent/issues/3), and [ROADMAP v3.0.0](https://github.com/zjykzj/HelloAgent/issues/4).
 
@@ -122,7 +131,7 @@ See [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1), [ROADMAP v2
 
 ### 🧪 Testing
 
-Unit tests are driven by a scripted fake LLM, fake approver, and fake summarizer — no real API calls or terminal interaction.
+Unit tests are driven by scripted fake models (including streaming chunks), fake approvers, fake summarizers, and controlled output streams — no real API calls or real terminal interaction.
 
 ```bash
 python -m pytest tests/ -v               # all tests (run from project root)

@@ -15,6 +15,7 @@ from helloagent.approval import ApprovalRequest
 from helloagent.cli.terminal_approver import TerminalApprover
 from helloagent.cli.transcript import render_session_transcript
 from helloagent.config import ConfigError, Settings
+from helloagent.events import ModelRequestFinished, ModelRequestStarted, TextDelta
 import helloagent.session as session_module
 from helloagent.llm import LLMError, ModelReply, ToolCall
 from helloagent.session import CompactionState, SessionError, SessionStore
@@ -61,7 +62,7 @@ class FakeAgent:
         self.items = list(items)
         self.messages = []
 
-    def chat(self, message):
+    def chat(self, message, *, on_event=None):
         self.messages.append(message)
         item = self.items.pop(0)
         if isinstance(item, Exception):
@@ -82,6 +83,100 @@ def run(agent, inputs):
         error=err,
     )
     return code, out.getvalue(), err.getvalue()
+
+
+class EventAgent:
+    def __init__(self, *, interrupt=False):
+        self.interrupt = interrupt
+        self.calls = 0
+
+    def chat(self, message, *, on_event=None):
+        self.calls += 1
+        if on_event is not None:
+            on_event(ModelRequestStarted(1, 1))
+            if not self.interrupt:
+                on_event(TextDelta("# 标题\n\n正文\n"))
+                on_event(ModelRequestFinished(1, 0.12, False))
+        if self.interrupt:
+            raise KeyboardInterrupt
+        return AgentResponse("# 标题\n\n正文\n")
+
+
+def _interactive_run(monkeypatch, agent, inputs, *, no_color=False):
+    tty_out = FakeTTY()
+    monkeypatch.setattr(sys, "stdout", tty_out)
+    if no_color:
+        monkeypatch.setenv("NO_COLOR", "1")
+    else:
+        monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("TERM", "xterm")
+    values = iter(inputs)
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(values))
+    code = cli_main.run_chat(agent)
+    return code, tty_out.getvalue()
+
+
+def test_interactive_terminal_renders_stream_events_and_markdown(monkeypatch):
+    code, raw = _interactive_run(
+        monkeypatch,
+        EventAgent(),
+        ["hi", "exit"],
+    )
+
+    assert code == 0
+    assert "\x1b[" in raw
+    text = re.sub(r"\x1b\[[0-9;]*m", "", raw)
+    assert "… 正在请求模型" in text
+    assert "标题" in text
+    assert "正文" in text
+    assert "**" not in text
+    assert "✻ 模型响应 (0.12s)" in text
+    assert text.count("标题") == 1
+
+
+def test_interactive_terminal_honors_no_color(monkeypatch):
+    code, raw = _interactive_run(
+        monkeypatch,
+        EventAgent(),
+        ["hi", "exit"],
+        no_color=True,
+    )
+
+    assert code == 0
+    assert "\x1b[" not in raw
+    assert "… 正在请求模型" in raw
+    assert "标题" in raw
+    assert "✻ 模型响应 (0.12s)" in raw
+
+
+def test_injected_streams_stay_plain_even_if_events_are_emitted():
+    out = io.StringIO()
+    err = io.StringIO()
+    agent = EventAgent()
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(["hi", "exit"]),
+        output=out,
+        error=err,
+    )
+
+    assert code == 0
+    assert out.getvalue().count("# 标题\n\n正文\n") == 1
+    assert "正在请求模型" not in out.getvalue()
+    assert "\x1b[" not in out.getvalue()
+    assert err.getvalue() == ""
+
+
+def test_interactive_cancel_after_waiting_event_closes_output(monkeypatch):
+    code, raw = _interactive_run(
+        monkeypatch,
+        EventAgent(interrupt=True),
+        ["hi", "exit"],
+    )
+
+    assert code == 0
+    assert "… 正在请求模型" in raw
+    assert "已取消当前请求。" in raw
 
 
 def test_blank_lines_ignored_and_exit():
@@ -253,7 +348,7 @@ class Response:
         self.text = text
 
 class FakeAgent:
-    def chat(self, message):
+    def chat(self, message, *, on_event=None):
         print(f"MESSAGE={message!r}", flush=True)
         return Response("ok")
 
@@ -323,7 +418,7 @@ class InterruptOnceAgent:
     def __init__(self):
         self.calls = 0
 
-    def chat(self, message):
+    def chat(self, message, *, on_event=None):
         self.calls += 1
         if self.calls == 1:
             raise KeyboardInterrupt

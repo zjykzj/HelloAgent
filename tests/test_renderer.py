@@ -1,0 +1,316 @@
+"""CLI 过程渲染单测：事件输出、工具摘要、差异、截断与降级。"""
+import io
+
+from helloagent.cli.renderer import TerminalRenderer
+from helloagent.events import (
+    ModelRequestFinished,
+    ModelRequestStarted,
+    TextDelta,
+    ToolCallFinished,
+    ToolCallStarted,
+)
+from tools.spec import ToolResult
+
+
+def make_renderer(*, interactive=True, color=False):
+    out = io.StringIO()
+    renderer = TerminalRenderer(
+        out,
+        interactive=interactive,
+        color=color,
+    )
+    return renderer, out
+
+
+def test_noninteractive_only_prints_raw_final_text():
+    renderer, out = make_renderer(interactive=False)
+    renderer.start_turn()
+    renderer.on_event(ModelRequestStarted(1, 1))
+    renderer.on_event(TextDelta("# raw\n"))
+    renderer.on_event(ModelRequestFinished(1, 0.1, False))
+    renderer.finish_turn("# raw")
+
+    assert out.getvalue() == "# raw\n\n"
+    assert "\x1b[" not in out.getvalue()
+
+
+def test_interactive_streams_markdown_and_does_not_repeat_final_text():
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(ModelRequestStarted(1, 2))
+    renderer.on_event(TextDelta("# 标题\n\n"))
+    renderer.on_event(TextDelta("正文 **粗体**\n"))
+    renderer.on_event(ModelRequestFinished(1, 0.25, False))
+    renderer.finish_turn("# 标题\n\n正文 **粗体**\n")
+
+    text = out.getvalue()
+    assert "… 正在请求模型\n" in text
+    assert "标题" in text
+    assert "正文 粗体" in text
+    assert "**" not in text
+    assert "✻ 模型响应 (0.25s)\n" in text
+    assert text.count("标题") == 1
+    assert text.endswith("\n\n")
+
+
+def test_interactive_fallback_renders_final_response_without_deltas():
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(ModelRequestStarted(1, 1))
+    renderer.on_event(ModelRequestFinished(1, 0.03, False))
+    renderer.finish_turn("**最终**回答")
+
+    text = out.getvalue()
+    assert "最终回答" in text
+    assert "**" not in text
+    assert text.count("最终回答") == 1
+
+
+def test_model_events_with_no_text_still_show_status():
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(ModelRequestStarted(1, 1))
+    renderer.on_event(ModelRequestFinished(1, 0.50, True))
+    renderer.finish_turn("")
+
+    text = out.getvalue()
+    assert "… 正在请求模型\n" in text
+    assert "✻ 模型响应 (0.50s)\n" in text
+
+
+def test_tool_start_formats_args_and_truncates_values():
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(
+        ToolCallStarted(
+            call_id="c1",
+            name="write_file",
+            arguments={"path": "notes/a.txt", "content": "x" * 100},
+            requires_approval=True,
+        )
+    )
+
+    text = out.getvalue()
+    assert text.startswith("● write_file(")
+    assert 'path="notes/a.txt"' in text
+    assert "content=" in text
+    assert "…" in text
+    assert "x" * 80 not in text
+
+
+def test_tool_start_empty_args():
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(
+        ToolCallStarted("c1", "count_words", {}, False)
+    )
+    assert out.getvalue() == "● count_words()\n"
+
+
+def test_read_search_list_and_generic_success_summaries():
+    cases = [
+        (
+            "read_file",
+            {"path": "a.txt", "start_line": 1, "end_line": 2, "total_lines": 5, "has_more": True},
+            "已读取 a.txt（第 1-2 行，共 5 行），还有更多",
+        ),
+        (
+            "read_file",
+            {"path": "empty.txt", "start_line": 1, "end_line": 0, "total_lines": 0, "has_more": False},
+            "已读取 empty.txt（空文件）",
+        ),
+        ("list_files", {"entries": [{"path": "a"}, {"path": "b"}]}, "共 2 项"),
+        ("count_words", {"count": 3}, '{"count": 3}'),
+    ]
+    for name, data, expected in cases:
+        renderer, out = make_renderer()
+        renderer.start_turn()
+        renderer.on_event(
+            ToolCallFinished(
+                call_id="c1",
+                name=name,
+                arguments={},
+                result=ToolResult.success(data),
+                approval="not_required",
+                duration_seconds=0.01,
+            )
+        )
+        text = out.getvalue()
+        assert f"  ⎿ {expected} (0.01s)\n" in text
+
+    matches = [{"path": "a.txt", "line": i, "text": f"m{i}"} for i in range(7)]
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(
+        ToolCallFinished(
+            call_id="c1",
+            name="search_text",
+            arguments={},
+            result=ToolResult.success({"matches": matches, "has_more": False}),
+            approval="not_required",
+            duration_seconds=0.01,
+        )
+    )
+    text = out.getvalue()
+    assert "  ⎿ 找到 7 处匹配 (0.01s)\n" in text
+    assert "    a.txt:0: m0\n" in text
+    assert "    a.txt:4: m4\n" in text
+    assert "    a.txt:5: m5" not in text
+    assert "    … +2 lines\n" in text
+
+
+def test_tool_failure_and_denied_are_marked_and_no_diff():
+    for approval, error in [
+        ("not_required", "参数错误: bad"),
+        ("denied", "用户拒绝执行: 不要写"),
+    ]:
+        renderer, out = make_renderer()
+        renderer.start_turn()
+        renderer.on_event(
+            ToolCallFinished(
+                call_id="c1",
+                name="edit_file",
+                arguments={"path": "a.txt", "old_text": "a", "new_text": "b"},
+                result=ToolResult.failure(error),
+                approval=approval,
+                duration_seconds=0.0,
+            )
+        )
+        text = out.getvalue()
+        assert f"  ⎿ ✗ {error} (0.00s)\n" in text
+        assert "    - " not in text
+        assert "    + " not in text
+
+
+def test_write_file_diff_new_and_updated():
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(
+        ToolCallFinished(
+            call_id="c1",
+            name="write_file",
+            arguments={"path": "a.txt", "content": "a\nb"},
+            result=ToolResult.success(
+                {"path": "a.txt", "bytes": 3},
+                metadata={"diff": {"path": "a.txt", "before": None, "after": "a\nb"}},
+            ),
+            approval="approved",
+            duration_seconds=0.02,
+        )
+    )
+    renderer.on_event(
+        ToolCallFinished(
+            call_id="c2",
+            name="write_file",
+            arguments={"path": "a.txt", "content": "new"},
+            result=ToolResult.success(
+                {"path": "a.txt", "bytes": 3},
+                metadata={"diff": {"path": "a.txt", "before": "old", "after": "new"}},
+            ),
+            approval="approved",
+            duration_seconds=0.03,
+        )
+    )
+    text = out.getvalue()
+    assert "  ⎿ 已创建 a.txt (+2 -0, 0.02s)\n" in text
+    assert "    + a\n" in text
+    assert "    + b\n" in text
+    assert "  ⎿ 已更新 a.txt (+1 -1, 0.03s)\n" in text
+    assert "    - old\n" in text
+    assert "    + new\n" in text
+
+
+def test_edit_file_diff_and_long_diff_truncation():
+    before = "\n".join(f"old{i}" for i in range(20))
+    after = "\n".join(f"new{i}" for i in range(20))
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(
+        ToolCallFinished(
+            call_id="c1",
+            name="edit_file",
+            arguments={"path": "a.txt", "old_text": before, "new_text": after},
+            result=ToolResult.success(
+                {"path": "a.txt", "replaced": 1},
+                metadata={"diff": {"path": "a.txt", "before": before, "after": after}},
+            ),
+            approval="approved",
+            duration_seconds=0.04,
+        )
+    )
+    text = out.getvalue()
+    assert "  ⎿ 已修改 a.txt (+20 -20, 0.04s)\n" in text
+    assert text.count("\n    - ") == 12
+    assert text.count("\n    + ") == 0
+    assert "    … +28 lines\n" in text
+
+
+def test_edit_file_diff_falls_back_to_arguments_without_metadata():
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(
+        ToolCallFinished(
+            call_id="c1",
+            name="edit_file",
+            arguments={"path": "a.txt", "old_text": "old", "new_text": "new"},
+            result=ToolResult.success({"path": "a.txt", "replaced": 1}),
+            approval="approved",
+            duration_seconds=0.01,
+        )
+    )
+    text = out.getvalue()
+    assert "  ⎿ 已修改 a.txt (+1 -1, 0.01s)\n" in text
+    assert "    - old\n" in text
+    assert "    + new\n" in text
+
+
+def test_truncated_result_summary_has_marker():
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(
+        ToolCallFinished(
+            call_id="c1",
+            name="count_words",
+            arguments={},
+            result=ToolResult.success({"count": 1}, truncated=True),
+            approval="not_required",
+            duration_seconds=0.01,
+        )
+    )
+    assert "（结果已截断） (0.01s)" in out.getvalue()
+
+
+def test_color_enabled_adds_ansi_and_color_disabled_removes_it():
+    event = ToolCallFinished(
+        call_id="c1",
+        name="write_file",
+        arguments={"path": "a.txt", "content": "new"},
+        result=ToolResult.success(
+            {"path": "a.txt", "bytes": 3},
+            metadata={"diff": {"path": "a.txt", "before": "old", "after": "new"}},
+        ),
+        approval="approved",
+        duration_seconds=0.01,
+    )
+    colored, out_color = make_renderer(color=True)
+    colored.start_turn()
+    colored.on_event(ToolCallStarted("c1", "write_file", {"path": "a.txt"}, True))
+    colored.on_event(event)
+    assert "\x1b[" in out_color.getvalue()
+
+    plain, out_plain = make_renderer(color=False)
+    plain.start_turn()
+    plain.on_event(ToolCallStarted("c1", "write_file", {"path": "a.txt"}, True))
+    plain.on_event(event)
+    assert "\x1b[" not in out_plain.getvalue()
+
+
+def test_abort_turn_flushes_partial_line():
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(ModelRequestStarted(1, 1))
+    renderer.on_event(TextDelta("partial"))
+    renderer.abort_turn()
+    text = out.getvalue()
+    assert "partial\n" in text
+    assert "模型响应" not in text

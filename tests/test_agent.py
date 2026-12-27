@@ -7,6 +7,13 @@ import pytest
 from helloagent.agent import Agent, AgentError, build_system_prompt
 from helloagent.approval import ApprovalDecision, ApprovalRequest
 from helloagent.context import SUMMARY_HEADER, ContextManager
+from helloagent.events import (
+    ModelRequestFinished,
+    ModelRequestStarted,
+    TextDelta,
+    ToolCallFinished,
+    ToolCallStarted,
+)
 from helloagent.llm import LLMError, ModelReply, ToolCall
 from tools.registry import register
 from tools.spec import ToolResult, ToolSpec
@@ -847,6 +854,249 @@ class TestContextUsageFacade:
         assert usage is not None
         assert usage.compacted is True
         assert usage.fallback is True
+
+
+class StreamingLLM:
+    """按脚本发出文本片段并返回完整回复，或在中途抛出异常。"""
+
+    def __init__(self, pieces, reply=None, exc=None):
+        self.pieces = list(pieces)
+        self.reply = reply
+        self.exc = exc
+        self.calls = []
+
+    def stream(self, messages, tools, on_text_delta=None):
+        self.calls.append((list(messages), tools))
+        for piece in self.pieces:
+            if on_text_delta is not None:
+                on_text_delta(piece)
+        if self.exc is not None:
+            raise self.exc
+        return self.reply
+
+
+class TestEventsAndStreaming:
+    def test_streaming_text_events_and_complete_history(self):
+        llm = StreamingLLM(["你", "好"], final_reply("你好"))
+        agent = Agent(llm)
+        events = []
+
+        response = agent.chat("hi", on_event=events.append)
+
+        assert response.text == "你好"
+        assert [type(event) for event in events] == [
+            ModelRequestStarted,
+            TextDelta,
+            TextDelta,
+            ModelRequestFinished,
+        ]
+        assert [event.text for event in events if isinstance(event, TextDelta)] == [
+            "你",
+            "好",
+        ]
+        started = events[0]
+        assert started.round_index == 1
+        assert started.message_count == 2
+        finished = events[-1]
+        assert finished.round_index == 1
+        assert finished.duration_seconds >= 0
+        assert finished.has_tool_calls is False
+        assert agent.conversation_messages() == [
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": "你好"},
+        ]
+        assert "TextDelta" not in json.dumps(agent.history(), ensure_ascii=False)
+
+    def test_complete_backend_emits_no_text_delta(self):
+        llm = ScriptedLLM([final_reply("ok")])
+        agent = Agent(llm)
+        events = []
+
+        agent.chat("hi", on_event=events.append)
+
+        assert [type(event) for event in events] == [
+            ModelRequestStarted,
+            ModelRequestFinished,
+        ]
+
+    def test_tool_events_order_fields_and_duration(self, workspace):
+        (workspace / "a.txt").write_text("hello", encoding="utf-8")
+        llm = ScriptedLLM(
+            [
+                tool_reply([("read_file", {"path": "a.txt"})]),
+                final_reply("读取完成"),
+            ]
+        )
+        agent = Agent(llm, workspace_root=workspace)
+        events = []
+
+        response = agent.chat("读文件", on_event=events.append)
+
+        assert response.text == "读取完成"
+        assert [type(event) for event in events] == [
+            ModelRequestStarted,
+            ModelRequestFinished,
+            ToolCallStarted,
+            ToolCallFinished,
+            ModelRequestStarted,
+            ModelRequestFinished,
+        ]
+        tool_start = events[2]
+        assert tool_start.name == "read_file"
+        assert tool_start.arguments == {"path": "a.txt"}
+        assert tool_start.requires_approval is False
+        tool_end = events[3]
+        assert tool_end.name == "read_file"
+        assert tool_end.arguments == {"path": "a.txt"}
+        assert tool_end.result.ok is True
+        assert tool_end.result.data["content"] == "hello"
+        assert tool_end.approval == "not_required"
+        assert tool_end.duration_seconds >= 0
+        assert events[1].has_tool_calls is True
+        assert events[5].has_tool_calls is False
+
+    def test_tool_start_precedes_approval_and_denied_finish(self, workspace):
+        order = []
+
+        class RecordingApprover:
+            def approve(self, request):
+                order.append("approve")
+                return ApprovalDecision.deny("用户拒绝执行", feedback="不要写入")
+
+        llm = ScriptedLLM(
+            [
+                tool_reply(
+                    [("write_file", {"path": "new.txt", "content": "x"})]
+                ),
+                final_reply("已取消写入"),
+            ]
+        )
+        agent = Agent(
+            llm,
+            workspace_root=workspace,
+            approver=RecordingApprover(),
+        )
+        events = []
+
+        def on_event(event):
+            events.append(event)
+            if isinstance(event, ToolCallStarted):
+                order.append("tool_start")
+
+        agent.chat("写文件", on_event=on_event)
+
+        assert order == ["tool_start", "approve"]
+        assert not (workspace / "new.txt").exists()
+        start = next(
+            event for event in events if isinstance(event, ToolCallStarted)
+        )
+        end = next(
+            event for event in events if isinstance(event, ToolCallFinished)
+        )
+        assert start.requires_approval is True
+        assert end.approval == "denied"
+        assert end.result.ok is False
+        assert end.result.error == "用户拒绝执行: 不要写入"
+        assert end.duration_seconds == 0.0
+
+    def test_approved_tool_event_has_approved_status(self, workspace):
+        approver = ScriptedApprover([ApprovalDecision.allow()])
+        llm = ScriptedLLM(
+            [
+                tool_reply(
+                    [("write_file", {"path": "new.txt", "content": "x"})]
+                ),
+                final_reply("完成"),
+            ]
+        )
+        agent = Agent(llm, workspace_root=workspace, approver=approver)
+        events = []
+        agent.chat("写文件", on_event=events.append)
+        end = next(
+            event for event in events if isinstance(event, ToolCallFinished)
+        )
+        assert end.approval == "approved"
+        assert end.result.ok is True
+        assert end.result.metadata["diff"]["before"] is None
+        assert end.result.metadata["diff"]["after"] == "x"
+        assert end.duration_seconds >= 0
+
+    def test_event_callback_errors_are_isolated(self):
+        llm = ScriptedLLM([final_reply("ok")])
+        agent = Agent(llm)
+
+        def bad_handler(_event):
+            raise RuntimeError("render bug")
+
+        response = agent.chat("hi", on_event=bad_handler)
+
+        assert response.text == "ok"
+        assert [m["role"] for m in agent.history()] == [
+            "system",
+            "user",
+            "assistant",
+        ]
+
+    def test_event_payload_mutation_does_not_affect_execution_or_history(self):
+        llm = ScriptedLLM(
+            [
+                tool_reply([("count_words", {"text": "one two three"})]),
+                final_reply("完成"),
+            ]
+        )
+        agent = Agent(llm)
+
+        def mutating_handler(event):
+            if isinstance(event, ToolCallStarted):
+                event.arguments["text"] = "changed"
+            elif isinstance(event, ToolCallFinished):
+                if isinstance(event.result.data, dict):
+                    event.result.data["count"] = 999
+
+        response = agent.chat("数词", on_event=mutating_handler)
+
+        assert response.text == "完成"
+        assert response.steps[0].result.data == {"count": 3}
+        tool_messages = [
+            message
+            for message in agent.conversation_messages()
+            if message["role"] == "tool"
+        ]
+        assert tool_messages == [
+            {
+                "role": "tool",
+                "tool_call_id": response.steps[0].call_id,
+                "content": '{"count": 3}',
+            }
+        ]
+
+    def test_invalid_on_event_rejected_before_history_change(self):
+        agent = Agent(ScriptedLLM([final_reply("ok")]))
+        before = agent.conversation_messages()
+        with pytest.raises(ValueError, match="on_event"):
+            agent.chat("hi", on_event=123)  # type: ignore[arg-type]
+        assert agent.conversation_messages() == before
+
+    def test_streaming_error_rolls_back_and_omits_finished_event(self):
+        initial = [
+            {"role": "user", "content": "old"},
+            {"role": "assistant", "content": "old answer"},
+        ]
+        llm = StreamingLLM(
+            ["部分"],
+            exc=LLMError("模型服务调用失败。"),
+        )
+        agent = Agent(llm, initial_history=initial)
+        events = []
+
+        with pytest.raises(LLMError):
+            agent.chat("new", on_event=events.append)
+
+        assert [type(event) for event in events] == [
+            ModelRequestStarted,
+            TextDelta,
+        ]
+        assert agent.conversation_messages() == initial
 
 
 class TestManualCompaction:

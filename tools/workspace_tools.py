@@ -477,6 +477,8 @@ def write_file(
         return ToolResult.failure("参数错误: content 必须是字符串")
     if target.exists() and target.is_dir():
         return ToolResult.failure(f"写入失败: 不是文件: {path}")
+    before_text: str | None = None
+    display_path = _display_path(root, target)
     if target.exists():
         try:
             current = target.read_bytes()
@@ -488,6 +490,7 @@ def write_file(
             return ToolResult.failure(
                 f"写入失败: 文件已被外部修改，请重新读取: {path}"
             )
+        before_text = current.decode("utf-8", errors="replace")
 
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -496,11 +499,19 @@ def write_file(
         return ToolResult.failure(f"写入失败: {exc}")
     if tracker is not None:
         tracker.remember(target, content.encode("utf-8"))
+    metadata = {
+        "diff": {
+            "path": display_path,
+            "before": before_text,
+            "after": content,
+        }
+    }
     return ToolResult.success(
         {
-            "path": _display_path(root, target),
+            "path": display_path,
             "bytes": len(content.encode("utf-8")),
-        }
+        },
+        metadata=metadata,
     )
 
 
@@ -555,7 +566,18 @@ def edit_file(
         return ToolResult.failure(f"替换失败: {exc}")
     if tracker is not None:
         tracker.remember(target, updated.encode("utf-8"))
-    return ToolResult.success({"path": _display_path(root, target), "replaced": 1})
+    display_path = _display_path(root, target)
+    metadata = {
+        "diff": {
+            "path": display_path,
+            "before": text,
+            "after": updated,
+        }
+    }
+    return ToolResult.success(
+        {"path": display_path, "replaced": 1},
+        metadata=metadata,
+    )
 
 
 def _bind_with_tracker(

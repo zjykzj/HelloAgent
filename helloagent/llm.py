@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -53,8 +54,16 @@ class LLMError(Exception):
         self.detail = detail
 
 
+class _StreamCallbackError(Exception):
+    """内部标记：透传 on_text_delta 回调自身抛出的异常。"""
+
+    def __init__(self, original: Exception) -> None:
+        super().__init__(str(original))
+        self.original = original
+
+
 class LLMClient:
-    """DeepSeek 非流式客户端（OpenAI 兼容协议）。"""
+    """DeepSeek 客户端（OpenAI 兼容协议，支持非流式与流式）。"""
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
@@ -145,6 +154,140 @@ class LLMClient:
             text=text,
             tool_calls=tool_calls,
             usage=usage,
+        )
+
+    def stream(
+        self,
+        messages: list[dict],
+        tools: list[dict],
+        on_text_delta: Callable[[str], None] | None = None,
+    ) -> ModelReply:
+        """执行一次流式补全，逐段通知正文并返回组装完成的回复。"""
+        self._ensure_encodable(messages, tools)
+
+        kwargs: dict[str, Any] = {
+            "model": self._settings.model,
+            "messages": messages,
+            "stream": True,
+        }
+        if tools:
+            kwargs["tools"] = tools
+            kwargs["tool_choice"] = "auto"
+
+        try:
+            stream = self._client.chat.completions.create(**kwargs)
+        except Exception as exc:
+            raise LLMError("模型服务调用失败。", detail=str(exc)) from exc
+
+        content_parts: list[str] = []
+        tool_parts: dict[int, dict[str, str]] = {}
+        usage: ModelUsage | None = None
+
+        try:
+            for chunk in stream:
+                raw_usage = getattr(chunk, "usage", None)
+                if raw_usage is not None:
+                    parsed_usage = self._parse_usage(raw_usage)
+                    if parsed_usage is not None:
+                        usage = parsed_usage
+
+                choices = getattr(chunk, "choices", None) or []
+                if not choices:
+                    continue
+                delta = getattr(choices[0], "delta", None)
+                if delta is None:
+                    continue
+
+                piece = getattr(delta, "content", None)
+                if isinstance(piece, str) and piece:
+                    content_parts.append(piece)
+                    if on_text_delta is not None:
+                        try:
+                            on_text_delta(piece)
+                        except Exception as exc:
+                            raise _StreamCallbackError(exc) from exc
+
+                delta_calls = getattr(delta, "tool_calls", None) or []
+                for position, raw_call in enumerate(delta_calls):
+                    index = getattr(raw_call, "index", None)
+                    if not isinstance(index, int) or isinstance(index, bool):
+                        index = position
+                    entry = tool_parts.setdefault(
+                        index, {"id": "", "name": "", "arguments": ""}
+                    )
+                    call_id = getattr(raw_call, "id", None)
+                    if isinstance(call_id, str) and call_id and not entry["id"]:
+                        entry["id"] = call_id
+                    function = getattr(raw_call, "function", None)
+                    if function is None:
+                        continue
+                    name_piece = getattr(function, "name", None)
+                    if isinstance(name_piece, str) and name_piece:
+                        entry["name"] += name_piece
+                    args_piece = getattr(function, "arguments", None)
+                    if isinstance(args_piece, str) and args_piece:
+                        entry["arguments"] += args_piece
+        except _StreamCallbackError as exc:
+            raise exc.original from None
+        except Exception as exc:
+            raise LLMError("模型服务调用失败。", detail=str(exc)) from exc
+
+        text = "".join(content_parts)
+        tool_calls: list[ToolCall] = []
+        raw_tool_calls: list[dict] = []
+        for index in sorted(tool_parts):
+            entry = tool_parts[index]
+            call_id = entry["id"] or f"call_{index}"
+            arguments: dict = {}
+            if entry["arguments"]:
+                try:
+                    parsed = json.loads(entry["arguments"])
+                except (json.JSONDecodeError, TypeError):
+                    parsed = None
+                if isinstance(parsed, dict):
+                    arguments = parsed
+            tool_calls.append(
+                ToolCall(id=call_id, name=entry["name"], arguments=arguments)
+            )
+            raw_tool_calls.append(
+                {
+                    "id": call_id,
+                    "type": "function",
+                    "function": {
+                        "name": entry["name"],
+                        "arguments": json.dumps(arguments, ensure_ascii=False),
+                    },
+                }
+            )
+
+        raw: dict[str, Any] = {"role": "assistant"}
+        if text:
+            raw["content"] = text
+        if raw_tool_calls:
+            raw["tool_calls"] = raw_tool_calls
+
+        return ModelReply(
+            raw=raw,
+            text=text,
+            tool_calls=tool_calls,
+            usage=usage,
+        )
+
+    @staticmethod
+    def _parse_usage(raw_usage: Any) -> ModelUsage | None:
+        if raw_usage is None:
+            return None
+
+        def _token_value(name: str) -> int | None:
+            value = getattr(raw_usage, name, None)
+            if isinstance(value, int) and not isinstance(value, bool):
+                return value
+            return None
+
+        return ModelUsage(
+            prompt_tokens=_token_value("prompt_tokens"),
+            completion_tokens=_token_value("completion_tokens"),
+            total_tokens=_token_value("total_tokens"),
         )
 
     @staticmethod

@@ -1,7 +1,7 @@
 # Modules — Specification Index
 
 > **Status:** Canonical — these documents define the authoritative
-> module contracts for HelloAgent v3.0.
+> module contracts for HelloAgent v3.2.
 
 ## What This Layer Covers
 
@@ -10,14 +10,14 @@
 ## 架构与依赖方向（单一事实源）
 
 ```text
-helloagent/cli/ → helloagent/（agent / approval / startup / session / context）→ tools/__init__.py（网关）→ 各工具文件
+helloagent/cli/ → helloagent/（agent / events / approval / startup / session / context）→ tools/__init__.py（网关）→ 各工具文件
 ```
 
 硬约束：
 
 - **单向，禁止反向**：`tools/` 内工具文件不 import `helloagent/`；编排层不 import 具体工具文件（只通过 `tools` 包公开的网关/注册接口）
 - **tools/ 零框架依赖**：工具 = 函数 + `ToolSpec` 元数据，对 LLM 无感知
-- **core 前端无关**：核心不 import 任何前端；确认器由交互入口实现并通过接口注入
+- **core 前端无关**：核心不 import 任何前端；确认器由交互入口实现并通过接口注入；过程事件通过 CLI 传入的回调发出，核心只依赖事件数据结构，不 import CLI，渲染错误不影响核心状态
 - **权限与审批独立**：`helloagent/approval.py` 不依赖 CLI、模型客户端、会话存储或具体工具
 - **会话与上下文独立**：`helloagent/session.py`、`helloagent/context.py` 不依赖 CLI、Agent 核心或具体模型客户端；`context.py` 只通过 `Summarizer` 协议调用摘要能力
 - **核心不读写会话文件**：Agent 只维护完整历史并通过 `ContextManager.build` 构造模型上下文视图，提供不含系统指令的完整历史快照；会话选择与保存由 CLI 通过 `SessionStore` 完成
@@ -30,11 +30,11 @@ helloagent/cli/ → helloagent/（agent / approval / startup / session / context
 |---|----------|---------|
 | 1 | `spec_config.md` | 配置读取、默认值、工作区/会话目录/上下文预算校验与 `ConfigError` 契约 |
 | 2 | `spec_startup.md` | 启动装配：注册工作区工具、创建客户端/上下文/Agent、注入确认器与初始历史 |
-| 3 | `spec_llm.md` | `LLMClient` 非流式接口、回复解析与错误契约（含无工具请求复用） |
+| 3 | `spec_llm.md` | `LLMClient` 非流式与流式接口、回复解析/组装、文本增量回调与错误契约（含无工具请求复用） |
 | 4 | `spec_approval.md` | 权限与审批：确认请求构造、确认器接口调用与默认拒绝 |
-| 5 | `spec_agent_loop.md` | Agent 循环、完整历史、初始历史、模型上下文视图、确认步骤、拒绝结果、回滚与护栏契约 |
-| 6 | `spec_cli.md` | CLI 参数（工作区、`--continue` / `--resume` / `--fork-session` / `--session-id` / `--no-session-persistence`）、会话选择、启动与恢复历史回放、输入循环、终端确认器、每轮保存与错误处理契约 |
-| 7 | `spec_builtin_tools.md` | 内置工作区文件工具与 `count_words` 行为契约（v3.0 保持不变） |
+| 5 | `spec_agent_loop.md` | Agent 循环、完整历史、初始历史、模型上下文视图、过程事件与流式调用边界、确认步骤、拒绝结果、回滚与护栏契约 |
+| 6 | `spec_cli.md` | CLI 参数、会话选择、启动与恢复历史回放、输入循环、过程事件渲染、diff/Markdown/终端降级、终端确认器、每轮保存与错误处理契约 |
+| 7 | `spec_builtin_tools.md` | 内置工作区文件工具（含展示元数据）与 `count_words` 行为契约 |
 | 8 | `spec_session_context.md` | 会话存储（UUID/工作区项目目录/列表/最近会话/格式校验/原子写入/压缩检查点）与上下文管理（token 预算/分组/摘要/兜底/手动 `compact`）行为契约 |
 
 ## Relationship to Other Layers
@@ -49,6 +49,7 @@ helloagent/cli/ → helloagent/（agent / approval / startup / session / context
 
 - 新人 → 先读 [architecture.md](../architecture.md) 与 interfaces/，再读本层
 - 改核心 → `spec_agent_loop.md`、`spec_startup.md`
+- 改事件、流式或终端呈现 → `spec_agent_events.md`、`spec_llm.md`、`spec_agent_loop.md`、`spec_cli.md`
 - 改确认流程 → `spec_approval.md`、`spec_cli.md`
 - 改会话或上下文 → `spec_session_context.md`、`spec_cli.md`、`spec_config.md`
 - 加工具 → `modules/spec_builtin_tools.md` 与 `interfaces/spec_tool_contract.md`

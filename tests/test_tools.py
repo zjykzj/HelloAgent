@@ -134,6 +134,19 @@ class TestRegistry:
         assert result.truncated is False
         assert result.data == {"value": 1}
 
+    def test_metadata_is_preserved_when_result_is_truncated(self):
+        long_text = "x" * (MAX_RESULT_CHARS + 50)
+        metadata = {"diff": {"path": "a.txt", "before": "old", "after": long_text}}
+        register(
+            _spec("__test_meta__"),
+            lambda: ToolResult.success(long_text, metadata=metadata),
+        )
+
+        result = call("__test_meta__", {})
+
+        assert result.truncated is True
+        assert result.metadata == metadata
+
     def test_requires_approval_metadata_and_schema_projection(self):
         spec = ToolSpec(
             name="__test_approval__",

@@ -390,6 +390,13 @@ class TestWriteFile:
         )
         assert result.ok
         assert result.data == {"path": "notes/todo.md", "bytes": 6}
+        assert result.metadata == {
+            "diff": {
+                "path": "notes/todo.md",
+                "before": None,
+                "after": "待办",
+            }
+        }
         assert (workspace / "notes" / "todo.md").read_text(
             encoding="utf-8"
         ) == "待办"
@@ -400,6 +407,13 @@ class TestWriteFile:
         tracker = _tracked_read(workspace, "a.txt")
         result = write_file(workspace, "a.txt", "new", tracker=tracker)
         assert result.ok
+        assert result.metadata == {
+            "diff": {
+                "path": "a.txt",
+                "before": "old",
+                "after": "new",
+            }
+        }
         assert target.read_text(encoding="utf-8") == "new"
 
     def test_existing_file_requires_prior_read(self, workspace):
@@ -408,6 +422,7 @@ class TestWriteFile:
         result = call("write_file", {"path": "a.txt", "content": "new"})
         assert not result.ok
         assert result.error == "写入失败: 请先读取文件: a.txt"
+        assert result.metadata is None
         assert target.read_text(encoding="utf-8") == "old"
 
     def test_rejects_external_change_after_read(self, workspace):
@@ -510,7 +525,15 @@ class TestEditFile:
         target = workspace / "a.txt"
         target.write_text("old", encoding="utf-8")
         tracker = _tracked_read(workspace, "a.txt")
-        assert edit_file(workspace, "a.txt", "old", "new", tracker=tracker).ok
+        result = edit_file(workspace, "a.txt", "old", "new", tracker=tracker)
+        assert result.ok
+        assert result.metadata == {
+            "diff": {
+                "path": "a.txt",
+                "before": "old",
+                "after": "new",
+            }
+        }
         assert edit_file(workspace, "a.txt", "new", "newer", tracker=tracker).ok
         assert target.read_text(encoding="utf-8") == "newer"
 

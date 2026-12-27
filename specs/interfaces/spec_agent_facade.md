@@ -1,12 +1,12 @@
 # Agent Facade：交互层与编排层的接口契约
 
-> **Version:** v4.5 | **Last Updated:** 2026-12-27
+> **Version:** v4.6 | **Last Updated:** 2026-12-27
 
 ## 1. 目的
 
 定义交互层（CLI）对编排层的**唯一依赖面**。
 交互层不得 import 编排层内部实现，只通过本 facade 消费。
-本版本包含工具执行前确认（权限与审批）的注入、初始历史加载、上下文管理视图与完整历史快照；不包含事件流、流式输出或步骤过程可视化。
+本版本包含工具执行前确认（权限与审批）的注入、初始历史加载、上下文管理视图、完整历史快照，以及只读过程事件回调；事件类型与顺序见 `specs/interfaces/spec_agent_events.md`。模型流式响应由模型客户端内部组装为完整 `ModelReply`，不在 facade 中暴露协议细节。
 
 ## 2. 类型契约
 
@@ -43,7 +43,12 @@ class Agent:
         context_manager: ContextManager | None = None,
     ) -> None: ...
 
-    def chat(self, message: str) -> AgentResponse: ...
+    def chat(
+        self,
+        message: str,
+        *,
+        on_event: Callable[[AgentEvent], None] | None = None,
+    ) -> AgentResponse: ...
     def history(self) -> list[dict]: ...
     def conversation_messages(self) -> list[dict]: ...
     def conversation_compaction(self) -> CompactionState | None: ...
@@ -51,13 +56,14 @@ class Agent:
     def compact(self, instructions: str | None = None) -> ContextUsage | None: ...
 ```
 
-- `llm`：实现 `complete(messages, tools) -> ModelReply` 的对象；
+- `llm`：实现 `complete(messages, tools) -> ModelReply` 的对象；若同时提供 `stream(messages, tools, on_text_delta=None) -> ModelReply`，Agent 优先使用流式入口，否则回退到 `complete`；
 - `max_rounds`：单次 `chat()` 允许的最大模型轮数，必须为正整数；
 - `workspace_root`：构造系统提示词与确认请求时使用的工作区根目录，默认当前工作目录；启动装配负责校验目录存在；
 - `system_prompt`：显式指定系统提示词；为空时按 `workspace_root` 生成默认提示词；
 - `approver`：确认器实现；缺省为 `None`，此时需要确认的工具调用默认拒绝；
 - `initial_history`：可选的初始对话消息（来自会话恢复），只包含非系统消息；Agent 复制保存，不执行其中的历史工具调用；包含 `system` 角色或结构非法时抛出 `ValueError`；缺省为空；
 - `context_manager`：实现 `build(system_prompt=..., messages=..., tools=...) -> list[dict]` 的上下文管理对象；缺省使用默认 `ContextManager`（默认 token 预算 32000，无摘要器，超预算时使用确定性兜底裁剪）；
+- `chat(message, *, on_event=None)`：处理一条用户消息。`on_event` 为可选同步过程事件回调，类型与顺序见 `spec_agent_events.md`；`on_event` 不是 `None` 或可调用对象时，在修改历史前抛出 `ValueError`；回调抛出的普通 `Exception` 被隔离并忽略，不影响历史、循环或返回值；`on_event=None` 时行为与无事件机制一致；
 - `history()`：返回当前消息历史副本（首条为系统指令，其后为初始历史与本轮消息），仅用于测试与调试；
 - `conversation_messages()`：返回当前完整对话消息的副本，**不包含系统指令**，包含初始历史与本轮全部真实消息（user / assistant / tool）；用于会话保存与测试；返回副本，外部修改不影响内部状态；
 - `context_usage()`：返回最近一次模型上下文视图的 `ContextUsage`（含 `used_tokens`、`max_tokens`、`compacted`、`fallback` 与最近一次模型响应的 `actual_prompt_tokens`）；尚未构建过上下文时返回 `None`；
@@ -76,22 +82,24 @@ class Agent:
   - 允许：再调用网关执行，步骤记录 `approval="approved"`；
   - 拒绝：不调用网关，生成 `ToolResult.failure("用户拒绝执行")`（若确认决定带非空 `feedback`，错误信息为 `"用户拒绝执行: <feedback>"`），使用原调用 ID 写回工具结果消息，步骤记录 `approval="denied"`，循环继续；
 - 确认请求与决定不作为独立消息写入模型上下文；模型只看到拒绝对应的失败工具结果；
-- 确认结果不写入完整历史快照或会话文件；恢复历史不会恢复任何授权。
+- 确认结果不写入完整历史快照或会话文件；恢复历史不会恢复任何授权；
+- 过程事件不写入完整历史或步骤记录，也不改变工具调用、确认与回滚语义；事件只用于展示；
+- 使用流式模型后端时，文本增量事件只用于即时展示；流式失败或取消仍按整轮回滚；流式响应最终组装的 `ModelReply.raw` 与非流式保持同样的历史形状。
 
 ## 5. 异常契约
 
 | 异常 | 触发条件 | 历史状态 |
 |---|---|---|
 | `ValueError`（构造时） | `max_rounds` 非正整数、`initial_history` 结构非法或包含 system 消息 | 不创建 Agent / 不修改传入历史 |
-| `LLMError` / 模型调用异常 | 普通模型请求的 `llm.complete()` 抛出异常 | 回滚本轮新增消息后上抛 |
+| `LLMError` / 模型调用异常 | 普通模型请求的 `llm.complete()` 或 `llm.stream()` 抛出异常 | 回滚本轮新增消息后上抛；已发出的文本增量事件不影响历史 |
 | `KeyboardInterrupt` | 调用被取消（如交互层 Ctrl+C） | 回滚本轮新增消息后上抛；交互层可捕获并回到输入循环 |
 | `AgentError` | 超过最大轮数 | 保留已配对的工具调用/结果消息（无悬挂 `tool_call`） |
-| `ValueError`（`chat()`） | 消息不是字符串或包含无法 UTF-8 编码的字符 | 不修改历史 |
+| `ValueError`（`chat()`） | 消息不是字符串、包含无法 UTF-8 编码的字符，或 `on_event` 非法 | 不修改历史 |
 
 使用者拒绝执行不是异常；它通过失败工具结果回传给模型。确认器缺失、中断或异常按默认拒绝处理。摘要请求失败由上下文管理转为兜底裁剪，不作为系统异常上抛。
 
 ## 6. 稳定性承诺
 
-- 交互层只依赖本 facade、`AgentResponse`、`ToolCallRecord`、`interfaces/spec_approval_contract.md` 与 `interfaces/spec_session_context_contract.md`；
+- 交互层只依赖本 facade、`AgentResponse`、`ToolCallRecord`、`interfaces/spec_agent_events.md`、`interfaces/spec_approval_contract.md` 与 `interfaces/spec_session_context_contract.md`；
 - CLI 通过 `conversation_messages()` 获取保存快照，不直接访问内部历史结构或 LLM 客户端内部；
-- 回复字段、确认语义、完整历史快照与异常语义的变更须先更新本 spec。
+- 回复字段、确认语义、完整历史快照、事件顺序与异常语义的变更须先更新本 spec 与事件 spec。

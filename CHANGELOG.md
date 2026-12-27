@@ -7,9 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-27
+
+### Added
+
+- **Agent process events**: `Agent.chat()` accepts an optional read-only event callback with model request start/end, text deltas, and tool call start/end events carrying names, arguments, results, actual durations, and approval status; callback errors are isolated and events never enter history or session files.
+- **Streaming model responses**: `LLMClient.stream()` consumes text deltas and assembles streamed tool-call fragments into the same complete reply and history shape as non-streaming calls, with unified error wrapping and whole-turn rollback on failure.
+- **Terminal process rendering**: interactive terminals show model waiting/elapsed status, `● Tool(args)` headers, `⎿` result summaries, safe `… +N lines` truncation, and file diffs for successful `write_file` / `edit_file` calls.
+- **Streaming Markdown rendering**: a pure-Python renderer handles headings, bold text, inline code, fenced code blocks, lists, and aligned tables (including wide CJK characters) without adding dependencies.
+- **Terminal degradation**: non-TTY, redirected, injected, or `TERM=dumb` output prints only plain final text; `NO_COLOR` disables ANSI styles while keeping readable structure; process events, timings, diffs, and colors are never persisted.
+- **Tool display metadata**: `ToolResult.metadata` carries diff inputs for successful file writes/edits without being serialized to the model or stored in history.
+
 ### Changed
 
-- **Two-book documentation structure**: split documentation into the Build Agent course and the HelloAgent handbook (capability map and latest-release usage), and restore the book-style documentation site with navigation, favicon, and layout improvements.
+- **Interactive CLI output**: normal interactive sessions stream model text, render process blocks and Markdown, and fall back to the complete response when no deltas were emitted; non-interactive output remains plain final text.
+- **Documentation boundaries**: course topics anchor major-version Agent capability scopes (v3.x refinements such as terminal rendering do not rewrite the Build Agent course); detailed contracts live in specs and capability/usage docs record product changes.
+- **Documentation structure**: split documentation into the Build Agent course and the HelloAgent handbook (capability map and latest-release usage), and restore the book-style documentation site with navigation, favicon, and layout improvements.
 - **Reproducible documentation builds**: pin MkDocs, theme, and extension versions and keep theme overrides under `docs/` while excluding them from generated site output.
 - **Focused sidebar navigation**: keep only the active documentation branch expanded, allow section titles to toggle individually, and scroll the active item into view after navigation.
 

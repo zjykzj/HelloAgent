@@ -1,13 +1,13 @@
 # Tool Contract：ToolSpec / ToolResult / 网关协议
 
-> **Version:** v3.1 | **Last Updated:** 2026-12-27
+> **Version:** v3.2 | **Last Updated:** 2026-12-27
 
 ## 1. 目的
 
 定义编排层与应用层之间的唯一耦合点：每个工具以统一契约暴露，通过网关自注册、被查询、被调度。
 编排层只通过本契约接触应用层，不得接触工具实现细节。
 
-本版本增加程序侧确认要求标记 `requires_approval` 与工作区文件工具；`count_words` 等纯计算工具保留。
+本版本增加 `ToolResult.metadata` 展示元数据字段（不进入模型结果），用于向前端提供如文件差异等展示材料；`requires_approval` 与工作区文件工具保持 v3.1 语义。
 
 ## 2. ToolSpec —— 工具元数据契约
 
@@ -33,14 +33,15 @@
 | data | Any | `ok=True` 时结果数据（可为标量、dict、list 或截断后的文本） |
 | error | str | `ok=False` 时错误消息，回传给 LLM 由其向用户解释 |
 | truncated | bool | 结果是否因超过长度上限被网关截断，默认 `False` |
+| metadata | dict \| None | 可选的展示元数据，默认 `None`；不序列化给模型，不进入历史或会话文件，事件回调与前端渲染可使用 |
 
-- 构造：`ToolResult.success(data)` / `ToolResult.failure(error)`，均可传入 `truncated`；
+- 构造：`ToolResult.success(data, *, truncated=False, metadata=None)` / `ToolResult.failure(error, *, truncated=False, metadata=None)`；
 - **错误不抛异常**：工具失败一律以 `ok=False` 返回，错误消息成为 LLM 上下文；路径越界、文件不存在、匹配失败等也是业务失败；
 - **使用者拒绝执行**同样以 `ToolResult.failure("用户拒绝执行")` 表示（若确认决定带非空 `feedback`，错误信息为 `"用户拒绝执行: <feedback>"`），由 Agent 核心生成并写回历史，不经过工具实现；
 - **截断由网关完成**：结果文本（成功时为 `data` 的 JSON/字符串表示，失败时为 `error`）
   超过 `MAX_RESULT_CHARS`（12000 字符）时，网关截断该文本并返回 `truncated=True`；
-  成功结果被截断时 `data` 为截断后的文本，失败结果被截断时 `error` 为截断后的文本。
-  Agent 核心序列化结果时根据 `truncated` 追加截断标记。
+  成功结果被截断时 `data` 为截断后的文本，失败结果被截断时 `error` 为截断后的文本；
+- **`metadata` 仅用于展示**：网关截断结果时保留原 `metadata`；Agent 序列化回传给模型的工具结果时忽略 `metadata`，历史与步骤记录也不依赖它；事件回调收到的是快照副本，前端可以读取但不能依赖它做权限或执行决策；
 
 ## 4. 网关协议（register / schemas / requires_approval / call）
 

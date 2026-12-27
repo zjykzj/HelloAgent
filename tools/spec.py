@@ -24,18 +24,34 @@ class ToolResult:
 
     ok=True 时 data 为结果数据；
     ok=False 时 error 为错误消息，回传给 LLM 由其向用户解释；
-    truncated=True 表示结果已被网关截断。
+    truncated=True 表示结果已被网关截断；
+    metadata 为可选展示元数据，不序列化给模型。
     """
 
     ok: bool
     data: Any = None
     error: str = ""
     truncated: bool = False
+    metadata: dict | None = None
 
     @classmethod
-    def success(cls, data: Any, *, truncated: bool = False) -> "ToolResult":
-        return cls(ok=True, data=data, truncated=truncated)
+    def success(
+        cls,
+        data: Any,
+        *,
+        truncated: bool = False,
+        metadata: dict | None = None,
+    ) -> "ToolResult":
+        return cls(ok=True, data=data, truncated=truncated, metadata=metadata)
 
     @classmethod
-    def failure(cls, error: str, *, truncated: bool = False) -> "ToolResult":
-        return cls(ok=False, error=error, truncated=truncated)
+    def failure(
+        cls,
+        error: str,
+        *,
+        truncated: bool = False,
+        metadata: dict | None = None,
+    ) -> "ToolResult":
+        return cls(
+            ok=False, error=error, truncated=truncated, metadata=metadata
+        )

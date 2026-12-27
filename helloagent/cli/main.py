@@ -1,4 +1,4 @@
-"""v3.0 有记忆的 Agent 交互式 CLI（Claude Code 风格会话管理）。"""
+"""v3.2 有记忆的 Agent 交互式 CLI（会话管理、过程渲染与终端降级）。"""
 from __future__ import annotations
 
 import argparse
@@ -12,6 +12,7 @@ except ImportError:  # pragma: no cover - platform-dependent
     _readline = None
 
 from helloagent.agent import Agent, AgentError
+from helloagent.cli.renderer import TerminalRenderer
 from helloagent.cli.terminal_approver import TerminalApprover
 from helloagent.cli.terminal_style import (
     BOLD,
@@ -272,6 +273,11 @@ def run_chat(
     terminal_input = input_fn is None and output is None
     tty_terminal = terminal_input and is_tty(out)
     prompt = _prompt_for(out, terminal_input)
+    renderer = TerminalRenderer(
+        out,
+        interactive=tty_terminal,
+        color=supports_color(out) if tty_terminal else False,
+    )
 
     def read_line() -> str:
         if terminal_input:
@@ -358,23 +364,27 @@ def run_chat(
                 err.flush()
                 continue
 
+            renderer.start_turn()
             try:
-                response = agent.chat(message)
+                response = agent.chat(message, on_event=renderer.on_event)
             except KeyboardInterrupt:
-                out.write("\n已取消当前请求。\n")
+                renderer.abort_turn()
+                if tty_terminal:
+                    out.write("已取消当前请求。\n")
+                else:
+                    out.write("\n已取消当前请求。\n")
                 out.flush()
                 save_current()
                 continue
             except (LLMError, AgentError, ValueError) as exc:
+                renderer.abort_turn()
                 err.write(f"错误: {exc}\n")
                 err.flush()
                 _display_context_usage(agent, out)
                 save_current()
                 continue
 
-            if response.text:
-                out.write(response.text + "\n\n")
-                out.flush()
+            renderer.finish_turn(response.text)
             _display_context_usage(agent, out)
             save_current()
     except KeyboardInterrupt:

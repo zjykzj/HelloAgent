@@ -76,8 +76,18 @@ def _apply_limit(result: ToolResult) -> ToolResult:
     keep = max(0, MAX_RESULT_CHARS - len(TRUNCATE_MARKER))
     clipped = text[:keep]
     if result.ok:
-        return ToolResult(ok=True, data=clipped, truncated=True)
-    return ToolResult(ok=False, error=clipped, truncated=True)
+        return ToolResult(
+            ok=True,
+            data=clipped,
+            truncated=True,
+            metadata=result.metadata,
+        )
+    return ToolResult(
+        ok=False,
+        error=clipped,
+        truncated=True,
+        metadata=result.metadata,
+    )
 
 
 def _result_text(result: ToolResult) -> str:

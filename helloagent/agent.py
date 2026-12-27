@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import json
 import platform
+import time
 from pathlib import Path
 from typing import Protocol, Sequence
 
@@ -12,6 +13,15 @@ from helloagent.context import (
     ContextManager,
     ContextUsage,
     DEFAULT_CONTEXT_TOKENS,
+)
+from helloagent.events import (
+    AgentEvent,
+    EventCallback,
+    ModelRequestFinished,
+    ModelRequestStarted,
+    TextDelta,
+    ToolCallFinished,
+    ToolCallStarted,
 )
 from helloagent.llm import ModelReply
 from helloagent.session import CompactionState, validate_messages
@@ -101,10 +111,17 @@ class Agent:
             *validated_initial,
         ]
 
-    def chat(self, message: str) -> AgentResponse:
+    def chat(
+        self,
+        message: str,
+        *,
+        on_event: EventCallback | None = None,
+    ) -> AgentResponse:
         """处理一条用户消息，返回最终文本与工具调用记录。"""
         if not isinstance(message, str):
             raise ValueError("消息必须是字符串")
+        if on_event is not None and not callable(on_event):
+            raise ValueError("on_event 必须是可调用对象或 None")
         try:
             message.encode("utf-8")
         except UnicodeEncodeError as exc:
@@ -114,15 +131,51 @@ class Agent:
         self._history.append({"role": "user", "content": message})
         steps: list[ToolCallRecord] = []
 
+        def emit(event: AgentEvent) -> None:
+            if on_event is None:
+                return
+            try:
+                on_event(event)
+            except Exception:
+                pass
+
+        def on_text_delta(piece: str) -> None:
+            if isinstance(piece, str) and piece:
+                emit(TextDelta(text=piece))
+
         try:
-            for _ in range(self._max_rounds):
+            for round_index in range(1, self._max_rounds + 1):
                 tool_schemas = schemas()
                 context_messages = self._context_manager.build(
                     system_prompt=self._system_prompt,
                     messages=self._history[1:],
                     tools=tool_schemas,
                 )
-                reply = self._llm.complete(context_messages, tool_schemas)
+                emit(
+                    ModelRequestStarted(
+                        round_index=round_index,
+                        message_count=len(context_messages),
+                    )
+                )
+                model_started = time.perf_counter()
+                stream_fn = getattr(self._llm, "stream", None)
+                if callable(stream_fn):
+                    reply = stream_fn(
+                        context_messages,
+                        tool_schemas,
+                        on_text_delta=on_text_delta,
+                    )
+                else:
+                    reply = self._llm.complete(context_messages, tool_schemas)
+                model_duration = time.perf_counter() - model_started
+                emit(
+                    ModelRequestFinished(
+                        round_index=round_index,
+                        duration_seconds=model_duration,
+                        has_tool_calls=bool(reply.tool_calls),
+                    )
+                )
+
                 usage = getattr(reply, "usage", None)
                 self._last_prompt_tokens = (
                     usage.prompt_tokens
@@ -135,8 +188,18 @@ class Agent:
                     return AgentResponse(text=reply.text or "", steps=steps)
 
                 for tool_call in reply.tool_calls:
+                    needs_approval = requires_approval(tool_call.name)
+                    emit(
+                        ToolCallStarted(
+                            call_id=tool_call.id,
+                            name=tool_call.name,
+                            arguments=copy.deepcopy(tool_call.arguments),
+                            requires_approval=needs_approval,
+                        )
+                    )
                     approval_status = "not_required"
-                    if requires_approval(tool_call.name):
+                    duration = 0.0
+                    if needs_approval:
                         decision = request_approval(
                             tool_call.name,
                             tool_call.arguments,
@@ -145,7 +208,9 @@ class Agent:
                         )
                         if decision.allowed:
                             approval_status = "approved"
+                            tool_started = time.perf_counter()
                             result = call(tool_call.name, tool_call.arguments)
+                            duration = time.perf_counter() - tool_started
                         else:
                             approval_status = "denied"
                             error = "用户拒绝执行"
@@ -154,8 +219,20 @@ class Agent:
                                 error = f"{error}: {feedback.strip()}"
                             result = ToolResult.failure(error)
                     else:
+                        tool_started = time.perf_counter()
                         result = call(tool_call.name, tool_call.arguments)
+                        duration = time.perf_counter() - tool_started
 
+                    emit(
+                        ToolCallFinished(
+                            call_id=tool_call.id,
+                            name=tool_call.name,
+                            arguments=copy.deepcopy(tool_call.arguments),
+                            result=copy.deepcopy(result),
+                            approval=approval_status,
+                            duration_seconds=duration,
+                        )
+                    )
                     steps.append(
                         ToolCallRecord(
                             call_id=tool_call.id,

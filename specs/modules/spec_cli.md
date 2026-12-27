@@ -1,11 +1,11 @@
 # Module Spec：CLI 交互层（helloagent/cli/）
 
-> **Version:** v5.9 | **Last Updated:** 2026-12-27
+> **Version:** v6.0 | **Last Updated:** 2026-12-27
 
 ## 1. 职责
 
-提供 v3.0 命令行界面：按 Claude Code 风格管理自动会话（默认保存、继续最近会话、恢复/选择会话、分叉会话）、在恢复已有会话时按正常对话格式回放历史对话、解析工作区与会话参数、读取用户输入、在修改文件前展示确认提示、调用 Agent、打印最终回复与可读错误、在每轮调用结束后保存会话。
-CLI 只依赖 `interfaces/spec_agent_facade.md`、`interfaces/spec_approval_contract.md` 与 `interfaces/spec_session_context_contract.md` 暴露的接口，不直接访问消息历史内部结构或 LLM 客户端内部。
+提供 v3.2 命令行界面：按 Claude Code 风格管理自动会话（默认保存、继续最近会话、恢复/选择会话、分叉会话）、在恢复已有会话时按正常对话格式回放历史对话、解析工作区与会话参数、读取用户输入、在修改文件前展示确认提示、通过 Agent 事件回调渲染模型请求状态、文本增量、工具过程、文件差异与 Markdown 回复、按终端能力降级、调用 Agent、打印最终回复与可读错误、在每轮调用结束后保存会话。
+CLI 只依赖 `interfaces/spec_agent_facade.md`、`interfaces/spec_agent_events.md`、`interfaces/spec_approval_contract.md` 与 `interfaces/spec_session_context_contract.md` 暴露的接口，不直接访问消息历史内部结构或 LLM 客户端内部。
 
 ## 2. 启动方式
 
@@ -66,7 +66,7 @@ python -m helloagent [--workspace DIR]
    - 启用会话持久化（默认、新建、继续、恢复或分叉）：`HelloAgent · <model> · <workspace_root> · 会话: <session_id>`；
    - `--no-session-persistence`：`HelloAgent · <model> · <workspace_root>`；
    - 后接一个空行；不包含 API Key；标准输出为 TTY 且支持颜色时产品名可加粗显示，否则使用纯文本；工作区路径展示 `Settings.workspace_root`（解析后的绝对路径）；
-6. 若加载的 `session_data.messages` 非空，在启动信息之后、进入交互循环前向标准输出按正常对话格式回放恢复历史（格式见 §3.4）；默认新建的空会话与 `--no-session-persistence` 无历史时不输出历史；
+6. 若加载的 `session_data.messages` 非空，在启动信息之后、进入交互循环前向标准输出按正常对话格式回放恢复历史（格式见 §3.5）；默认新建的空会话与 `--no-session-persistence` 无历史时不输出历史；
 7. 若启用会话持久化（`store is not None` 且 `session_id is not None`），构造保存回调：
    `save_session(messages, compaction) -> store.save(session_id, settings.workspace_root, messages, compaction)`；
    交给 `run_chat(..., save_session=save_session)`；`--no-session-persistence` 时传递 `None`；
@@ -93,7 +93,7 @@ python -m helloagent [--workspace DIR]
 - `exit` / `quit`（忽略大小写与首尾空白）退出程序，不触发额外保存（已完成轮次已保存）；
 - 输入先去除首尾空白；以 `/` 开头的输入按本地斜杠命令处理（不发送给模型，不写入对话历史）；命令名匹配忽略大小写，未知命令提示保留用户输入原文；除 `/compact` 外，其余斜杠命令需与命令名完全一致（不接受额外参数）：
   - `/help`：向标准输出输出可用命令说明（包含 `/help`、`/status`、`/compact`、`/exit`、`/quit` 以及输入 `exit` / `quit` 也可退出的提示）；
-  - `/status`：若提供 `status_provider` 则向标准输出输出其返回文本；`main` 提供的默认内容为 `模型: <model>`、`工作区: <workspace_root>`、`会话: <session_id>`（关闭保存时为 `会话: 临时会话`），存在压缩检查点时追加 `压缩检查点: 覆盖 <covered_message_count> 条消息`，若 `context_usage().actual_prompt_tokens` 非空则追加 `实际输入: <actual_prompt_tokens:,> tokens`（千分位格式）；随后输出当前上下文用量（格式同 §3.3）；
+  - `/status`：若提供 `status_provider` 则向标准输出输出其返回文本；`main` 提供的默认内容为 `模型: <model>`、`工作区: <workspace_root>`、`会话: <session_id>`（关闭保存时为 `会话: 临时会话`），存在压缩检查点时追加 `压缩检查点: 覆盖 <covered_message_count> 条消息`，若 `context_usage().actual_prompt_tokens` 非空则追加 `实际输入: <actual_prompt_tokens:,> tokens`（千分位格式）；随后输出当前上下文用量（格式同 §3.4）；
   - `/compact [指令]`：命令名后以空白分隔的文本作为可选压缩指令（去除首尾空白；无指令时为 `None`），调用 `Agent.compact(instructions=...)` 手动压缩当前对话并刷新用量；成功向标准输出输出 `已压缩上下文。` 与刷新后的上下文用量，并立即调用保存回调持久化压缩检查点；Agent 不支持压缩时向错误输出流输出 `错误: 当前 Agent 不支持压缩`，压缩抛异常时输出 `错误: <消息>`，均不退出循环、不改旧检查点；`/compact` 执行期间按 Ctrl+C 时取消本次压缩，输出换行与 `已取消当前请求。`，保持旧检查点并回到输入循环；
   - `/exit` / `/quit`：同 `exit` / `quit` 退出；
   - 未知 `/xxx`：向错误输出流输出 `错误: 未知命令: <原始输入>（输入 /help 查看可用命令）`，不发送给模型；
@@ -118,12 +118,74 @@ python -m helloagent [--workspace DIR]
 - 输入结束或中断时不抛出未处理异常；每次调用独立询问，不缓存之前的允许结果；恢复会话后仍逐次确认；
 - 确认器只展示请求与返回决定，不判断哪些工具需要确认，不执行工具，不写历史或会话文件。
 
-### 3.3 回复、错误与每轮保存
+### 3.3 过程渲染、Markdown 与终端降级
 
-- 调用 `agent.chat(message)`；
-- 若调用被 Ctrl+C 中断（`KeyboardInterrupt`），Agent 已回滚本轮新增消息：向标准输出写出换行与 `已取消当前请求。`，按每轮保存时机调用保存回调持久化回滚后的状态，然后继续下一轮输入，不退出程序；不打印 `错误: ...`；
-- 正常返回时：回复文本非空时输出到标准输出并追加一个空行，使下一轮提示符与回复之间有空行分隔；空回复不输出额外空行；
-- 捕获以下异常，输出 `错误: <消息>` 到标准错误后继续下一轮输入，不退出程序：
+`run_chat` 创建 `helloagent/cli/renderer.py` 的 `TerminalRenderer`，在调用 Agent 时把 `renderer.on_event` 作为 `on_event` 回调传入；`helloagent/cli/markdown.py` 提供增量 Markdown 渲染。渲染器只消费事件与最终回复，不修改 Agent 历史、不参与确认与回滚。
+
+#### 3.3.1 交互模式与降级
+
+- `interactive = (input_fn is None and output is None and is_tty(out))`；只有默认交互终端且输出为 TTY（且 `TERM != "dumb"`）时启用事件渲染、过程块、Markdown 排版；`color = interactive and supports_color(out)`（`NO_COLOR` 存在时不启用 ANSI 颜色）；
+- `interactive=False`（重定向、管道、测试注入输入函数/输出流、`TERM=dumb` 等）时：
+  - 忽略所有过程事件，不输出模型状态、工具块、差异、截断提示、Markdown 排版或 ANSI 控制符；
+  - 正常回复仍按原方式输出：`response.text` 非空时原样写入并追加一个空行（`text + "\n\n"`），空回复不输出额外内容；
+- `interactive=True` 且 `color=False`（`NO_COLOR`）：不输出任何 ANSI 转义序列，但保留可读的过程文本、差异行与 Markdown 结构转换；
+- 渲染/事件回调异常不影响 Agent 执行、历史、保存与最终回复：Agent 负责隔离 `on_event` 异常；渲染器自身按纯文本降级路径仍能显示最终回复。
+
+#### 3.3.2 模型请求与文本增量
+
+交互终端中按事件顺序输出：
+
+- `ModelRequestStarted`：输出一行 `… 正在请求模型`；
+- `TextDelta`：把文字片段交给增量 Markdown 渲染器，按到达顺序输出已完成的行；不显示模型内部思考内容；
+- `ModelRequestFinished`：刷新 Markdown 渲染器未完成的行/表格，然后输出一行 `✻ 模型响应 (<duration:.2f>s)`，其中耗时使用事件的 `duration_seconds`；
+- 若最终回复没有任何文本增量（例如模型后端不支持流式或测试替身直接返回完整回复），在 `finish_turn` 时把 `response.text` 送入同一 Markdown 渲染器兜底输出；已经通过文本增量输出过文本时不得重复输出最终回复；
+- 每个模型轮次各自输出开始/结束状态；模型失败或取消时不补发结束行。
+
+Markdown 渲染（增量或兜底）支持以下子集：
+
+- 标题：行首 `#`~`######` 与一个空格，去掉标记并加粗/着色；
+- 粗体：`**文字**`，去掉标记并使用粗体（不处理代码块内文字）；
+- 行内代码：反引号包裹内容，去掉反引号并着色；
+- 代码块：` ``` ` 围栏之间的行按代码样式输出，去掉围栏行；
+- 列表：无序列表 `- `/`* `/`+ ` 转为 `• ` 并保留缩进；有序列表保留编号；
+- 表格：Markdown 管道表格的连续行按列对齐显示，表头与分隔行构成清晰分隔；支持中文等宽字符按显示宽度对齐；
+- 其它 Markdown 标记不要求转换，按原文输出；行内样式在表格单元格与列表项中同样生效；表格在流式输入中可缓冲到块结束再输出；
+- `interactive=False` 时不做 Markdown 转换，保持原始纯文本输出。
+
+#### 3.3.3 工具调用与结果
+
+交互终端中按事件顺序输出，工具头在确认之前出现（因此随后是终端确认提示），结果在确认与执行之后出现：
+
+- `ToolCallStarted`：
+  - 保证从新行开始，输出 `● <name>(<args_summary>)`；
+  - `args_summary` 按参数插入顺序格式化为 `key=value` 并以 `, ` 连接；字符串值使用 JSON 字符串表示（转义换行），其他值使用紧凑 JSON 或 `str`；
+  - 单个值文本超过 60 字符时截断到 59 字符并追加 `…`；完整参数摘要超过 160 字符时截断到 159 字符并追加 `…`；无参数时输出 `name()`；
+  - 不打印模型内部思考或完整大文件内容；
+- `ToolCallFinished`：
+  - 保证从新行开始，第一行以 `  ⎿ ` 开头；
+  - 成功：`  ⎿ <summary> (<duration:.2f>s)`；
+  - 失败（含被拒绝）：`  ⎿ ✗ <error> (<duration:.2f>s)`；拒绝状态的错误文本包含 `用户拒绝执行`（如有反馈则包含反馈）；使用事件中的实际耗时（被拒绝为 `0.00s`）；
+  - 摘要生成规则：
+    - `write_file` / `edit_file` 成功：使用结果 `metadata["diff"]`（缺失时从工具参数推导）比较 `before` 与 `after`：
+      - `write_file` 且 `before is None` → `已创建 <path> (+<added> -<removed>, <duration:.2f>s)`；
+      - `write_file` 且 `before is not None` → `已更新 <path> (+<added> -<removed>, <duration:.2f>s)`；
+      - `edit_file` → `已修改 <path> (+<added> -<removed>, <duration:.2f>s)`；
+      - 详情输出发生变化的行：删除行以 `    - ` 开头，新增行以 `    + ` 开头；差异行超过 12 行时只输出前 12 行，再输出 `    … +<remaining> lines`；
+      - 失败或被拒绝时不输出差异；
+    - `read_file` 成功：`已读取 <path>（第 <start>-<end> 行，共 <total> 行）`（空文件为 `已读取 <path>（空文件）`；`has_more=True` 时追加 `，还有更多`）；
+    - `search_text` 成功：摘要 `找到 <len(matches)> 处匹配`（`has_more=True` 时追加 `，还有更多`），详情每行 `path:line: text`，最多显示前 5 行，超过时追加 `    … +<remaining> lines`；
+    - `list_files` 成功：摘要 `共 <len(entries)> 项`，详情每个条目一行 `path`，最多前 5 行，超过时追加 `    … +<remaining> lines`；
+    - 其他工具或未知形状：将结果数据转为紧凑单行 JSON/字符串，超过 160 字符时截断并追加 `…`；
+    - 若 `result.truncated=True`，在摘要末尾追加 `（结果已截断）`；
+  - 详情行统一缩进 4 个空格；输出所有结果后刷新输出流；
+- 颜色（仅在 `color=True` 时）：模型等待/耗时行使用弱化样式；工具头、成功/失败与差异增删行可使用 ANSI 样式区分（如失败红色、增行绿色、删行红色、工具头加粗）；纯文本内容与 `color=False` 时一致。
+
+### 3.4 回复、错误与每轮保存
+
+- 调用 `agent.chat(message, on_event=renderer.on_event)`；调用前先 `renderer.start_turn()`；
+- 若调用被 Ctrl+C 中断（`KeyboardInterrupt`），Agent 已回滚本轮新增消息：先调用 `renderer.abort_turn()` 刷新/收尾当前显示；交互终端随后输出 `已取消当前请求。`；非交互模式保持原输出（换行 + `已取消当前请求。`）；按每轮保存时机调用保存回调持久化回滚后的状态，然后继续下一轮输入，不退出程序；不打印 `错误: ...`；
+- 正常返回时：调用 `renderer.finish_turn(response.text)` 完成 Markdown 刷新、兜底输出与空行；非交互模式下效果与旧行为一致（回复文本非空时输出原文并追加空行）；空回复不输出额外空行；
+- 捕获以下异常时，先调用 `renderer.abort_turn()` 刷新部分输出并收尾当前显示行，再向标准错误输出 `错误: <消息>`，然后继续下一轮输入，不退出程序：
   - `LLMError`（模型调用失败）；
   - `AgentError`（超过最大轮数）；
   - `ValueError`（如输入无法 UTF-8 编码）。
@@ -136,7 +198,7 @@ python -m helloagent [--workspace DIR]
   - 调用 `save_session` 遇到 `SessionError` 时，向错误输出流输出 `会话保存错误: <消息>` 并继续；不退出程序、不清空内存历史、不覆盖会话文件；
   - 保存错误提示独立于本轮回复/错误提示，不吞掉二者；
   - 空行、退出命令与 EOF 不调用 Agent，也不触发保存。
-- 回复中的工具调用过程不单独打印；v3.0 只输出最终文本；使用者在确认提示中的拒绝不是程序错误，不打印错误堆栈；
+- 工具调用过程与最终回复分开渲染，不写入完整历史或会话文件；使用者在确认提示中的拒绝不是程序错误，不打印错误堆栈；
 - **上下文用量提示**：每次 Agent 调用结束后（正常回复或运行期错误处理路径），若 Agent 提供 `context_usage()` 且结果非空，向标准输出写出一行上下文用量：
   `上下文: ≈ <used_tokens> / <max_tokens> tokens (<percent>%)`
   - `<used_tokens>` 与 `<max_tokens>` 使用英文逗号作为千分位分隔符（如 `4,120`、`32,000`）；
@@ -149,7 +211,7 @@ python -m helloagent [--workspace DIR]
   - 尚未产生上下文用量时不输出；用量为近似 token 估算值；
 - 确认提示输出到与普通输出相同的输出流（默认标准输出），与最终回复区分。
 
-### 3.4 恢复会话历史回放
+### 3.5 恢复会话历史回放
 
 继续、按 ID 恢复、从列表选择恢复或分叉已有会话时，CLI 在启动信息之后、提示符之前，把 `SessionData.messages` 按与正常运行期间一致的对话格式只读回放到标准输出，使恢复后的界面与未中断的对话一致。回放不增加标题、角色标签、工具过程区块或压缩摘要，也不修改 `messages` / `compaction`、不重新执行历史工具调用、不恢复历史授权。
 
@@ -157,13 +219,13 @@ python -m helloagent [--workspace DIR]
 - 回放格式与正常对话一致：
   - `user` 消息：以正常输入提示符前缀输出一行，如 `› <content>`；默认交互终端且支持颜色时提示符样式与正常输入一致，否则使用纯文本 `› `；
   - 最终 `assistant` 消息（`content` 非空且无工具调用）：输出正文并追加一个空行，与正常回复后的输出一致；不显示 `助手:` 等角色标签；
-  - 含工具调用的 assistant 消息与 `tool` 结果消息不显示（正常运行期间同样只展示最终文本）；`content` 为空或仅空白且无工具调用的 assistant 消息跳过；
+  - 含工具调用的 assistant 消息与 `tool` 结果消息不显示；运行期间的模型请求状态、文本增量与工具过程不写入会话文件，也不在回放中重放；`content` 为空或仅空白且无工具调用的 assistant 消息跳过；
 - 按原始消息顺序输出，回放文本结束后直接接正常输入提示符，不添加分隔标题或“历史结束”标记；
 - 回放只输出用户消息与最终助手正文，不输出工具结果内容；不包含系统指令、访问密钥或确认结果；
 - 实现由 `helloagent/cli/transcript.py` 的 `render_session_transcript(messages, *, prompt="› ") -> str` 返回回放文本（无可见消息时返回空字符串）；`main` 在结果非空时直接写入标准输出，随后由输入循环显示正常提示符；
 - 测试通过标准输出捕获或直接调用渲染函数验证；回放结果与用户看到的正常对话文本一致，且不修改输入数据。
 
-### 3.5 可测试接口
+### 3.6 可测试接口
 
 `helloagent/cli/main.py` 提供：
 
@@ -183,8 +245,10 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 ```
 
 - `run_chat` 传入 `None` 时使用当前的 `input`、`sys.stdout`、`sys.stderr`；
+- `run_chat` 根据输入/输出是否被注入和输出流是否为 TTY 创建 `TerminalRenderer`；调用 Agent 时传入 `on_event=renderer.on_event`；渲染器不得修改 Agent 返回的历史或错误语义；
 - `save_session` 为可选的保存回调：接收 `agent.conversation_messages()` 返回的消息列表与 `agent.conversation_compaction()` 返回的压缩检查点；回调抛出 `SessionError` 时由 `run_chat` 输出 `会话保存错误: ...` 并继续；
 - `status_provider` 为可选状态文本提供者，供 `/status` 使用；
+- `helloagent/cli/renderer.py` 的 `TerminalRenderer` 与 `helloagent/cli/markdown.py` 的流式 Markdown 渲染器应可独立测试；测试使用假输出流与显式 `interactive`/`color` 开关验证输出、截断、差异、Markdown、`NO_COLOR` 与非交互降级，不依赖真实终端或真实模型；
 - `main` 解析命令行参数、加载配置、选择并加载会话（含压缩检查点）、构建确认器与 Agent，然后调用 `run_chat`；
 - `helloagent/__main__.py` 调用 `main()` 并将返回值作为进程退出码。
 
@@ -192,9 +256,9 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 
 - `--print` / 非交互批处理模式、`--output-format`、`--model`、`--name`、`--session NAME` 自定义命名会话；
 - 会话搜索、删除、重命名、云同步与非交互会话管理；
-- 多行编辑、自定义补全与语法高亮；
+- 多行编辑、自定义补全、语法高亮、完整 TUI 与固定底部输入区；
 - 除 `/help`、`/status`、`/compact`、`/exit`、`/quit` 外的斜杠命令；
-- 流式输出、工具过程渲染、模型思考内容展示；
+- 模型内部思考/推理内容展示、按键展开完整工具输出；
 - 会话级授权或“以后都允许”选项；
 - 系统命令执行、网络访问、文件删除；
-- 项目记忆文件注入、会话内搜索/摘要编辑与交互式 transcript viewer（例如按键展开完整工具输出）；恢复会话只按正常对话格式回放用户消息与最终助手正文，不展示工具过程或压缩摘要。
+- 项目记忆文件注入、会话内搜索/摘要编辑与交互式 transcript viewer；恢复会话只按正常对话格式回放用户消息与最终助手正文，不展示运行期过程、工具过程或压缩摘要；

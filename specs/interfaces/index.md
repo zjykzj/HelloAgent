@@ -1,7 +1,7 @@
 # Interfaces — Specification Index
 
 > **Status:** Canonical — these documents define the authoritative
-> cross-layer contracts for HelloAgent v3.0.
+> cross-layer contracts for HelloAgent v3.2.
 
 ## What This Layer Covers
 
@@ -9,6 +9,7 @@
 
 - **工具契约 + 网关协议** —— 编排层与应用层之间的唯一耦合点
 - **Agent facade** —— 交互层（CLI）与编排层之间的唯一依赖
+- **Agent 过程事件** —— 核心向交互层发出的只读观察事件协议
 - **审批契约** —— 权限与审批单元与确认器实现（交互入口）之间的接口
 - **会话与上下文契约** —— 会话文件格式、会话存储、模型上下文视图与摘要器接口
 
@@ -18,20 +19,21 @@
 
 | # | Document | Purpose |
 |---|----------|---------|
-| 1 | `spec_tool_contract.md` | `ToolSpec`（含确认要求标记）/ `ToolResult` 契约类型 + 网关协议（`register` / `schemas` / `requires_approval` / `call`） |
-| 2 | `spec_agent_facade.md` | Agent facade：构造（含初始历史、上下文管理与确认器）、`chat`、历史快照与异常契约 |
-| 3 | `spec_approval_contract.md` | 确认请求、确认结果、确认器接口与默认拒绝规则 |
-| 4 | `spec_session_context_contract.md` | UUID 会话文件格式版本 2（含压缩检查点，兼容读取 v1）、按工作区隔离的 `SessionStore`（加载/保存/列表/最近会话）、`SessionData`/`CompactionState`/`SessionSummary`、`ContextManager`（预算/压缩/`compact`）与 `Summarizer` 接口 |
+| 1 | `spec_tool_contract.md` | `ToolSpec`（含确认要求标记）/ `ToolResult`（含展示元数据）契约类型 + 网关协议（`register` / `schemas` / `requires_approval` / `call`） |
+| 2 | `spec_agent_facade.md` | Agent facade：构造（含初始历史、上下文管理与确认器）、`chat`（含过程事件回调）、历史快照与异常契约 |
+| 3 | `spec_agent_events.md` | Agent 过程事件类型、顺序、耗时、只读快照与回调隔离契约 |
+| 4 | `spec_approval_contract.md` | 确认请求、确认结果、确认器接口与默认拒绝规则 |
+| 5 | `spec_session_context_contract.md` | UUID 会话文件格式版本 2（含压缩检查点，兼容读取 v1）、按工作区隔离的 `SessionStore`（加载/保存/列表/最近会话）、`SessionData`/`CompactionState`/`SessionSummary`、`ContextManager`（预算/压缩/`compact`）与 `Summarizer` 接口 |
 
 ## Relationship to Other Layers
 
-- 对应实现：`tools/(spec.py、registry.py)`、`helloagent/(agent.py、approval.py、session.py、context.py)`——内部结构见 `modules/`
+- 对应实现：`tools/(spec.py、registry.py)`、`helloagent/(agent.py、events.py、approval.py、session.py、context.py)`——内部结构见 `modules/`
 - 验收清单：`docs/build-agent/03-memory-agent/10-assembly-and-testing.md` 引用本层定义的语义
-- 独立于：具体前端（CLI 只消费本层 facade、审批接口与会话存储接口）
+- 独立于：具体前端（CLI 只消费本层 facade、过程事件、审批接口与会话存储接口）
 
 ## Reading Order
 
-- 新人 → 先读 `spec_tool_contract.md`，再读 `spec_agent_facade.md`、`spec_approval_contract.md` 与 `spec_session_context_contract.md`
+- 新人 → 先读 `spec_tool_contract.md`，再读 `spec_agent_facade.md`、`spec_agent_events.md`、`spec_approval_contract.md` 与 `spec_session_context_contract.md`
 - 接入新工具 → `spec_tool_contract.md`
-- 扩展前端 / 消费 Agent → `spec_agent_facade.md`、`spec_approval_contract.md`
+- 扩展前端 / 消费 Agent → `spec_agent_facade.md`、`spec_agent_events.md`、`spec_approval_contract.md`
 - 会话持久化 / 上下文压缩 → `spec_session_context_contract.md`
