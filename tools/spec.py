@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-MAX_RESULT_CHARS = 12000
+MAX_RESULT_CHARS = 30000
 TRUNCATE_MARKER = "\n...[已截断]"
 
 

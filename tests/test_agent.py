@@ -16,7 +16,7 @@ from helloagent.events import (
 )
 from helloagent.llm import LLMError, ModelReply, ToolCall
 from tools.registry import register
-from tools.spec import ToolResult, ToolSpec
+from tools.spec import MAX_RESULT_CHARS, ToolResult, ToolSpec
 from tools.workspace_tools import register_workspace_tools
 
 _call_ids = count(1)
@@ -250,7 +250,7 @@ class TestToolLoop:
         assert response.text == "参数不对"
 
     def test_truncated_result_keeps_marker_in_tool_message(self):
-        long_text = "x" * 20000
+        long_text = "x" * (MAX_RESULT_CHARS + 100)
         register(
             ToolSpec(
                 name="__test_long__",

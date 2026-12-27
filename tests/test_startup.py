@@ -46,9 +46,11 @@ def test_build_agent_registers_workspace_tools_and_injects_llm(tmp_path):
         "search_text",
         "write_file",
         "edit_file",
+        "Bash",
     } <= names
     assert requires_approval("write_file") is True
     assert requires_approval("list_files") is False
+    assert requires_approval("Bash") is True
     assert str(tmp_path) in agent.history()[0]["content"]
     assert agent.chat("hi").text == "ok"
     assert len(llm.calls) == 1
@@ -69,6 +71,33 @@ def test_build_agent_creates_llm_client_when_not_injected(monkeypatch, tmp_path)
 
     assert seen["settings"] is settings
     assert agent.chat("hi").text == "ok"
+
+
+def test_build_agent_registers_bash_with_sanitized_environment(
+    monkeypatch, tmp_path
+):
+    from tools.registry import call
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "top-secret")
+    monkeypatch.setenv("OTHER_SECRET", "top-secret")
+    monkeypatch.setenv("KEEP_VISIBLE", "visible")
+    settings = Settings(api_key="top-secret", workspace_root=tmp_path)
+    startup.build_agent(settings, llm=FakeLLM())
+
+    result = call(
+        "Bash",
+        {
+            "command": (
+                "printf '%s|%s|%s' "
+                '"${DEEPSEEK_API_KEY:-none}" '
+                '"${OTHER_SECRET:-none}" '
+                '"${KEEP_VISIBLE:-none}"'
+            )
+        },
+    )
+
+    assert result.ok
+    assert result.data == "none|none|visible"
 
 
 def test_build_agent_duplicate_registration_raises(tmp_path):

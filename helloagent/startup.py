@@ -1,6 +1,7 @@
 """启动装配：创建工作区工具、模型客户端、上下文管理与 Agent。"""
 from __future__ import annotations
 
+import os
 from typing import Sequence
 
 from helloagent.agent import Agent, LLMBackend
@@ -9,7 +10,17 @@ from helloagent.config import Settings
 from helloagent.context import ContextManager, LLMSummarizer
 from helloagent.llm import LLMClient
 from helloagent.session import CompactionState
-from tools import register_workspace_tools
+from tools import register_command_tools, register_workspace_tools
+
+
+def _command_environment(api_key: str) -> dict[str, str]:
+    """构造命令子进程环境，移除用于访问模型的访问密钥。"""
+    env = dict(os.environ)
+    env.pop("DEEPSEEK_API_KEY", None)
+    if api_key:
+        for key in [name for name, value in env.items() if value == api_key]:
+            env.pop(key, None)
+    return env
 
 
 def build_agent(
@@ -23,6 +34,10 @@ def build_agent(
 ) -> Agent:
     """按配置装配可运行的 Agent。"""
     register_workspace_tools(settings.workspace_root)
+    register_command_tools(
+        settings.workspace_root,
+        env=_command_environment(settings.api_key),
+    )
     backend = LLMClient(settings) if llm is None else llm
     if context_manager is None:
         context_manager = ContextManager(
