@@ -8,6 +8,7 @@ from tools.registry import call, requires_approval, schemas
 from tools.workspace_tools import (
     MAX_READ_LINES,
     MAX_SEARCH_MATCHES,
+    FileSnapshotTracker,
     edit_file,
     list_files,
     read_file,
@@ -21,6 +22,13 @@ from tools.workspace_tools import (
 def workspace(tmp_path):
     register_workspace_tools(tmp_path)
     return tmp_path
+
+
+def _tracked_read(workspace, path):
+    tracker = FileSnapshotTracker()
+    result = read_file(workspace, path, tracker=tracker)
+    assert result.ok
+    return tracker
 
 
 def _outside_file(tmp_path):
@@ -389,9 +397,37 @@ class TestWriteFile:
     def test_overwrites_existing_file(self, workspace):
         target = workspace / "a.txt"
         target.write_text("old", encoding="utf-8")
-        result = write_file(workspace, "a.txt", "new")
+        tracker = _tracked_read(workspace, "a.txt")
+        result = write_file(workspace, "a.txt", "new", tracker=tracker)
         assert result.ok
         assert target.read_text(encoding="utf-8") == "new"
+
+    def test_existing_file_requires_prior_read(self, workspace):
+        target = workspace / "a.txt"
+        target.write_text("old", encoding="utf-8")
+        result = call("write_file", {"path": "a.txt", "content": "new"})
+        assert not result.ok
+        assert result.error == "写入失败: 请先读取文件: a.txt"
+        assert target.read_text(encoding="utf-8") == "old"
+
+    def test_rejects_external_change_after_read(self, workspace):
+        target = workspace / "a.txt"
+        target.write_text("old", encoding="utf-8")
+        tracker = _tracked_read(workspace, "a.txt")
+        target.write_text("external", encoding="utf-8")
+        result = write_file(workspace, "a.txt", "new", tracker=tracker)
+        assert not result.ok
+        assert result.error == "写入失败: 文件已被外部修改，请重新读取: a.txt"
+        assert target.read_text(encoding="utf-8") == "external"
+
+    def test_successful_write_updates_snapshot(self, workspace):
+        target = workspace / "a.txt"
+        target.write_text("old", encoding="utf-8")
+        tracker = _tracked_read(workspace, "a.txt")
+        assert write_file(workspace, "a.txt", "new", tracker=tracker).ok
+        result = edit_file(workspace, "a.txt", "new", "newer", tracker=tracker)
+        assert result.ok
+        assert target.read_text(encoding="utf-8") == "newer"
 
     def test_outside_write_rejected_without_side_effect(self, workspace, tmp_path):
         outside = tmp_path.parent / "escaped.txt"
@@ -416,12 +452,13 @@ class TestWriteFile:
     ):
         target = workspace / "a.txt"
         target.write_text("old", encoding="utf-8")
+        tracker = _tracked_read(workspace, "a.txt")
 
         def fail_replace(src, dst):
             raise OSError("boom")
 
         monkeypatch.setattr("tools.workspace_tools.os.replace", fail_replace)
-        result = write_file(workspace, "a.txt", "new")
+        result = write_file(workspace, "a.txt", "new", tracker=tracker)
 
         assert not result.ok
         assert result.error.startswith("写入失败:")
@@ -434,6 +471,7 @@ class TestEditFile:
         (workspace / "todo.md").write_text(
             "待办\n其他", encoding="utf-8"
         )
+        assert call("read_file", {"path": "todo.md"}).ok
         result = call(
             "edit_file",
             {"path": "todo.md", "old_text": "待办", "new_text": "已完成"},
@@ -444,13 +482,46 @@ class TestEditFile:
             encoding="utf-8"
         ) == "已完成\n其他"
 
+    def test_edit_requires_prior_read(self, workspace):
+        target = workspace / "a.txt"
+        target.write_text("old", encoding="utf-8")
+        result = call(
+            "edit_file",
+            {"path": "a.txt", "old_text": "old", "new_text": "new"},
+        )
+        assert not result.ok
+        assert result.error == "替换失败: 请先读取文件: a.txt"
+        assert target.read_text(encoding="utf-8") == "old"
+
+    def test_edit_rejects_external_change_after_read(self, workspace):
+        target = workspace / "a.txt"
+        target.write_text("old", encoding="utf-8")
+        tracker = _tracked_read(workspace, "a.txt")
+        target.write_text("external", encoding="utf-8")
+        result = edit_file(workspace, "a.txt", "old", "new", tracker=tracker)
+        assert not result.ok
+        assert result.error == "替换失败: 文件已被外部修改，请重新读取: a.txt"
+        assert target.read_text(encoding="utf-8") == "external"
+        assert read_file(workspace, "a.txt", tracker=tracker).ok
+        assert edit_file(workspace, "a.txt", "external", "new", tracker=tracker).ok
+        assert target.read_text(encoding="utf-8") == "new"
+
+    def test_successful_edit_updates_snapshot(self, workspace):
+        target = workspace / "a.txt"
+        target.write_text("old", encoding="utf-8")
+        tracker = _tracked_read(workspace, "a.txt")
+        assert edit_file(workspace, "a.txt", "old", "new", tracker=tracker).ok
+        assert edit_file(workspace, "a.txt", "new", "newer", tracker=tracker).ok
+        assert target.read_text(encoding="utf-8") == "newer"
+
     def test_missing_or_multiple_matches_fail_unchanged(self, workspace):
         target = workspace / "a.txt"
         target.write_text("x x", encoding="utf-8")
-        missing = edit_file(workspace, "a.txt", "y", "z")
+        tracker = _tracked_read(workspace, "a.txt")
+        missing = edit_file(workspace, "a.txt", "y", "z", tracker=tracker)
         assert not missing.ok
         assert missing.error == "替换失败: 未找到匹配的原文"
-        multiple = edit_file(workspace, "a.txt", "x", "y")
+        multiple = edit_file(workspace, "a.txt", "x", "y", tracker=tracker)
         assert not multiple.ok
         assert multiple.error == "替换失败: 原文匹配到多处，请提供更精确的原文"
         assert target.read_text(encoding="utf-8") == "x x"
@@ -480,12 +551,13 @@ class TestEditFile:
     ):
         target = workspace / "a.txt"
         target.write_text("old", encoding="utf-8")
+        tracker = _tracked_read(workspace, "a.txt")
 
         def fail_replace(src, dst):
             raise OSError("boom")
 
         monkeypatch.setattr("tools.workspace_tools.os.replace", fail_replace)
-        result = edit_file(workspace, "a.txt", "old", "new")
+        result = edit_file(workspace, "a.txt", "old", "new", tracker=tracker)
 
         assert not result.ok
         assert result.error.startswith("替换失败:")

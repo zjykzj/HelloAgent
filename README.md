@@ -95,7 +95,7 @@ Interactive commands: `/help`, `/status`, `/compact` (manual context compaction)
 | `edit_file` | Replace a unique literal match in a workspace file | Yes |
 | `count_words` | Count the words in a given text | No |
 
-File tools only operate inside the configured workspace root; path escapes (including `..`, absolute outside paths, and symlink targets outside the workspace) are rejected by the program even after confirmation. The workspace boundary is an application-level restriction, not an OS sandbox. v3.0 does not execute shell commands, access the network, or delete files.
+File tools only operate inside the configured workspace root; path escapes (including `..`, absolute outside paths, and symlink targets outside the workspace) are rejected by the program even after confirmation. The workspace boundary is an application-level restriction, not an OS sandbox. v3.0 does not execute shell commands, access the network, or delete files. Modifying an existing file requires reading it first in the current process; if the file changes after it was read, writes are rejected until it is read again (new files do not require a prior read).
 
 ### 🧠 Sessions & Context
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import os
 import re
 import secrets
@@ -184,6 +185,27 @@ def _matches_pattern(pattern: str, name: str, relative_path: str) -> bool:
         return False
 
 
+class FileSnapshotTracker:
+    """记录当前进程中读取或写入过的文件内容哈希，供修改前检查。"""
+
+    def __init__(self) -> None:
+        self._hashes: dict[Path, str] = {}
+
+    @staticmethod
+    def _hash(data: bytes) -> str:
+        return hashlib.sha256(data).hexdigest()
+
+    def remember(self, path: Path, data: bytes) -> None:
+        self._hashes[path.resolve()] = self._hash(data)
+
+    def has(self, path: Path) -> bool:
+        return path.resolve() in self._hashes
+
+    def matches(self, path: Path, data: bytes) -> bool:
+        recorded = self._hashes.get(path.resolve())
+        return recorded is not None and recorded == self._hash(data)
+
+
 def _atomic_write_text(target: Path, content: str) -> None:
     """同目录临时文件 + os.replace 原子写回，失败时清理临时文件。"""
     temp_path: Path | None = None
@@ -280,8 +302,10 @@ def read_file(
     path: str,
     start_line: int = 1,
     max_lines: int = DEFAULT_READ_LINES,
+    *,
+    tracker: FileSnapshotTracker | None = None,
 ) -> ToolResult:
-    """按行范围读取工作区内的文件。"""
+    """按行范围读取工作区内的文件，并记录文件内容快照。"""
     root = Path(workspace_root).resolve()
     try:
         target = resolve_workspace_path(root, path)
@@ -301,11 +325,14 @@ def read_file(
         return ToolResult.failure(f"读取失败: 不是文件: {path}")
 
     try:
-        text = target.read_text(encoding="utf-8")
+        raw = target.read_bytes()
+        text = raw.decode("utf-8")
     except UnicodeDecodeError:
         return ToolResult.failure("读取失败: 文件不是 UTF-8 文本")
     except OSError as exc:
         return ToolResult.failure(f"读取失败: {exc}")
+    if tracker is not None:
+        tracker.remember(target, raw)
 
     lines = text.splitlines()
     total_lines = len(lines)
@@ -432,7 +459,13 @@ def search_text(
     return ToolResult.success({"matches": matches, "has_more": has_more})
 
 
-def write_file(workspace_root: Path, path: str, content: str) -> ToolResult:
+def write_file(
+    workspace_root: Path,
+    path: str,
+    content: str,
+    *,
+    tracker: FileSnapshotTracker | None = None,
+) -> ToolResult:
     """在工作区内创建或覆盖文件（执行前由核心取得确认）。"""
     root = Path(workspace_root).resolve()
     try:
@@ -444,12 +477,25 @@ def write_file(workspace_root: Path, path: str, content: str) -> ToolResult:
         return ToolResult.failure("参数错误: content 必须是字符串")
     if target.exists() and target.is_dir():
         return ToolResult.failure(f"写入失败: 不是文件: {path}")
+    if target.exists():
+        try:
+            current = target.read_bytes()
+        except OSError as exc:
+            return ToolResult.failure(f"写入失败: {exc}")
+        if tracker is None or not tracker.has(target):
+            return ToolResult.failure(f"写入失败: 请先读取文件: {path}")
+        if not tracker.matches(target, current):
+            return ToolResult.failure(
+                f"写入失败: 文件已被外部修改，请重新读取: {path}"
+            )
 
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         _atomic_write_text(target, content)
     except OSError as exc:
         return ToolResult.failure(f"写入失败: {exc}")
+    if tracker is not None:
+        tracker.remember(target, content.encode("utf-8"))
     return ToolResult.success(
         {
             "path": _display_path(root, target),
@@ -463,6 +509,8 @@ def edit_file(
     path: str,
     old_text: str,
     new_text: str,
+    *,
+    tracker: FileSnapshotTracker | None = None,
 ) -> ToolResult:
     """按精确原文替换工作区内文件中的文本（执行前由核心取得确认）。"""
     root = Path(workspace_root).resolve()
@@ -481,11 +529,18 @@ def edit_file(
         return ToolResult.failure(f"替换失败: 不是文件: {path}")
 
     try:
-        text = target.read_text(encoding="utf-8")
+        raw = target.read_bytes()
+        text = raw.decode("utf-8")
     except UnicodeDecodeError:
         return ToolResult.failure("替换失败: 文件不是 UTF-8 文本")
     except OSError as exc:
         return ToolResult.failure(f"替换失败: {exc}")
+    if tracker is None or not tracker.has(target):
+        return ToolResult.failure(f"替换失败: 请先读取文件: {path}")
+    if not tracker.matches(target, raw):
+        return ToolResult.failure(
+            f"替换失败: 文件已被外部修改，请重新读取: {path}"
+        )
 
     occurrences = text.count(old_text)
     if occurrences == 0:
@@ -493,22 +548,37 @@ def edit_file(
     if occurrences > 1:
         return ToolResult.failure("替换失败: 原文匹配到多处，请提供更精确的原文")
 
+    updated = text.replace(old_text, new_text, 1)
     try:
-        _atomic_write_text(target, text.replace(old_text, new_text, 1))
+        _atomic_write_text(target, updated)
     except OSError as exc:
         return ToolResult.failure(f"替换失败: {exc}")
+    if tracker is not None:
+        tracker.remember(target, updated.encode("utf-8"))
     return ToolResult.success({"path": _display_path(root, target), "replaced": 1})
 
 
+def _bind_with_tracker(
+    fn: Callable[..., ToolResult],
+    workspace_root: Path,
+    tracker: FileSnapshotTracker,
+) -> Callable[..., ToolResult]:
+    def bound(**arguments) -> ToolResult:
+        return fn(workspace_root, tracker=tracker, **arguments)
+
+    return bound
+
+
 def workspace_tools(workspace_root: Path) -> list[tuple[ToolSpec, Callable[..., ToolResult]]]:
-    """创建工作区文件工具：绑定固定根目录，返回 (spec, fn) 列表。"""
+    """创建工作区文件工具：绑定固定根目录与共享读取状态，返回 (spec, fn) 列表。"""
     root = Path(workspace_root)
+    tracker = FileSnapshotTracker()
     return [
         (LIST_FILES_SPEC, partial(list_files, root)),
-        (READ_FILE_SPEC, partial(read_file, root)),
+        (READ_FILE_SPEC, _bind_with_tracker(read_file, root, tracker)),
         (SEARCH_TEXT_SPEC, partial(search_text, root)),
-        (WRITE_FILE_SPEC, partial(write_file, root)),
-        (EDIT_FILE_SPEC, partial(edit_file, root)),
+        (WRITE_FILE_SPEC, _bind_with_tracker(write_file, root, tracker)),
+        (EDIT_FILE_SPEC, _bind_with_tracker(edit_file, root, tracker)),
     ]
 
 

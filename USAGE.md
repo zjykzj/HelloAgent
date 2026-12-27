@@ -306,8 +306,10 @@ notes/todo.md 的内容是...
 | `list_files` | 否 | `path`（可选，默认 `.`），`recursive`（可选，默认 false），`pattern`（可选 glob） | 列出工作区目录内容，可按名称/相对路径通配符过滤并递归子目录，返回名称、相对路径与类型 |
 | `read_file` | 否 | `path`，`start_line`（默认 1），`max_lines`（默认 200，最大 500） | 读取指定行范围；返回 `content`、带行号的 `lines`、`start_line`、`end_line`、`total_lines`、`has_more` |
 | `search_text` | 否 | `pattern`，`path`（可选），`max_matches`（默认 50，最大 200），`regex`（可选，默认 false），`path_pattern`（可选 glob） | 在工作区文件内按字面或正则搜索，可按路径通配符过滤；返回匹配的文件、行号、文本片段与 `has_more` |
-| `write_file` | 是 | `path`，`content` | 在工作区内创建或覆盖文件；必要时创建父目录；以 UTF-8 原子写入 |
-| `edit_file` | 是 | `path`，`old_text`，`new_text` | 仅当 `old_text` 非空且在文件中精确出现一次时替换；匹配 0 次或多次都返回失败且不修改文件 |
+| `write_file` | 是 | `path`，`content` | 在工作区内创建或覆盖文件；必要时创建父目录；修改已有文件前需先读取且内容未变化；以 UTF-8 原子写入 |
+| `edit_file` | 是 | `path`，`old_text`，`new_text` | 仅当 `old_text` 非空且在文件中精确出现一次时替换；修改前需先读取且内容未变化；匹配 0 次或多次都返回失败且不修改文件 |
+
+修改已存在的文件前需要先通过 `read_file` 读取当前内容：程序在当前进程内记录读取过的文件内容，若读取后文件被外部修改，`write_file`/`edit_file` 会失败并提示重新读取；新建文件不需要先读取。该读取状态只保存在内存中，不写入会话文件，重启或恢复会话后需要重新读取。
 
 ### 4.2 保留工具：`count_words`
 

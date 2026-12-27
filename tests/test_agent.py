@@ -500,6 +500,7 @@ class TestApproval:
             [
                 tool_reply(
                     [
+                        ("read_file", {"path": "todo.md"}),
                         (
                             "edit_file",
                             {
@@ -507,7 +508,7 @@ class TestApproval:
                                 "old_text": "待办",
                                 "new_text": "已完成",
                             },
-                        )
+                        ),
                     ]
                 ),
                 final_reply("已替换"),
@@ -518,7 +519,11 @@ class TestApproval:
         response = agent.chat("替换")
 
         assert (workspace / "todo.md").read_text(encoding="utf-8") == "已完成"
-        assert response.steps[0].approval == "approved"
+        assert [step.approval for step in response.steps] == [
+            "not_required",
+            "approved",
+        ]
+        assert response.steps[1].result.ok
 
 
 class TestRollbackAndGuard:

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Approval previews and denial feedback**: confirmation prompts show truncated content or edit previews, and `n <reason>` rejects a write with feedback forwarded to the model.
 - **Richer workspace file tools**: `list_files` supports recursive glob-filtered listing, `read_file` returns line-numbered entries, and `search_text` supports regex and path filtering.
+- **Read-before-edit file protection**: modifying an existing workspace file requires a prior read in the current process and fails if the file changed afterward.
 
 ### Changed
 
