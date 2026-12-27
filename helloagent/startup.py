@@ -1,4 +1,4 @@
-"""启动装配：创建工作区工具、模型客户端、上下文管理与 Agent。"""
+"""启动装配：注册工作区文件工具与 Bash 命令工具、创建模型客户端、上下文管理与 Agent。"""
 from __future__ import annotations
 
 import os

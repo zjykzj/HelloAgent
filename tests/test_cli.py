@@ -2,6 +2,7 @@
 import importlib.util
 import io
 import json
+import os
 import re
 import sys
 import uuid
@@ -25,6 +26,7 @@ from helloagent.session import (
     SessionStore,
 )
 from helloagent.types import AgentResponse
+from tools.command_tools import register_command_tools
 from tools.workspace_tools import register_workspace_tools
 
 
@@ -1142,6 +1144,97 @@ def test_run_chat_confirmation_deny_leaves_file_unchanged(tmp_path):
     assert not (tmp_path / "a.txt").exists()
     assert "已取消" in out.getvalue()
     assert err.getvalue() == ""
+
+
+def test_run_chat_bash_confirmation_allow_and_full_command(tmp_path):
+    register_command_tools(tmp_path, env=dict(os.environ))
+    llm = ScriptedLLM(
+        [
+            tool_reply(
+                [
+                    (
+                        "Bash",
+                        {
+                            "command": "echo first\necho second",
+                            "description": "输出两行",
+                        },
+                    )
+                ]
+            ),
+            ModelReply(
+                raw={"role": "assistant", "content": "执行完成"},
+                text="执行完成",
+            ),
+        ]
+    )
+    inputs = iter(["跑命令", "y", "exit"])
+    out = io.StringIO()
+    err = io.StringIO()
+
+    def input_fn():
+        try:
+            return next(inputs)
+        except StopIteration as exc:
+            raise EOFError from exc
+
+    approver = TerminalApprover(input_fn=input_fn, output=out)
+    agent = Agent(llm, workspace_root=tmp_path, approver=approver)
+    code = cli_main.run_chat(
+        agent, input_fn=input_fn, output=out, error=err
+    )
+
+    assert code == 0
+    text = out.getvalue()
+    assert "将执行: Bash" in text
+    assert "操作: 输出两行" in text
+    assert "命令:\n  echo first\n  echo second\n" in text
+    assert "执行完成" in text
+    assert err.getvalue() == ""
+    tool_message = [
+        m for m in agent.history() if m["role"] == "tool"
+    ][0]
+    assert tool_message["content"] == "first\nsecond"
+
+
+def test_run_chat_bash_denied_leaves_no_side_effect(tmp_path):
+    register_command_tools(tmp_path, env=dict(os.environ))
+    llm = ScriptedLLM(
+        [
+            tool_reply(
+                [("Bash", {"command": "touch marker.txt"})]
+            ),
+            ModelReply(
+                raw={"role": "assistant", "content": "未执行"},
+                text="未执行",
+            ),
+        ]
+    )
+    inputs = iter(["跑命令", "n 不要执行", "exit"])
+    out = io.StringIO()
+    err = io.StringIO()
+
+    def input_fn():
+        try:
+            return next(inputs)
+        except StopIteration as exc:
+            raise EOFError from exc
+
+    approver = TerminalApprover(input_fn=input_fn, output=out)
+    agent = Agent(llm, workspace_root=tmp_path, approver=approver)
+    code = cli_main.run_chat(
+        agent, input_fn=input_fn, output=out, error=err
+    )
+
+    assert code == 0
+    assert not (tmp_path / "marker.txt").exists()
+    assert "操作: 执行命令" in out.getvalue()
+    assert "命令:\n  touch marker.txt\n" in out.getvalue()
+    assert "未执行" in out.getvalue()
+    assert err.getvalue() == ""
+    tool_message = [
+        m for m in agent.history() if m["role"] == "tool"
+    ][0]
+    assert tool_message["content"] == "错误: 用户拒绝执行: 不要执行"
 
 
 def test_run_chat_saves_after_each_agent_call():

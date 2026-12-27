@@ -1,4 +1,4 @@
-"""v3.2 有记忆的 Agent 交互式 CLI（会话管理、过程渲染与终端降级）。"""
+"""v4.0 可执行命令的工作区 Agent 交互式 CLI（会话管理、命令确认、过程渲染与终端降级）。"""
 from __future__ import annotations
 
 import argparse

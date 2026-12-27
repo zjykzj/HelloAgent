@@ -2,14 +2,14 @@
 
 ## Quick Reference(Read First)
 
-- **工程定位**:HelloAgent —— 按《构建 Agent》课程主题 03 实现的有记忆的工作区 Agent CLI,用 Python 从零实现
+- **工程定位**:HelloAgent —— 按《构建 Agent》课程主题 04 实现的可执行命令的工作区 Agent CLI,用 Python 从零实现
 - **架构红线**:依赖单向 `helloagent/cli/ → helloagent/(agent / events / approval / startup / session / context) → tools/__init__.py(网关) → 各工具文件`,禁止反向;tools/ 零框架依赖;core 前端无关;确认器通过接口注入;过程事件通过回调发出且不进入历史/会话;会话存储与上下文管理独立;不预留未实现阶段的目录或空壳
 - **契约权威**:`specs/`(WHAT:interfaces/、HOW:modules/、Why:architecture.md)——改动契约走 SDD(spec 先行,见 §Spec Maintenance)
 - **文档分层**:`docs/build-agent/`《构建Agent》只讲 Agent 能力/架构/原理(实现无关);`docs/handbook/`《HelloAgent 实践手册》做能力地图(`capabilities.md`)与最新版使用说明(`usage.md`);`specs/` 定义 HelloAgent 的精确实现契约(含 CLI 交互/输出格式);代码与测试按 specs 实现;CLI/展示细节归 specs,不进课程;实践手册不展开契约或源码(见 §Documentation Layers & Boundaries)
-- **验收清单**:`docs/build-agent/03-memory-agent/10-assembly-and-testing.md`
+- **验收清单**:`docs/build-agent/04-command-agent/11-assembly-and-testing.md`
 - **测试**:`python -m pytest tests/ -v`(假 LLM(含流式) / 假确认器 / 假摘要器 / 事件回调与受控输出流,不调真实 API;必须在项目根目录执行)
 - **启动**:`python -m helloagent [--workspace DIR] [-c|--continue] [-r|--resume [SESSION_ID]] [--fork-session] [--session-id UUID] [--no-session-persistence]`(项目根目录;工作区也可由 `HELLOAGENT_WORKSPACE` 指定;会话目录由 `HELLOAGENT_SESSION_DIR` 指定;上下文预算由 `HELLOAGENT_CONTEXT_TOKENS` 指定)
-- **新增工具**:普通纯计算工具在 `tools/` 新文件(函数 + `TOOL = ToolSpec(...)` + `register(TOOL, fn)`),并在 `tools/__init__.py` 中 import;工作区文件工具在 `tools/workspace_tools.py` 中通过 `register_workspace_tools(workspace_root)` 在启动时注册;写入类工具设置 `requires_approval=True`
+- **新增工具**:普通纯计算工具在 `tools/` 新文件(函数 + `TOOL = ToolSpec(...)` + `register(TOOL, fn)`),并在 `tools/__init__.py` 中 import;工作区文件工具在 `tools/workspace_tools.py` 中通过 `register_workspace_tools(workspace_root)` 在启动时注册;命令执行工具在 `tools/command_tools.py` 中通过 `register_command_tools(workspace_root, env=...)` 在启动时注册,绑定固定工作区、净化后环境与执行策略;写入类工具与 `Bash` 设置 `requires_approval=True`
 - **文档修改先对齐**:修改任何文档(`docs/`、`README*`、`CLAUDE.md`、`specs/` 等)前,必须先与用户对齐修改思路,等用户确认后再实施
 - **对齐本地 Claude Code**:涉及与 Claude Code 行为对齐的文档工程/specs 时,先核对本地安装(`claude --version`、`readlink -f "$(command -v claude)"`、包内 `sdk-tools.d.ts` 与实现/`strings`);不足时再查官方文档;在 spec 头部写明参考版本与显式差异;不得凭记忆编造行为或绕过权限/安全限制;详见 §Claude Code Alignment Reference
 - **提交语言**:git commit message 与 CHANGELOG.md 一律使用英文;详见 `/maestro:commit`
@@ -20,29 +20,30 @@
 HelloAgent 是一个学习型 Agent 工程:LLM(DeepSeek,OpenAI 兼容协议)作为编排层,
 通过 Function Calling 调用应用层工具;v3.0 在 v2.0 工作区 Agent 之上增加 Claude Code 风格的自动 UUID 会话持久化与上下文压缩,
 v3.1/v3.2 在同一能力范围内增强文件工具、审批交互、请求取消、上下文整理与终端事件渲染,
-是一个完整、独立、可运行的、有记忆的工作区文件 Agent 程序。
+v4.0 在保留上述能力的基础上新增与 Claude Code `Bash` 操作语义对齐的命令执行能力,
+是一个完整、独立、可运行的、可执行命令的工作区 Agent 程序。
 
-当前能力(v3.2):
+当前能力(v4.0):
 
 - 配置读取与校验:`.env` / 环境变量 / `--workspace`,工作区根目录与上下文预算解析并校验;会话目录可配置为会话根目录;缺失或非法值抛 `ConfigError`;
 - LLM 客户端:`complete()` 非流式(含无工具摘要请求复用)与 `stream()` 流式响应;解析文本与 `tool_calls`,流式组装文字增量与工具调用参数片段,非法参数 JSON 降级为 `{}`,失败包装为 `LLMError`;
-- 工具契约与网关:`ToolSpec`(含 `requires_approval` 程序侧标记)/ `ToolResult`(含可选展示 `metadata`)、注册、Schema 汇总、确认要求查询、按名调度、统一失败兜底与结果截断;
-- 内置工具:工作区文件工具 `list_files` / `read_file` / `search_text`(只读)与 `write_file` / `edit_file`(需要确认,成功结果带 diff 展示元数据);保留纯计算工具 `count_words`;
-- 权限与审批:确认请求 / 确认结果 / 确认器接口,默认拒绝;无确认器、EOF、中断、异常或回答不明确一律拒绝;确认结果不持久化,恢复历史不恢复授权;
+- 工具契约与网关:`ToolSpec`(含 `requires_approval` 程序侧标记)/ `ToolResult`(含可选展示 `metadata`)、注册、Schema 汇总、确认要求查询、按名调度、统一失败兜底与结果截断(`MAX_RESULT_CHARS=30000`);
+- 内置工具:工作区文件工具 `list_files` / `read_file` / `search_text`(只读)与 `write_file` / `edit_file`(需要确认,成功结果带 diff 展示元数据);`Bash` 命令执行工具(需要确认,非交互 shell、会话级 cwd、超时与进程组清理、30000 字符输出截断、退出码语义与 `metadata["bash"]`);保留纯计算工具 `count_words`;
+- 权限与审批:确认请求 / 确认结果 / 确认器接口,默认拒绝;`Bash` 确认请求携带操作摘要与完整命令原文(不截断/不改写),终端确认器逐行展示完整命令;无确认器、EOF、中断、异常或回答不明确一律拒绝;确认结果不持久化,恢复历史不恢复授权;
 - 会话与上下文:默认自动新建 UUID 会话、按工作区项目子目录存放、版本化会话文件、消息配对校验、原子保存、会话列表与最近会话摘要;支持继续最近会话、按 ID/列表恢复、分叉会话、指定会话 ID 与显式临时模式;恢复/继续/分叉已有会话时在交互终端按正常对话展示格式只读回放(用户提示符+助手 Markdown 正文+只读工具调用/结果块,不伪造历史耗时/确认;非 TTY 保持纯文本用户消息+最终助手正文;不显示角色标签或压缩摘要;运行期事件不持久化、不重放);上下文预算近似 token 估算、只读 `/context` 用量分解、80% 阈值去重提示与自动整理提示、完整轮次自动摘要、压缩检查点持久化与恢复、手动 `/compact`、摘要注入与摘要失败兜底裁剪;
-- Agent 循环:系统提示词、完整历史(含初始历史)、模型上下文视图、流式优先/非流式回退、多步工具调用、写入前确认、拒绝结果配对写回、最大轮数护栏、失败回滚,以及只读过程事件(模型请求开始/结束、文本增量、工具调用开始/结束);
-- CLI:`python -m helloagent [--workspace DIR] [-c|--continue] [-r|--resume [SESSION_ID]] [--fork-session] [--session-id UUID] [--no-session-persistence]`,默认自动保存 UUID 会话、会话选择器、每轮保存、终端确认器、`exit` / `quit` / EOF;交互终端渲染模型等待/耗时、文本增量、工具调用块、结果摘要、diff、截断与 Markdown,非交互/注入流只输出纯文本最终回复,`NO_COLOR` 关闭颜色;
-- 启动装配:`helloagent/startup.py` 注册工作区工具、创建客户端/上下文管理/Agent、注入确认器与初始历史;会话选择、加载与保存由 CLI 通过会话存储完成;
-- 假 LLM(含流式) / 假确认器 / 假摘要器 / 渲染器与 Markdown 单元测试。
+- Agent 循环:系统提示词(含 Bash 使用约定)、完整历史(含初始历史)、模型上下文视图、流式优先/非流式回退、多步工具调用、写入/命令执行前确认、拒绝结果配对写回、字符串工具结果原样序列化、最大轮数护栏、失败回滚(不撤销命令副作用),以及只读过程事件(模型请求开始/结束、文本增量、工具调用开始/结束);
+- CLI:`python -m helloagent [--workspace DIR] [-c|--continue] [-r|--resume [SESSION_ID]] [--fork-session] [--session-id UUID] [--no-session-persistence]`,默认自动保存 UUID 会话、会话选择器、每轮保存、终端确认器、`exit` / `quit` / EOF;交互终端渲染模型等待/耗时、文本增量、工具调用块、结果摘要、diff、截断、Bash 输出摘要/失败与 Markdown,非交互/注入流只输出纯文本最终回复,`NO_COLOR` 关闭颜色;
+- 启动装配:`helloagent/startup.py` 注册工作区文件工具与 `Bash` 命令工具(注入固定工作区、净化后环境与执行策略)、创建客户端/上下文管理/Agent、注入确认器与初始历史;会话选择、加载与保存由 CLI 通过会话存储完成;
+- 假 LLM(含流式) / 假确认器 / 假摘要器 / 渲染器与 Markdown 单元测试,以及基于临时工作区与轻量本地命令的确定性命令执行测试。
 
-当前进度与路线见 `docs/handbook/capabilities.md` 与本地 `PLANS/ROADMAP_FUTURE.md`;历史进度见 GitHub issues #1、#3、#4,v4.0 规划见 GitHub issue #5 (`ROADMAP v4.0.0`);架构原理与决策记录见 `specs/architecture.md`;学习文档见 `docs/build-agent/`,能力与使用文档见 `docs/handbook/`。
+当前进度与路线见 `docs/handbook/capabilities.md` 与本地 `PLANS/ROADMAP_FUTURE.md`;历史进度见 GitHub issues #1、#3、#4,v4.0 开发检查点见 GitHub issue #5 (`ROADMAP v4.0.0`);架构原理与决策记录见 `specs/architecture.md`;学习文档见 `docs/build-agent/`,能力与使用文档见 `docs/handbook/`。
 
 ## Specifications
 
 `specs/` 是契约的权威定义(单一事实源):
 
 - interfaces/(WHAT):工具契约 + 网关协议、审批契约、Agent facade、Agent 过程事件契约、会话与上下文契约
-- modules/(HOW):配置、启动装配、LLM 客户端(含流式)、权限与审批、Agent 循环(含事件与流式调用)、CLI 交互层(含事件渲染、Markdown 与降级)、内置工具行为、会话与上下文
+- modules/(HOW):配置、启动装配、LLM 客户端(含流式)、权限与审批、Agent 循环(含事件与流式调用)、CLI 交互层(含事件渲染、Markdown 与降级)、内置工具行为、命令执行、会话与上下文
 - architecture.md(Why):定位、架构原则与关键设计决策
 
 | 内容 | 位置 |
@@ -51,9 +52,9 @@ v3.1/v3.2 在同一能力范围内增强文件工具、审批交互、请求取�
 | 契约权威定义(签名 / 协议 / 语义) | specs/(interfaces/ WHAT、modules/ HOW) |
 | 为什么(架构原理、决策记录) | specs/architecture.md |
 | 什么时候做(版本范围、开发检查点) | `docs/handbook/capabilities.md`、本地 `PLANS/ROADMAP_FUTURE.md`；历史见 GitHub issues #1/#3/#4,v4.0 见 #5 |
-| 怎么学(课程) | `docs/build-agent/`（《构建 Agent》课程，当前主题为 `03-memory-agent/`） |
+| 怎么学(课程) | `docs/build-agent/`（《构建 Agent》课程，当前主题为 `04-command-agent/`） |
 | 看能力、怎么用 | `docs/handbook/`（《HelloAgent 实践手册》：`capabilities.md`、`usage.md`） |
-| 怎么验收(场景清单) | `docs/build-agent/03-memory-agent/10-assembly-and-testing.md` |
+| 怎么验收(场景清单) | `docs/build-agent/04-command-agent/11-assembly-and-testing.md` |
 
 CLAUDE.md 不重复定义契约,只引用;发现重复时以 specs/ 为准并删掉此处副本。
 
@@ -115,12 +116,12 @@ helloagent/cli/ → helloagent/(agent / events / approval / startup / session / 
 4. **权限与审批独立**:`helloagent/approval.py` 不依赖 CLI、模型客户端、会话存储或具体工具
 5. **会话与上下文独立**:`helloagent/session.py`、`helloagent/context.py` 不依赖 CLI、Agent 核心或具体模型客户端;`context.py` 只通过 `Summarizer` 协议调用摘要能力
 6. **核心不读写会话文件**:Agent 只维护完整历史、通过 `ContextManager.build` 构造模型上下文视图、发出只读过程事件并提供不含系统指令的完整历史快照
-7. **工作区固定**:文件工具只接受启动时注入的工作区根目录,不接受模型传入的根目录
+7. **工作区固定**:文件工具只接受启动时注入的工作区根目录,不接受模型传入的根目录;命令执行工具接收同一固定工作区根目录作为初始 cwd 与越界重置目标,不接受模型传入工作目录;命令执行不是沙箱,工作区不是路径边界
 8. **不预支未来结构**:不创建未实现功能的目录或空壳
-9. **v3.2 边界**:无系统命令执行(`run_command`)、无网络访问、无文件删除、无模型内部思考展示、无完整 TUI、无项目记忆注入、无向量记忆/RAG/MCP、无多 Agent、无会话搜索/重命名/删除/云同步、无会话级授权
+9. **v4.0 边界**:无后台任务/`run_in_background`、无容器/OS 沙箱与 `dangerouslyDisableSandbox`、无 allow/ask/deny 权限规则或“不再询问”、无命令白名单、无交互式 TTY 命令、无超大输出落盘文件、无 shell profile/alias 继承、无网络工具、无文件删除工具、无模型内部思考展示、无完整 TUI、无项目记忆注入、无向量记忆/RAG/MCP、无多 Agent、无会话搜索/重命名/删除/云同步、无会话级授权
 
-数据流:CLI 选择/恢复/分叉会话并加载初始历史、在提示符前展示恢复历史 → 用户消息入完整历史 → 循环(上下文视图构造(按需摘要/裁剪) → 模型请求(`stream` 优先，否则 `complete`) → 事件回调发出请求开始/文本增量/结束 → tool_calls 解析 → 需要确认则请求确认 → 网关调度工具 → 工具事件与结果回传)
-→ 最终文本答复 → 交互入口渲染过程/最终回复(非交互流仅纯文本最终回复)并保存当前完整历史;拒绝执行则生成失败工具结果写回历史后继续循环;事件不写入历史/会话/步骤记录。详见 docs/build-agent/03-memory-agent/ 与 specs/modules/spec_agent_loop.md。
+数据流:CLI 选择/恢复/分叉会话并加载初始历史、在提示符前展示恢复历史 → 用户消息入完整历史 → 循环(上下文视图构造(按需摘要/裁剪) → 模型请求(`stream` 优先，否则 `complete`) → 事件回调发出请求开始/文本增量/结束 → tool_calls 解析 → 需要确认则请求确认 → 网关调度工具(文件工具或 `Bash` 命令执行) → 工具事件与结果回传)
+→ 最终文本答复 → 交互入口渲染过程/最终回复(非交互流仅纯文本最终回复)并保存当前完整历史;拒绝执行则生成失败工具结果写回历史后继续循环;事件不写入历史/会话/步骤记录;`Bash` 的运行期 cwd 不写入历史或会话文件。详见 docs/build-agent/04-command-agent/ 与 specs/modules/spec_agent_loop.md。
 
 ## Critical Implementation Details
 
@@ -145,19 +146,20 @@ helloagent/cli/ → helloagent/(agent / events / approval / startup / session / 
    `workspace` 参数优先于 `HELLOAGENT_WORKSPACE`,再默认当前目录;工作区必须存在且为目录,解析为绝对路径;
    `HELLOAGENT_SESSION_DIR` 默认 `~/.helloagent/sessions`,作为会话根目录,其下按工作区哈希建立项目子目录,解析为绝对路径,已存在但不是目录报 `ConfigError`;
    `HELLOAGENT_CONTEXT_TOKENS` 默认 `32000`,必须为正整数;缺失 API Key、非法格式或无效工作区抛 `ConfigError`。
-6. **网关兜底**(tools/registry.py):`call()` 处理未知工具 → `未知工具:`;非 dict 参数或 TypeError → `参数错误:`;其余异常或非 `ToolResult` 返回值 → `工具执行失败:`;一律返回 `ToolResult(ok=False)`,不抛异常;合法结果超过 `MAX_RESULT_CHARS` 时截断并置 `truncated=True` 并保留 `metadata`;`requires_approval(name)` 查询确认要求(未知工具返回 False);`schemas()` 不暴露程序侧标记。
-7. **工具结果序列化**(helloagent/agent.py `_serialize`):成功 → JSON(失败退化为 str);失败 → `"错误: {error}"`;若 `result.truncated` 为真,追加截断标记 `...[已截断]`;`ToolResult.metadata` 不参与序列化。
-8. **系统提示词**(helloagent/agent.py `build_system_prompt`):角色 + 工作区根目录 + 平台 + 工具使用规则(`list_files`/`read_file`/`search_text`/`write_file`/`edit_file`/`count_words`);每次启动重新生成,不读取 `CLAUDE.md` 或项目记忆文件,也不从会话文件恢复。
-9. **权限与审批**(helloagent/approval.py):定义 `ApprovalRequest`(含 `preview` 预览) / `ApprovalDecision`(含 `reason` 与可选 `feedback`) / `Approver` 协议;`build_approval_request` 为 `write_file` / `edit_file` 生成操作摘要、解析展示用目标路径,并按参数生成截断到 160 字符的 `preview`(`write_file` 内容预览、`edit_file` 替换前后预览,不读取文件);`request_approval` 在无确认器、EOF/KeyboardInterrupt、异常、无效结果或 `allowed=False` 时一律返回拒绝并保留 `feedback`;每次调用独立确认,不缓存决定,不读写会话文件。
+6. **网关兜底**(tools/registry.py):`call()` 处理未知工具 → `未知工具:`;非 dict 参数或 TypeError → `参数错误:`;其余异常或非 `ToolResult` 返回值 → `工具执行失败:`;一律返回 `ToolResult(ok=False)`,不抛异常;合法结果超过 `MAX_RESULT_CHARS`(30000) 时截断并置 `truncated=True` 并保留 `metadata`;`requires_approval(name)` 查询确认要求(未知工具返回 False);`schemas()` 不暴露程序侧标记。
+7. **工具结果序列化**(helloagent/agent.py `_serialize`):成功且 `data` 是字符串 → 原样使用(不 JSON 转义,用于 Bash 输出与占位符,含网关截断文本);成功且 `data` 非字符串 → JSON(失败退化为 str);失败 → `"错误: {error}"`;若 `result.truncated` 为真且文本尚无标记,追加截断标记 `...[已截断]`;`ToolResult.metadata`(含 `metadata["bash"]`)不参与序列化,不进入历史/会话。
+8. **系统提示词**(helloagent/agent.py `build_system_prompt`):角色 + 工作区根目录 + 平台 + 工具使用规则(`list_files`/`read_file`/`search_text`/`write_file`/`edit_file`/`count_words`/`Bash` 使用约定:文件工具优先、cwd 持久但 shell 状态不持久、非交互无 TTY、`description`、`timeout` 默认 120000 最大 600000、逐次确认、非沙箱边界);每次启动重新生成,不读取 `CLAUDE.md` 或项目记忆文件,也不从会话文件恢复。
+9. **权限与审批**(helloagent/approval.py):定义 `ApprovalRequest`(含 `preview` 与 `command` 字段) / `ApprovalDecision`(含 `reason` 与可选 `feedback`) / `Approver` 协议;`build_approval_request` 为 `write_file` / `edit_file` 生成操作摘要、解析展示用目标路径,并按参数生成截断到 160 字符的 `preview`(`write_file` 内容预览、`edit_file` 替换前后预览,不读取文件);对 `Bash`,摘要优先取去除首尾空白的非空 `description`,否则为 `执行命令`,`command` 为完整命令原文(不截断、不改写、不折叠换行),`target_path`/`preview` 为空;`request_approval` 在无确认器、EOF/KeyboardInterrupt、异常、无效结果或 `allowed=False` 时一律返回拒绝并保留 `feedback`;每次调用独立确认,不缓存决定,不读写会话文件。
 10. **工作区文件工具**(tools/workspace_tools.py、tools/paths.py):`resolve_workspace_path(root, requested)` 校验非空字符串路径、解析符号链接、按路径层级确认位于根目录内;越界抛 `WorkspacePathError`,工具返回失败结果;`list_files`(支持 `recursive`/`pattern`,返回 `name`/`path`/`type`) / `read_file`(返回 `content` 与带行号的 `lines`) / `search_text`(支持 `regex`/`path_pattern`) 只读(`requires_approval=False`);`write_file` / `edit_file` 写入(`requires_approval=True`),通过启动注册时共享的 `FileSnapshotTracker` 要求修改已存在文件前先 `read_file` 且内容未在读取后被外部修改(新建文件除外,成功后更新快照;状态仅内存,不跨重启/会话恢复保留),并以同目录临时文件 + `os.replace` 原子写回(失败清理临时文件、保留旧文件),`edit_file` 仅在原文唯一匹配时替换;成功结果附带 `metadata={"diff":{"path","before","after"}}`(新建 `before=None`),供 CLI 渲染差异,不进入模型/历史/会话;文件工具不询问用户、不依赖 helloagent,通过 `register_workspace_tools(root)` 在启动时以固定根目录注册。
 11. **会话存储**(helloagent/session.py):`SessionError(ValueError)`;`validate_session_id` 只接受规范小写 UUID(`str(uuid.UUID(id)) == id`);`validate_messages` 深拷贝并校验非 system 消息角色、字段与工具调用/结果配对;`CompactionState(covered_message_count, summary, updated_at)` 与 `SessionData(messages, compaction)`;`SessionStore(session_dir)` 的 `project_dir(workspace_root)` 使用工作区解析路径 SHA-256 前 16 位作为项目子目录;`exists` 检查文件是否存在;`load` 缺失返回空 `SessionData`、`load_existing` 缺失抛 `SessionError`;`save(session_id, workspace_root, messages, compaction=None)` 校验旧文件、保留 created_at、更新 updated_at,写入 version=2(兼容读取 version=1) 并校验压缩检查点覆盖范围与工具调用边界,项目目录内临时文件 + `os.replace` 原子替换,失败清理临时文件并保持旧文件;`list_sessions` 跳过临时/非法/损坏/其他工作区文件并按 `updated_at` 降序(同时间按 ID 升序)返回 `SessionSummary(session_id, created_at, updated_at, message_count, preview)`，`latest_session` 返回首项或 None;不提供跨进程锁。
 12. **上下文管理**(helloagent/context.py):`ContextManager(max_tokens=32000, summarizer=None, compaction=None)`;`CompactionError`;`WARNING_PERCENT = AUTO_COMPACT_PERCENT = 80`;`estimate_text_tokens` 与 `estimate_payload_tokens`;`ContextBreakdown` 与只读 `describe(*, system_prompt, messages, tools=None)`(按当前检查点估算系统/摘要/工具/消息四项并返回保留与覆盖条数,四项之和等于 `used_tokens`,`remaining_tokens=max(0,max-used)`,不触发摘要/压缩/裁剪、不修改 `compaction` 或 `last_usage`);`build(...)` 先按当前压缩检查点构造 `system(含摘要)+messages[covered:]`;估算低于 80% 阈值返回;达到阈值时只对剩余消息中的较早完整轮次逐轮增量摘要,低于阈值或所有较早轮次摘要且当前轮次不超硬预算时提交 `CompactionState(covered,summary,utc_now())`;摘要失败/缺失且超硬预算进入只读兜底裁剪(保留最新用户消息与最新工具调用组,追加 `更早的对话因长度限制已省略。`),未超硬预算则保留原视图不提交检查点;所有较早轮次摘要后当前轮次仍超硬预算则提交检查点并只读裁剪当前轮次;`compact(messages, *, instructions=None)` 手动摘要已有摘要+剩余消息并把覆盖范围设为全部消息,可选 `instructions` 去除首尾空白后作为 `压缩要求:` 前缀写入每批摘要请求,无内容/无摘要器/失败抛 `CompactionError` 且不改旧检查点,非字符串 `instructions` 抛 `ValueError`;`last_usage` 记录 `ContextUsage`;摘要请求分批且不带工具说明;`LLMSummarizer(llm)` 返回 `reply.text`。
-13. **启动装配**(helloagent/startup.py):`build_agent(settings, *, llm=None, approver=None, initial_history=None, initial_compaction=None, context_manager=None)` 注册工作区文件工具,缺省创建 `LLMClient(settings)`,缺省创建 `ContextManager(max_tokens=settings.context_tokens, summarizer=LLMSummarizer(backend), compaction=initial_compaction)`,创建 `Agent(...)`;同时提供 `context_manager` 与 `initial_compaction` 抛 `ValueError`;不再加载会话;同一进程重复装配会因工具重名抛 `ValueError`。
+13. **启动装配**(helloagent/startup.py):`build_agent(settings, *, llm=None, approver=None, initial_history=None, initial_compaction=None, context_manager=None)` 注册工作区文件工具与 `Bash` 命令工具(`register_command_tools(settings.workspace_root, env=净化后环境)`),净化环境移除 `DEEPSEEK_API_KEY` 以及任何值等于 `settings.api_key` 的环境变量;缺省创建 `LLMClient(settings)`,缺省创建 `ContextManager(max_tokens=settings.context_tokens, summarizer=LLMSummarizer(backend), compaction=initial_compaction)`,创建 `Agent(...)`;同时提供 `context_manager` 与 `initial_compaction` 抛 `ValueError`;不再加载会话;同一进程重复装配会因工具重名抛 `ValueError`。
 14. **CLI**(helloagent/cli/main.py):`main(argv=None)` 解析 `--workspace DIR`、`-c/--continue`、`-r/--resume [SESSION_ID]`、`--fork-session`、`--session-id UUID`、`--no-session-persistence` 并校验冲突(冲突时 argparse 退出码 2);`load_settings` 后由 `_select_session` 创建 `SessionStore` 并选择会话:默认生成 UUID 新会话;`--continue` 取 `latest_session` 并 `load_existing`;`--resume ID` 调 `load_existing`;`--resume` 无 ID 用 `list_sessions` 分页打印列表（每页 5 条，显示更新时间/创建时间/消息数/预览）并由 `input()` 选择（空行选本页第 1 项；支持当前页编号、完整会话 ID、唯一 ID 前缀、多页 p/n 翻页；前缀不唯一报错）;`--fork-session` 生成新 UUID 保留旧历史;`--session-id` 校验 UUID 且文件不存在;`--no-session-persistence` 不创建 store;选择/加载 `SessionError` 输出 `会话错误: ...` 并返回 1;创建 `TerminalApprover`,调用 `build_agent`;启动信息：非 TTY 输出原有单行 `HelloAgent · <model> · <workspace_root>[ · 会话: <session_id>]`，交互 TTY 输出 Claude Code 风格三行横幅（`▐▛███▛█`/`HelloAgent vX.Y.Z`、`model · 会话: .../临时会话`、`~/...` 或绝对工作区路径）并加两个空行;若 `session_data.messages` 非空,交互 TTY 用 `TerminalRenderer.render_history(messages, prompt=❯ )` 按实时格式只读回放（提示符、`●` Markdown 正文、只读工具调用/结果块，无伪造耗时/确认），非 TTY 仍用 `helloagent/cli/transcript.py` 纯文本回放用户消息+最终助手正文;新建会话不输出历史;默认自动保存模式下每轮 Agent 调用结束后调用 `store.save(session_id, workspace, agent.conversation_messages(), agent.conversation_compaction())`;`run_chat(..., save_session=None, status_provider=None)` 的保存回调接收 `(messages, compaction)`，捕获 `SessionError` 输出 `会话保存错误: ...` 并继续;正常回答与错误路径不再输出每轮 `上下文:` 行，而是按最近 `context_usage()` 输出 `摘要失败，已按组裁剪。`（fallback）或 `上下文已自动整理。`（compacted），达到 80% 时仅在尚未告警时输出一次 `⚠ 上下文已使用 <percent>%；可输入 /compact 手动压缩，接近上限时会自动整理上下文。`（千分位 + 四舍五入，用量回落或 `/compact` 成功重置警告状态；TTY 支持颜色时使用 ANSI 样式）;斜杠命令 `/help`、`/status`、`/context`、`/compact [指令]`、`/exit`、`/quit` 本地处理不发送给模型，未知 `/xxx` 报错，`/status` 仅展示模型/工作区/会话/压缩检查点（不再展示上下文用量或实际输入 token），`/context` 只读调用 `Agent.context_breakdown()` 输出系统指令/工具说明/压缩摘要（按需）/会话消息/剩余与最近实际输入（按需）分解，不支持时输出 `错误: 当前 Agent 不支持上下文查看`，`/compact [指令]` 把可选指令传给 `Agent.compact(instructions=...)`，成功输出 `已压缩上下文。` 并立即保存检查点（不输出额外用量行、重置警告状态），失败输出 `错误: ...` 保持旧检查点;`helloagent/cli/terminal_approver.py` 展示确认提示(工具名、操作摘要、目标路径、`preview` 预览、`允许执行？[y/N]（拒绝可输入 n <原因>） `),仅 `y`/`yes` 允许,`n <原因>` 拒绝并携带 `feedback`(≤200 字符),默认拒绝,EOF/Ctrl-C 返回拒绝;`helloagent/cli/terminal_style.py` 统一 TTY/ANSI 判定与样式;
     CLI 启动时条件导入 GNU `readline`;非交互/注入流提示符 `› ` 与纯文本，交互 TTY 提示符 `❯ ` 并在输入前同时绘制上下两条终端宽度分隔线（光标定位回提示符后；空输入清行重绘提示符、保留分隔线；非空提交后光标移到下分隔线下方）；默认路径使用 ANSI 提示符样式，`NO_COLOR` 不使用颜色/样式仍保留必要光标定位；`input("")` 保留行编辑与方向键；`run_chat()` 负责空行忽略、`exit`/`quit`/EOF 退出;捕获 `LLMError` / `AgentError` / `ValueError` 时先 `renderer.abort_turn()`,输出 `错误: ...` 后继续;`agent.chat()` 或 `/compact` 期间的 `KeyboardInterrupt` 取消当前操作，输出换行与 `已取消当前请求。` 后回到输入循环（`chat()` 取消后保存回滚状态，`/compact` 取消保持旧检查点）。
-   `run_chat()` 构造 `TerminalRenderer(out, interactive=(input_fn is None and output is None and is_tty(out)), color=supports_color(out) if interactive else False)`，调用 `agent.chat(message, on_event=renderer.on_event)`，正常返回时调用 `renderer.finish_turn(response.text)`；交互终端按 `helloagent/cli/renderer.py` 渲染模型等待/耗时、文本增量/兜底回复、工具调用块、结果摘要、diff/截断与颜色，`helloagent/cli/markdown.py` 流式渲染标题/粗体/行内代码/代码块/列表/表格；非交互/注入流/`TERM=dumb` 只输出纯文本最终回复（临时忽略所有事件，不输出 ANSI/过程块/Markdown）；`NO_COLOR` 关闭颜色但保留可读结构；渲染器/事件回调异常不影响 Agent 状态与最终回复。
-15. **内置工具登记**:`tools/__init__.py` 显式 import `count_words` 完成导入即注册,并导出 `register_workspace_tools`;启动装配注册 5 个文件工具;内置工具集合为 `count_words` + 5 个文件工具,本版本不新增工具。
-16. **过程事件**(helloagent/events.py、helloagent/agent.py):`ModelRequestStarted(round_index, message_count)`、`TextDelta(text)`、`ModelRequestFinished(round_index, duration_seconds, has_tool_calls)`、`ToolCallStarted(call_id, name, arguments, requires_approval)`、`ToolCallFinished(call_id, name, arguments, result, approval, duration_seconds)`；事件按同步顺序在模型轮次/工具调用阶段发出，参数/结果以深拷贝快照隔离；`Agent.chat(..., on_event=...)` 捕获并忽略回调普通异常；事件不写入历史、步骤记录或会话文件；摘要请求/`compact()` 不产生过程事件；工具开始事件早于确认，拒绝调用也发出结束事件（`approval="denied"`, duration `0.0`）。
+   `run_chat()` 构造 `TerminalRenderer(out, interactive=(input_fn is None and output is None and is_tty(out)), color=supports_color(out) if interactive else False)`，调用 `agent.chat(message, on_event=renderer.on_event)`，正常返回时调用 `renderer.finish_turn(response.text)`；交互终端按 `helloagent/cli/renderer.py` 渲染模型等待/耗时、文本增量/兜底回复、工具调用块、结果摘要、diff/截断与颜色，`Bash` 工具头优先显示 `description`（折叠空白、截断 160 字符）否则命令摘要，结果按保存文本显示首行摘要/详情、解释文本或 `（无输出）`、截断标记与耗时，失败保留首行错误并展示输出详情；`helloagent/cli/markdown.py` 流式渲染标题/粗体/行内代码/代码块/列表/表格；非交互/注入流/`TERM=dumb` 只输出纯文本最终回复（临时忽略所有事件，不输出 ANSI/过程块/Markdown）；`NO_COLOR` 关闭颜色但保留可读结构；渲染器/事件回调异常不影响 Agent 状态与最终回复。`TerminalApprover` 对 `Bash` 请求输出 `命令:` 并逐行前缀两个空格展示完整命令原文(空命令显示 `  （空）`,不截断、不改写、不显示目标/预览),非 Bash 保持原目标/预览展示。
+15. **命令执行**(tools/command_runner.py、tools/command_tools.py):`CommandRunner(workspace_root, *, env=None, shell=None, default_timeout_ms=120000, max_timeout_ms=600000, max_output_chars=30000)` 持有会话级 `cwd`(初始为解析后的固定 `workspace_root`,仅运行期状态,不写入历史/会话);每条命令经系统 shell 以非交互方式执行(`stdin=DEVNULL`、无 TTY、独立进程组),成功退出时回读 `pwd -P`,位于工作区内则保留 cwd,越界/失效则重置为工作区并追加 stderr `Shell cwd was reset to <root>`,失败/超时不更新 cwd;shell 环境变量、别名、函数不跨命令保留;超时先 SIGTERM 再宽限约 0.5 秒后 SIGKILL 整个进程组,保留部分输出;stdout 去开头空白行与末尾空白、stderr 去首尾空白后按序用 `\n` 合并,超过 `max_output_chars` 截断并追加 `\n\n... [N lines truncated] ...`(总长不超过上限,`truncated` 记录在 `metadata["bash"]` 而非网关标志);退出码 0 成功,非零默认失败 `Exit code <N>` + 输出,退出码 1 对 `grep`/`rg`/`egrep`/`fgrep`/`findstr`/`find`/`diff`/`fc`/`test`/`[`/`git diff`/`git grep` 按特殊解释返回成功;`Bash` 参数校验 `command`(拒绝除 `\n`/`\r`/`\t` 外 Unicode Cc 控制字符)、`timeout`(有限正数,超上限钳制)、`description`(字符串);超时错误 `Command timed out after <seconds>s`;成功空输出 `(Bash completed with no output)`;`metadata["bash"]` 记录 `description`/`exit_code`/`timed_out`/`truncated`/`timeout_ms`/`timeout_clamped`/`return_code_interpretation`;命令启动失败返回 `命令启动失败: <原因>`;`Bash` 为 `requires_approval=True`,非沙箱,不 import helloagent。
+16. **内置工具登记**:`tools/__init__.py` 显式 import `count_words` 完成导入即注册,并导出 `register_workspace_tools` 与 `register_command_tools`;启动装配注册 5 个文件工具与 1 个 `Bash` 命令工具;内置工具集合为 `count_words` + 5 个文件工具 + `Bash`。
+17. **过程事件**(helloagent/events.py、helloagent/agent.py):`ModelRequestStarted(round_index, message_count)`、`TextDelta(text)`、`ModelRequestFinished(round_index, duration_seconds, has_tool_calls)`、`ToolCallStarted(call_id, name, arguments, requires_approval)`、`ToolCallFinished(call_id, name, arguments, result, approval, duration_seconds)`；事件按同步顺序在模型轮次/工具调用阶段发出，参数/结果以深拷贝快照隔离；`Agent.chat(..., on_event=...)` 捕获并忽略回调普通异常；事件不写入历史、步骤记录或会话文件；摘要请求/`compact()` 不产生过程事件；工具开始事件早于确认，拒绝调用也发出结束事件（`approval="denied"`, duration `0.0`）。
 
 ## Development Commands
 
@@ -167,6 +169,8 @@ helloagent/cli/ → helloagent/(agent / events / approval / startup / session / 
 | `python -m pytest tests/test_config.py -v` | 配置与工作区/会话目录/上下文预算校验单测 |
 | `python -m pytest tests/test_llm.py -v` | LLM 客户端非流式/流式解析、工具调用片段组装与错误包装单测 |
 | `python -m pytest tests/test_tools.py -v` | 工具契约、网关、截断/元数据与 `count_words` 单测 |
+| `python -m pytest tests/test_command_runner.py -v` | 命令执行单元：cwd 持久化/重置、非交互、超时与进程组清理、输出截断、退出码解释与中断清理单测 |
+| `python -m pytest tests/test_command_tools.py -v` | `Bash` 工具 schema、参数校验、结果/meta 映射、超时与网关接入单测 |
 | `python -m pytest tests/test_workspace_tools.py -v` | 工作区文件工具单测 |
 | `python -m pytest tests/test_paths.py -v` | 工作区路径边界校验单测 |
 | `python -m pytest tests/test_approval.py -v` | 权限与审批单测 |
@@ -222,8 +226,8 @@ cp .env.example .env              # 填入 DEEPSEEK_API_KEY(必需;.env 不入�
 
 ### [!] 工具注册
 
-2. **显式登记**:普通工具新增后必须在 `tools/__init__.py` 中 import;工作区文件工具由启动装配调用 `register_workspace_tools(workspace_root)` 注册;工具名全工程唯一,重名注册抛 `ValueError`。测试通过 `tests/conftest.py` 自动隔离工具注册表。新增工具后更新测试中精确断言工具集合的用例。
-3. **根目录不接受模型参数**:文件工具通过闭包绑定启动时传入的 `workspace_root`;模型只能在 `path` 参数中给出工作区内路径。
+2. **显式登记**:普通工具新增后必须在 `tools/__init__.py` 中 import;工作区文件工具由启动装配调用 `register_workspace_tools(workspace_root)` 注册;命令执行工具由启动装配调用 `register_command_tools(workspace_root, env=净化后环境)` 注册;工具名全工程唯一,重名注册抛 `ValueError`。测试通过 `tests/conftest.py` 自动隔离工具注册表。新增工具后更新测试中精确断言工具集合的用例。
+3. **根目录不接受模型参数**:文件工具通过闭包绑定启动时传入的 `workspace_root`;模型只能在 `path` 参数中给出工作区内路径;`Bash` 绑定同一固定工作区作为初始 cwd 与越界重置目标,模型不能传入 cwd 或根目录。
 
 ### [!] 配置与会话
 
@@ -242,7 +246,7 @@ cp .env.example .env              # 填入 DEEPSEEK_API_KEY(必需;.env 不入�
 13. **原子写入**:`SessionStore.save` 先校验既有文件、保留 `created_at`,写入同目录临时文件后 `os.replace`;失败清理临时文件并抛 `SessionError`,旧文件保持完整;不提供跨进程锁。
 14. **摘要失败兜底**:`ContextManager.build` 捕获摘要器缺失/异常/空或非字符串结果,回退到确定性裁剪并在 system 内容追加 `更早的对话因长度限制已省略。`;不得把摘要失败变成系统异常触发回滚。
 15. **压缩检查点**:摘要与覆盖条数写入会话文件 `compaction` 字段(version 2)，完整 `messages` 始终保留；自动/手动压缩都只更新检查点；恢复会话时加载检查点直接复用；摘要失败不提交新检查点；`/compact` 由 CLI 本地命令调用 `Agent.compact()` 并立即保存；运行期用量提示不写入会话文件，恢复后不重放历史 `上下文:` 行，当前用量由只读 `/context` 重新计算。
-16. **v3.2 不读取项目记忆**:不包含 `HELLOAGENT_MEMORY_FILE` 或 `CLAUDE.md` 注入逻辑。
+16. **v4.0 不读取项目记忆**:不包含 `HELLOAGENT_MEMORY_FILE` 或 `CLAUDE.md` 注入逻辑。
 
 ### [*] 依赖方向
 
@@ -267,13 +271,21 @@ cp .env.example .env              # 填入 DEEPSEEK_API_KEY(必需;.env 不入�
 26. **事件只是观察**:过程事件不写入历史、步骤记录或会话文件;事件参数/结果必须深拷贝快照;回调普通 `Exception` 被隔离忽略，不得触发回滚或中断;不发出模型内部思考或虚构进度。
 27. **流式失败整轮回滚**:模型后端提供 `stream` 时 Agent 优先使用，否则回退 `complete`;流式只发文本增量，工具调用参数片段必须完整组装后再解析/确认/执行;流式失败或 `KeyboardInterrupt` 仍整轮回滚，不补发成功结束事件;没有流式增量时由 CLI 最终回复兜底渲染。
 28. **渲染只在交互终端**:`interactive` 仅当未注入输入/输出且 `out` 为 TTY 且 `TERM != dumb`;非交互/重定向/注入流只输出纯文本最终回复，忽略所有事件且不输出 ANSI/Markdown;`NO_COLOR` 关闭 ANSI 但保留纯文本结构;不引入 `rich` 等终端依赖。
-29. **工具展示元数据不污染模型**:`ToolResult.metadata` 仅供事件/渲染使用，网关截断时保留，`_serialize` 与完整历史/会话文件忽略它;diff 仅用于 `write_file`/`edit_file` 成功结果，失败/拒绝不展示 diff。
-30. **恢复历史只读渲染**:交互 TTY 中回放复用 `TerminalRenderer.render_history()` 渲染 Markdown 与只读工具调用/结果块；历史未持久化的耗时/确认不伪造，`write_file` 无展示元数据时以“已写入”展示参数差异；非 TTY 保持纯文本用户消息+最终正文；运行期事件/耗时/diff 不持久化、不重放，历史工具绝不重新执行或恢复授权。
+29. **工具展示元数据不污染模型**:`ToolResult.metadata` 仅供事件/渲染使用，网关截断时保留，`_serialize` 与完整历史/会话文件忽略它;diff 仅用于 `write_file`/`edit_file` 成功结果，失败/拒绝不展示 diff;`Bash` 的 `metadata["bash"]` 仅用于展示(退出码、超时/截断、解释文本)，历史回放按保存文本解析而不伪造解释。
+30. **恢复历史只读渲染**:交互 TTY 中回放复用 `TerminalRenderer.render_history()` 渲染 Markdown 与只读工具调用/结果块；历史未持久化的耗时/确认不伪造，`write_file` 无展示元数据时以“已写入”展示参数差异；非 TTY 保持纯文本用户消息+最终正文；运行期事件/耗时/diff 不持久化、不重放，历史工具绝不重新执行或恢复授权；`Bash` 历史结果没有元数据时不伪造退出码解释，空输出显示 `（无输出）`。
 
 ### [*] 测试
 
-31. **单测不调真实 API**:用 `ScriptedLLM`/流式假模型按脚本回放 `ModelReply` 与文本增量、`FakeOpenAI` 模拟 SDK 响应(含流式 chunk)、假确认器回放允许/拒绝、假摘要器回放摘要/异常、假事件回调记录事件、受控输出流/FakeTTY 验证渲染;文件测试使用 `tmp_path`;会话测试使用临时会话目录;不新增真实 API、真实终端或真实 TTY 测试。
-32. **测试隔离**:`tests/conftest.py` 自动保存/恢复工具注册表,避免工作区文件工具跨测试污染;配置测试直接传 env 映射;确认流程测试注入假确认器;会话与上下文测试使用临时目录与假摘要器,不触碰真实用户目录;渲染测试显式传入 `interactive`/`color` 开关与假输出流。
+31. **单测不调真实 API**:用 `ScriptedLLM`/流式假模型按脚本回放 `ModelReply` 与文本增量、`FakeOpenAI` 模拟 SDK 响应(含流式 chunk)、假确认器回放允许/拒绝、假摘要器回放摘要/异常、假事件回调记录事件、受控输出流/FakeTTY 验证渲染;文件与命令执行测试使用 `tmp_path` 与轻量本地命令(不使用真实 API、真实终端或长时间运行命令);会话测试使用临时会话目录。
+32. **测试隔离**:`tests/conftest.py` 自动保存/恢复工具注册表,避免工作区文件工具与 `Bash` 跨测试污染;配置测试直接传 env 映射;确认流程测试注入假确认器;命令测试使用短超时并清理进程组;会话与上下文测试使用临时目录与假摘要器,不触碰真实用户目录;渲染测试显式传入 `interactive`/`color` 开关与假输出流。
+
+### [*] 命令执行
+
+33. **cwd 只在运行期**:`CommandRunner` 的 `cwd` 初始为固定 `workspace_root`,成功命令后回读 `pwd -P` 且仅在仍位于工作区内时保留,越界/无效则重置并追加 stderr `Shell cwd was reset to <root>`;失败/超时不更新 cwd;cwd 不写入历史/会话,恢复会话从工作区根目录重新开始。shell 变量、别名、函数与 shell 选项不跨命令保留。
+34. **非沙箱与密钥隔离**:`Bash` 以当前用户权限非交互运行,可访问工作区外与网络;程序不做命令安全分析;启动装配从命令环境移除 `DEEPSEEK_API_KEY` 及值等于 `settings.api_key` 的变量,但命令仍可能读取用户可读文件(如工作区 `.env`),不得把工作区边界当沙箱。
+35. **输出与退出码**:stdout/stderr 分别捕获后清洗合并,模型看到纯文本;超过 `max_output_chars` 由执行器截断并附 `... [N lines truncated] ...`，记录在 `metadata["bash"]["truncated"]`,不设置网关 `truncated`;非零退出码是业务失败 `Exit code <N>` + 输出,特殊命令退出码 1 按解释表成功返回;超时返回 `Command timed out after <seconds>s` 失败并附部分输出;这些结果都写回历史并继续循环,不触发系统回滚。
+36. **确认与渲染**:`Bash` 确认提示展示操作摘要与完整命令原文(不截断/不改写)、默认拒绝且无“不再询问”;渲染器工具头显示 `Bash(<description 或命令摘要>)`,结果摘要/详情来自保存文本，历史回放不伪造耗时/解释。
+37. **副作用不回滚**:允许执行的命令产生的文件/系统副作用不会因后续模型异常或本轮回滚而撤销;中断/超时时只保证终止命令进程组与清理管道,不负责撤销已发生的副作用。
 
 ## Test Structure
 
@@ -283,6 +295,8 @@ tests/
 ├── test_config.py         # 配置默认值 / 覆盖 / 工作区 / 会话目录 / 上下文预算 / ConfigError
 ├── test_llm.py            # 非流式/流式请求 / 文本与工具调用解析/组装 / 非法 JSON / 错误包装
 ├── test_tools.py          # 工具契约 / 网关兜底 / 截断与 metadata 保留 / requires_approval / count_words
+├── test_command_runner.py # 命令执行 / cwd 持久化与重置 / 非交互 / 超时与进程组 / 输出截断 / 退出码 / 环境
+├── test_command_tools.py  # Bash schema / 参数校验 / 结果与 metadata / 超时 / 网关接入
 ├── test_workspace_tools.py # 文件工具 / 搜索 / 编辑 / diff 展示元数据 / 失败结果
 ├── test_paths.py          # 工作区路径边界校验
 ├── test_approval.py       # 确认请求 / 默认拒绝 / 确认器接口
@@ -295,7 +309,7 @@ tests/
 └── test_cli.py            # 输入循环 / 启动横幅与提示框 / 自动会话 / 恢复回放 / 斜杠命令 / /context / 阈值提示 / 每轮保存 / 终端确认器 / 交互渲染集成
 ```
 
-契约场景清单:docs/build-agent/03-memory-agent/10-assembly-and-testing.md。
+契约场景清单:docs/build-agent/04-command-agent/11-assembly-and-testing.md（v3.0 基线场景见 docs/build-agent/03-memory-agent/10-assembly-and-testing.md）。
 
 ## Spec Maintenance
 

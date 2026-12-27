@@ -34,7 +34,7 @@
 | [01 最小 Agent 实现](01-minimal-agent/index.md) | 在终端里连续提问、可按需使用工具的最小 Agent | 已提供 |
 | [02 工作区 Agent 实现](02-workspace-agent/index.md) | 在指定工作区内读写文件、修改前需确认的工作区 Agent | 已提供 |
 | [03 有记忆的 Agent 实现](03-memory-agent/index.md) | 自动保存与恢复 UUID 会话、支持 `/compact` 与上下文用量提示的 Agent | 已提供 |
-| [04 可执行命令的 Agent 实现](04-command-agent/index.md) | 在固定工作目录中非交互执行命令、执行前逐次确认并返回结构化结果的 Agent | 已提供 |
+| [04 可执行命令的 Agent 实现](04-command-agent/index.md) | 在固定初始工作目录中非交互执行命令、保持/重置工作目录、限制超时输出并逐次确认的 Agent | 已提供 |
 
 后续主题将在此基础上递增能力；每个主题仍然是一个完整可运行的 Agent。
 

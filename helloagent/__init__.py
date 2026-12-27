@@ -1,2 +1,2 @@
-"""HelloAgent：按《构建 Agent》主题 03 实现的有记忆的 Agent CLI。"""
+"""HelloAgent：按《构建 Agent》主题 04 实现的可执行命令的工作区 Agent CLI。"""
 __version__ = "3.2.0"

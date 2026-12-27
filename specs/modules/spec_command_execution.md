@@ -148,7 +148,7 @@ def register_command_tools(
   - `error` 首行为 `Exit code <code>`；存在输出时紧接换行与输出文本；
   - Agent 序列化后模型看到 `错误: Exit code <code>\n<输出>`（遵循项目工具错误前缀约定）；
   - 该失败属于工具业务结果，不触发系统异常或历史回滚；
-- 特殊非错误退出码（对齐 Claude Code，按命令字符串中最后一个简单命令的 basename 判定；无法解析或复合命令按默认规则处理）：
+- 特殊非错误退出码（对齐 Claude Code，按命令字符串中最后一个简单命令的 basename 判定；无法解析时按默认规则处理）：
   | 命令 | 退出码 1 的解释（非错误） |
   |---|---|
   | `grep` / `rg` / `egrep` / `fgrep` / `findstr` | `No matches found` |

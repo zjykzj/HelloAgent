@@ -1,8 +1,8 @@
 # HelloAgent
 
-> 🧭 **A memory-enabled workspace agent CLI built from scratch in Python, aligned with the Build Agent course.**
+> 🧭 **A command-capable, memory-enabled workspace agent CLI built from scratch in Python, aligned with the Build Agent course.**
 >
-> Learn foundational agent capabilities through an explicit tool-calling loop, per-call confirmation for file writes, Claude Code-style auto-saved sessions, automatic context compaction, streamed terminal rendering, and a clean layered architecture.
+> Learn foundational agent capabilities through an explicit tool-calling loop, per-call confirmation for file writes and local commands, Claude Code-style auto-saved sessions, automatic context compaction, streamed terminal rendering, and a clean layered architecture.
 
 <p align="center">
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.12+-blue.svg" alt="Python 3.12+"></a>
@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/specs-SDD-orange" alt="SDD">
 </p>
 
-HelloAgent is a learning-oriented agent project. It keeps a clean layered architecture and explicit contracts while implementing a runnable agent loop with controlled local file access, auto-saved resumable sessions, and automatic context management.
+HelloAgent is a learning-oriented agent project. It keeps a clean layered architecture and explicit contracts while implementing a runnable agent loop with controlled local file access, Claude Code-aligned `Bash` command execution, auto-saved resumable sessions, and automatic context management.
 
 ---
 
@@ -74,6 +74,14 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
   替换后: 已完成
 允许执行？[y/N]（拒绝可输入 n <原因>） y
 
+› Run the test suite and summarize failures
+
+将执行: Bash
+操作: Run the project test suite
+命令:
+  pytest -q
+允许执行？[y/N]（拒绝可输入 n <原因>） y
+
 ...
 
 › exit
@@ -81,7 +89,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 
 Run `python -m helloagent --continue` to continue this conversation. In interactive terminals, resuming, continuing, or forking replays the prior conversation in the same rendered format as a live session — user prompts, Markdown assistant replies, and read-only tool-call/result blocks (without persisted timings or approval data, which are not fabricated); non-TTY output stays plain text. Different workspaces keep separate session directories; a session file is bound to its workspace, and a mismatched or corrupt file is rejected with a clear error.
 
-Read/list/search tools run automatically; create/overwrite/replace tools always ask for confirmation, show a short content or edit preview, and default to deny. Only an explicit `y` or `yes` allows a write; answering `n <reason>` denies with a short explanation forwarded to the model, while anything else, EOF, or Ctrl+C denies it. In an interactive terminal the CLI streams text, shows process status and tool/diff blocks, and renders the final answer as Markdown; redirected/non-interactive output stays plain text with only the final answer.
+Read/list/search tools run automatically; create/overwrite/replace and `Bash` tools always ask for confirmation and default to deny. File writes show a short content or edit preview; `Bash` shows the operation summary and the full command text without truncation. Only an explicit `y` or `yes` allows execution; answering `n <reason>` denies with a short explanation forwarded to the model, while anything else, EOF, or Ctrl+C denies it. In an interactive terminal the CLI streams text, shows process status, tool/command/diff blocks, and renders the final answer as Markdown; redirected/non-interactive output stays plain text with only the final answer.
 Interactive commands: `/help`, `/status`, `/context` (read-only context breakdown), `/compact [instructions]` (manual context compaction), `/exit`, `/quit`; unknown slash commands are handled locally without calling the model. Type `exit` or `quit` (or press `Ctrl+D` / `Ctrl+C` at the prompt) to leave; pressing `Ctrl+C` while an Agent request or `/compact` is running cancels it and returns to the prompt.
 
 ### 🖥️ Streaming & Terminal Rendering
@@ -90,7 +98,7 @@ Interactive commands: `/help`, `/status`, `/context` (read-only context breakdow
 - **Process display**: interactive terminals show a Claude Code-style startup banner and prompt frame, a waiting line with real model/tool elapsed times, `● Tool(args)` headers, `⎿` result summaries, safe truncation with `… +N lines`, and file diffs for successful `write_file` / `edit_file` calls.
 - **Markdown**: headings, bold, inline code, fenced code blocks, lists, and aligned boxed tables render in interactive terminals using a pure-Python streaming renderer; assistant replies start with `● ` and resumed transcripts use the same rendering read-only.
 - **Degradation**: non-TTY, redirected, injected, or `TERM=dumb` output prints only plain final text; `NO_COLOR` disables ANSI styles while keeping readable structure; no model internal reasoning is shown or fabricated.
-- **Not persisted**: events, timings, diffs, and colors never enter history or session files; resumed transcripts still replay only user messages and final assistant replies.
+- **Not persisted**: events, timings, diffs, and colors never enter history or session files; resumed transcripts replay history read-only in the same rendered format in interactive terminals (plain text for non-TTY), without re-executing tools or restoring approvals.
 
 ### 🛠️ Built-in Tools
 
@@ -101,9 +109,18 @@ Interactive commands: `/help`, `/status`, `/context` (read-only context breakdow
 | `search_text` | Search workspace files by literal or regex, with path glob filtering | No |
 | `write_file` | Create or overwrite a workspace file | Yes |
 | `edit_file` | Replace a unique literal match in a workspace file | Yes |
+| `Bash` | Run local commands through a non-interactive system shell | Yes |
 | `count_words` | Count the words in a given text | No |
 
-File tools only operate inside the configured workspace root; path escapes (including `..`, absolute outside paths, and symlink targets outside the workspace) are rejected by the program even after confirmation. The workspace boundary is an application-level restriction, not an OS sandbox. v3.2 does not execute shell commands, access the network, or delete files. Modifying an existing file requires reading it first in the current process; if the file changes after it was read, writes are rejected until it is read again (new files do not require a prior read).
+File tools only operate inside the configured workspace root; path escapes (including `..`, absolute outside paths, and symlink targets outside the workspace) are rejected by the program even after confirmation. The workspace boundary is an application-level restriction, not an OS sandbox. `Bash` runs with the current user's permissions and is not sandboxed: it can access paths outside the workspace, the network, or other system resources, and command side effects are not rolled back. v4.0 adds no background tasks, container/OS sandbox, command allowlists or permission rules, or built-in file-deletion/network tools. Modifying an existing file requires reading it first in the current process; if the file changes after it was read, writes are rejected until it is read again (new files do not require a prior read).
+
+### ⚡ Command Execution
+
+- **Claude Code-aligned `Bash` tool**: parameters `command` (required), `timeout` (optional milliseconds; default `120000`, max `600000`, values above max are clamped), and `description` (optional display summary). No working-directory parameter.
+- **Session cwd**: starts at the fixed workspace root and persists across successful commands while the directory remains inside the workspace; leaving/invalid cwd resets to the workspace root with `Shell cwd was reset to <root>`. Failed/timed-out commands do not update cwd; shell variables, aliases, and functions do not persist; cwd is runtime state and is not saved in sessions.
+- **Non-interactive execution**: stdout/stderr are captured separately, cleaned, merged as plain text for the model, and capped at `30000` characters with `... [N lines truncated] ...`; empty successful output becomes `(Bash completed with no output)`.
+- **Timeouts and exit codes**: timeouts terminate the process group (`SIGTERM`, grace, then `SIGKILL`) and return `Command timed out after <seconds>s` with partial output; non-zero exits return `Exit code <N>` plus output, except documented exit-1 interpretations for search/diff/test commands (`No matches found`, `Files differ`, `Condition is false`, etc.).
+- **Per-call approval**: prompts show the summary (`description` or default) and full command without truncation; default deny, optional denial feedback, no “don't ask again” or session-level authorization. Command output and metadata are not added to session files.
 
 ### 🧠 Sessions & Context
 
@@ -122,8 +139,9 @@ File tools only operate inside the configured workspace root; path escapes (incl
 - v3.0.0: memory Agent released on 2026-12-27.
 - v3.1.0: file-tool, approval, CLI, and context-compaction refinements released on 2026-12-27.
 - v3.2.0: terminal process rendering, Markdown, streaming events, and degradation released on 2026-12-27 (same Agent capability boundary as v3.x).
+- v4.0.0: executable command Agent with Claude Code-aligned `Bash` implemented on main; awaiting manual review and release.
 
-See [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1), [ROADMAP v2.0.0](https://github.com/zjykzj/HelloAgent/issues/3), and [ROADMAP v3.0.0](https://github.com/zjykzj/HelloAgent/issues/4).
+See [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1), [ROADMAP v2.0.0](https://github.com/zjykzj/HelloAgent/issues/3), [ROADMAP v3.0.0](https://github.com/zjykzj/HelloAgent/issues/4), and [ROADMAP v4.0.0](https://github.com/zjykzj/HelloAgent/issues/5).
 
 ---
 
@@ -139,7 +157,7 @@ python -m pytest tests/ -v               # all tests (run from project root)
 
 ### 🧩 Adding a Tool
 
-Create `tools/mytool.py` (function + `TOOL = ToolSpec(name=..., description=..., parameters=...)` + `register(TOOL, fn)`) and import it in `tools/__init__.py`. Workspace file tools receive the fixed workspace root at startup via `register_workspace_tools(workspace_root)` and validate paths with `tools/paths.py`.
+Create `tools/mytool.py` (function + `TOOL = ToolSpec(name=..., description=..., parameters=...)` + `register(TOOL, fn)`) and import it in `tools/__init__.py`. Workspace file tools receive the fixed workspace root at startup via `register_workspace_tools(workspace_root)` and validate paths with `tools/paths.py`; the `Bash` command tool is registered at startup via `register_command_tools(workspace_root, env=...)` with a sanitized command environment.
 
 ### 📚 Documentation
 
@@ -149,6 +167,7 @@ Create `tools/mytool.py` (function + `TOOL = ToolSpec(name=..., description=...,
   - [01 Minimal Agent](docs/build-agent/01-minimal-agent/index.md) — minimal runnable Agent
   - [02 Workspace Agent](docs/build-agent/02-workspace-agent/index.md) — workspace file tools, confirmation, and path boundaries
   - [03 Memory Agent](docs/build-agent/03-memory-agent/index.md) — sessions, persistence, and context compaction
+  - [04 Command Agent](docs/build-agent/04-command-agent/index.md) — command execution, cwd persistence, timeout/output limits, and approval
 - **HelloAgent Handbook**
   - [Handbook Overview](docs/handbook/index.md) — capability map and latest-release usage
   - [Capability Map](docs/handbook/capabilities.md) — capability landscape and version roadmap

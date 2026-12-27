@@ -9,7 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Command execution course topic**: added the v4.0 Build Agent topic and Claude Code-aligned `Bash` specs covering session cwd persistence/reset, timeout and process-group cleanup, 30000-character output truncation, exit-code semantics, per-call full-command approval, and non-sandbox boundaries; the capability map marks v4.0 as in development.
+- **Bash command execution**: add the Claude Code-aligned `Bash` tool with non-interactive shell execution, session cwd persistence/reset, timeout clamping and process-group cleanup, 30000-character output truncation, exit-code interpretations, sanitized command environment, and non-sandbox boundaries.
+- **Bash approval and terminal rendering**: approval requests carry the full untruncated command with description-based summaries; interactive terminals render `Bash(...)` headers, output summaries, truncation, failures, and read-only history replay.
+- **Command execution course topic**: added the v4.0 Build Agent topic and Claude Code-aligned specs; the capability map now records v4.0 as implemented and pending manual release.
+
+### Changed
+
+- **Agent loop for Bash**: the system prompt includes Bash usage and non-sandbox rules; string tool results are sent to the model as raw text, and command failures, timeouts, and denials remain business results without rolling back side effects.
+- **Gateway result limit**: raise the built-in tool result cap from 12000 to 30000 characters to match the Bash inline output limit.
 
 ## [3.2.0] - 2026-12-27
 
