@@ -1,8 +1,8 @@
 # HelloAgent
 
-> 🧭 **从第一性原理出发，亲手构建一个完整、透明、可扩展的 AI Agent。**
+> 🧭 **从第一性原理出发，亲手构建一个完整、透明、可扩展的 AI Agent** —— HelloAgent 是一个学习型 Python 实现，遵循主流 Agent 原理。
 >
-> HelloAgent 是一个学习型 Python 实现：遵循主流 Agent 原理，在工具调用、上下文管理、会话持久化、安全边界与命令执行等核心机制上保持清晰、可读、可验证，并在行为与交互细节上对齐 Claude Code。
+> 它在工具调用、上下文管理、会话持久化、安全边界与命令执行等核心机制上保持清晰、可读、可验证，并在行为与交互细节上对齐 Claude Code。
 
 <p align="center">
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.12+-blue.svg" alt="Python 3.12+"></a>

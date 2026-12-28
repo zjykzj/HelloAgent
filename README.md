@@ -1,8 +1,8 @@
 # HelloAgent
 
-> 🧭 **From first principles, build a complete, transparent, extensible AI Agent by hand.**
+> 🧭 **From first principles, build a complete, transparent, extensible AI Agent by hand** — HelloAgent is a learning-oriented Python implementation that follows mainstream Agent principles.
 >
-> HelloAgent is a learning-oriented Python implementation that follows mainstream Agent principles: its core mechanisms — tool calling, context management, session persistence, safety boundaries, and command execution — stay clear, readable, and verifiable, while its behavior and interaction details align with Claude Code.
+> Its core mechanisms — tool calling, context management, session persistence, safety boundaries, and command execution — stay clear, readable, and verifiable, while its behavior and interaction details align with Claude Code.
 
 <p align="center">
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.12+-blue.svg" alt="Python 3.12+"></a>
