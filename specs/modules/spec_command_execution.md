@@ -1,10 +1,13 @@
 # Module Spec: 命令执行（Bash 工具与命令执行器）
 
-> **Version:** v1.2 | **Last Updated:** 2026-12-27
+> **Version:** v1.3 | **Last Updated:** 2026-12-28
+
+> **Claude Code 对齐基准:** 本地 Claude Code CLI 2.1.289（`claude --version`；`BashInput`/`BashOutput` 以包内 `sdk-tools.d.ts` 为准，超时/输出/环境/退出码与 `Shell cwd was reset to <dir>` 行为由包内实现/二进制字符串核对：`BASH_DEFAULT_TIMEOUT_MS`、`BASH_MAX_TIMEOUT_MS`、`BASH_MAX_OUTPUT_LENGTH`、`pwd -P` 回读及退出码解释）。
+> **显式差异:** 不提供 `run_in_background` 与后台任务/自动转后台/`Ctrl+B`；不提供沙箱与 `dangerouslyDisableSandbox`；不把超大输出落盘为文件（仅在 30000 字符内联上限处截断）；不提供 shell profile 快照/alias/函数继承；不支持 PowerShell/Windows 与 Windows 专属退出码解释（`where`/`robocopy`）；不提供权限规则/Hooks/白名单；仅支持 POSIX shell 与上述前台命令行为。
 
 ## 1. 目的与范围
 
-本文档定义 v4.0 新增的 `Bash` 命令执行工具及其进程执行行为。参考基准为本地 Claude Code CLI 2.1.289 的 `Bash` 工具 schema、执行包装与模型结果映射；对 v4.0 明确排除的能力（后台任务、沙箱、权限规则、超大输出落盘、shell profile 快照）在本文档标明边界。
+本文档定义 v4.0 新增的 `Bash` 命令执行工具及其进程执行行为。参考基准为本地 Claude Code CLI 2.1.289 的 `Bash` 工具 schema、执行包装与模型结果映射；对当前范围明确排除的能力（后台任务、沙箱、权限规则、超大输出落盘、shell profile 快照）在本文档标明边界。
 同一命令执行单元同时服务两种入口：模型通过 `Bash` 工具请求的命令（调用前必须逐次确认），以及用户通过 CLI `!` shell mode 直接输入的命令（用户显式调用，不经过模型与确认，直接调用已注册的 `Bash` 工具网关）；两者共享同一个 `CommandRunner` 的会话级 cwd、净化环境、默认超时、输出上限与退出码语义。命令执行器只产生模型可见文本与 `metadata["bash"]`；交互终端的当前展开/历史折叠、above-the-fold 行数与 `Ctrl+O` 展开属于 CLI 展示层，不改变执行器的输出上限或结果内容。
 
 实现位于 `tools/command_tools.py`（工具注册与参数/结果映射）与 `tools/command_runner.py`（子进程执行、cwd 状态、超时与输出捕获）；两者只依赖 Python 标准库与 `tools` 包内契约，不 import `helloagent/`。
@@ -15,6 +18,7 @@
 DEFAULT_COMMAND_TIMEOUT_MS = 120000
 MAX_COMMAND_TIMEOUT_MS = 600000
 DEFAULT_MAX_OUTPUT_CHARS = 30000
+MAX_OUTPUT_CHARS_ENV_CAP = 150000
 
 
 @dataclass(frozen=True)
@@ -38,9 +42,9 @@ class CommandRunner:
         *,
         env: Mapping[str, str] | None = None,
         shell: str | None = None,
-        default_timeout_ms: int = DEFAULT_COMMAND_TIMEOUT_MS,
-        max_timeout_ms: int = MAX_COMMAND_TIMEOUT_MS,
-        max_output_chars: int = DEFAULT_MAX_OUTPUT_CHARS,
+        default_timeout_ms: int | None = None,
+        max_timeout_ms: int | None = None,
+        max_output_chars: int | None = None,
     ) -> None: ...
 
     @property
@@ -59,13 +63,18 @@ def register_command_tools(
     *,
     env: Mapping[str, str] | None = None,
     shell: str | None = None,
-    default_timeout_ms: int = DEFAULT_COMMAND_TIMEOUT_MS,
-    max_timeout_ms: int = MAX_COMMAND_TIMEOUT_MS,
-    max_output_chars: int = DEFAULT_MAX_OUTPUT_CHARS,
+    default_timeout_ms: int | None = None,
+    max_timeout_ms: int | None = None,
+    max_output_chars: int | None = None,
 ) -> None: ...
 ```
 
 - `register_command_tools` 创建一个 `CommandRunner` 并注册 `Bash` 工具；工具名在网关中唯一，重复注册按网关约定抛出 `ValueError`；
+- 当 `default_timeout_ms`、`max_timeout_ms`、`max_output_chars` 未显式传入（`None`）时，按 Claude Code 环境变量规则从环境映射解析（构造时的 `env` 映射，缺省为 `os.environ` 副本；显式传入的非 `None` 参数优先于环境变量，便于测试注入）：
+  - `BASH_DEFAULT_TIMEOUT_MS`：值为正整数时作为默认超时，否则使用 `120000`；
+  - `BASH_MAX_TIMEOUT_MS`：值为正整数时 `max_timeout_ms = max(该值, 解析后的 default_timeout_ms)`，否则 `max_timeout_ms = max(600000, 解析后的 default_timeout_ms)`；
+  - `BASH_MAX_OUTPUT_LENGTH`：值为正整数时作为输出上限（超过 `150000` 时钳制为 `150000`），否则使用 `30000`；
+  - 非法值（非数字、`<= 0`、空值）忽略并回退默认值，不使启动失败；
 - 启动装配负责传入固定的 `workspace_root`、净化后的命令环境（移除用于访问模型的访问密钥）与默认执行策略；
 - `Bash` 的 `ToolSpec`：
   - `name = "Bash"`；
@@ -123,7 +132,7 @@ def register_command_tools(
   - stdout 去掉开头的空白行，并去除末尾空白（对齐 Claude Code 的 stdout 处理）；
   - stderr 去除首尾空白；
   - 模型可见文本为两者按顺序合并：两者都非空时用 `\n` 连接，只有一个非空时使用该文本；
-- 输出上限 `max_output_chars` 默认 30000 字符：
+- 输出上限 `max_output_chars` 默认 30000 字符（可被 `BASH_MAX_OUTPUT_LENGTH` 覆盖，上限 150000；见 §2）：
   - 合并文本长度不超过上限时不截断；
   - 超过上限时保留开头部分，并在末尾追加截断标记 `\n\n... [N lines truncated] ...`，其中 `N` 为未保留部分的行数；截断后的总长度不超过 `max_output_chars`（含标记）；
   - 截断只影响本次工具结果文本与展示元数据，不改变真实历史中已被截断的结果消息（历史保存的是截断后的模型可见文本）；

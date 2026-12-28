@@ -1,13 +1,16 @@
 # Tool Contract：ToolSpec / ToolResult / 网关协议
 
-> **Version:** v3.3 | **Last Updated:** 2026-12-27
+> **Version:** v4.0 | **Last Updated:** 2026-12-28
+
+> **Claude Code 对齐基准:** 本地 Claude Code CLI 2.1.289（`claude --version`；工具 schema 以包内 `sdk-tools.d.ts` 核对）；文件工具采用 Claude Code 的 `Glob`/`Grep`/`Read`/`Write`/`Edit` 名称与参数语义，详见 `specs/modules/spec_builtin_tools.md`。
+> **显式差异:** 文件工具仅限工作区内 UTF-8 文本、不支持权限规则/额外目录/图片/PDF/notebook；`Grep` 不使用 ripgrep；`count_words` 为教学扩展；`Bash` 差异见 `spec_command_execution.md`。
 
 ## 1. 目的
 
 定义编排层与应用层之间的唯一耦合点：每个工具以统一契约暴露，通过网关自注册、被查询、被调度。
 编排层只通过本契约接触应用层，不得接触工具实现细节。
 
-本版本新增内置 `Bash` 命令执行工具（输入参数与 Claude Code 的 `Bash` 工具 schema 对齐，详见 `specs/modules/spec_command_execution.md`），并把网关统一结果上限调整为 30000 字符；`ToolResult.metadata` 继续用于向前端提供展示材料，不进入模型结果。
+本版本将内置文件工具对齐 Claude Code 的 `Glob`/`Grep`/`Read`/`Write`/`Edit` 名称与输入参数（详见 `specs/modules/spec_builtin_tools.md`），保留 `Bash` 命令执行工具（输入参数与 Claude Code 的 `Bash` 工具 schema 对齐，详见 `specs/modules/spec_command_execution.md`），并把网关统一结果上限调整为 30000 字符；`ToolResult.metadata` 继续用于向前端提供展示材料，不进入模型结果。
 
 ## 2. ToolSpec —— 工具元数据契约
 
@@ -21,8 +24,8 @@
 - `requires_approval` 只用于程序判断是否进入确认流程，**不随 `schemas()` 返回给模型**；
 - 本版本内置工具：
   - `count_words`：`requires_approval=False`；
-  - `list_files`、`read_file`、`search_text`：只读文件工具，`requires_approval=False`；
-  - `write_file`、`edit_file`：写入文件工具，`requires_approval=True`；
+  - `Glob`、`Grep`、`Read`：只读文件工具，`requires_approval=False`；
+  - `Write`、`Edit`：写入文件工具，`requires_approval=True`；
   - `Bash`：命令执行工具，`requires_approval=True`；
 - 工具说明中的确认要求由契约定义，模型不能通过参数或文字修改。
 

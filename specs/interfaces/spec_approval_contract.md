@@ -1,6 +1,9 @@
 # Approval Contract：确认请求 / 确认结果 / 确认器接口
 
-> **Version:** v1.3 | **Last Updated:** 2026-12-27
+> **Version:** v1.4 | **Last Updated:** 2026-12-28
+
+> **Claude Code 对齐基准:** 本地 Claude Code CLI 2.1.289（`claude --version`；确认交互语义由 `claude --help` 与包内实现/二进制字符串核对）。
+> **显式差异:** 本契约采用逐次 `y/N` 行式确认与反馈；不提供 Claude Code 的 allow/ask/deny 规则、权限模式、`Yes, and don't ask again`、Hooks 或沙箱判断（后续权限与安全主题）。
 
 ## 1. 目的
 

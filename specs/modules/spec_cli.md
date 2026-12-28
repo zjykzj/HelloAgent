@@ -1,11 +1,16 @@
 # Module Spec：CLI 交互层（helloagent/cli/）
 
-> **Version:** v6.6 | **Last Updated:** 2026-12-27
+> **Version:** v7.0 | **Last Updated:** 2026-12-28
+
+> **Claude Code 对齐基准:** 本地 Claude Code CLI 2.1.289（`claude --version`；核对方式：`claude --help`、包内 `sdk-tools.d.ts`、包内实现/二进制字符串）。
+> **对齐目标（v1–v4 范围）:** 补入 `-v`/`--version`、`/status` 显示版本、`--resume` 可选搜索词、裸输入退出别名 `:q`/`:q!`/`:wq`/`:wq!`；文件工具调用/结果块使用 Claude Code 的 `Glob`/`Grep`/`Read`/`Write`/`Edit` 名称与参数；其余显式差异见 §4 与 `architecture.md`。
 
 ## 1. 职责
 
 提供 v4.0 命令行界面：按 Claude Code 风格管理自动会话（默认保存、继续最近会话、恢复/选择会话、分叉会话）、在恢复已有会话时按正常对话格式回放历史对话、解析工作区与会话参数、读取用户输入、在修改文件或执行模型请求的 `Bash` 命令前展示确认提示、支持用户以 `!` 前缀直接执行本地 shell 命令并自动请求模型回应、通过 Agent 事件回调渲染模型请求状态、文本增量、工具过程、文件差异、`Bash` 命令输出摘要与 Markdown 回复、按终端能力降级、调用 Agent、打印最终回复与可读错误、在每轮调用结束后保存会话。
 CLI 只依赖 `interfaces/spec_agent_facade.md`、`interfaces/spec_agent_events.md`、`interfaces/spec_approval_contract.md` 与 `interfaces/spec_session_context_contract.md` 暴露的接口，不直接访问消息历史内部结构或 LLM 客户端内部。
+
+**显式差异（相对本地 Claude Code 2.1.289）**：不提供 `--print`/`-p`、`--output-format`、`--input-format`、`--model`、`--settings`、`--add-dir`、`--allowedTools`/`--disallowedTools`、`--permission-mode`、`--agents`、`--mcp-config`、`--plugin-dir`、`--name`、`--worktree` 等参数；不提供完整 TUI/底部固定输入区/状态栏/插件 HUD/IDE/Remote/Cloud/账号登录/会话搜索与重命名；会话选择器为分页行式而非全屏可搜索选择器；`--no-session-persistence` 可交互使用（Claude Code 仅 `--print`）；`/status` 不显示账号/API 连通性/工具状态；`/context` 为文本分解而非彩色网格；不显示模型内部思考；Markdown 渲染仅支持所列子集；`Ctrl+O` 只展开 shell blocks；不提供 `:q` 等之外的更多快捷键与 completions；不实现 Claude Code 的内部提示词、品牌/图标与遥测；其余命令与权限能力按后续主题逐步纳入。
 
 ## 2. 启动方式
 
@@ -13,8 +18,9 @@ CLI 只依赖 `interfaces/spec_agent_facade.md`、`interfaces/spec_agent_events.
 
 ```text
 python -m helloagent [--workspace DIR]
+                     [-v | --version]
                      [-c | --continue]
-                     [-r | --resume [SESSION_ID]]
+                     [-r | --resume [SESSION_ID_OR_SEARCH]]
                      [--fork-session]
                      [--session-id UUID]
                      [--no-session-persistence]
@@ -24,15 +30,17 @@ python -m helloagent [--workspace DIR]
 
 | 参数 | 说明 |
 |---|---|
-| `--workspace DIR` | 工作区根目录（默认当前目录） |
+| `--workspace DIR` | 工作区根目录（默认当前目录）；Claude Code 无此参数（其工作目录由启动目录/`--add-dir` 决定），这是 HelloAgent 的固定工作区入口 |
+| `-v` / `--version` | 向标准输出输出 `HelloAgent v<version>` 并返回退出码 `0`；不加载 `.env`、不读取配置或会话，不进入交互循环；与其他参数同时提供时按 argparse 解析顺序处理（本参数处理后直接退出） |
 | `-c` / `--continue` | 恢复当前工作区最近更新的合法会话 |
-| `-r` / `--resume [SESSION_ID]` | 带 ID 时恢复指定会话；不带 ID 时列出当前工作区会话并通过终端选择 |
+| `-r` / `--resume [SESSION_ID_OR_SEARCH]` | 参数为规范小写 UUID 时恢复指定会话；为其他非空文本时打开会话选择器并把该文本作为搜索词（大小写不敏感匹配会话 ID 或预览）；不带参数时列出当前工作区会话并通过终端选择 |
 | `--fork-session` | 与 `--continue` 或 `--resume` 配合使用：把恢复出的历史复制到新的会话 UUID，原会话不变 |
 | `--session-id UUID` | 为新建会话指定 UUID；必须合法且当前工作区不存在同名会话 |
 | `--no-session-persistence` | 不读取、不保存会话文件；保持临时会话行为 |
 
 参数校验（argparse 使用错误，输出用法并以退出码 2 结束）：
 
+- `-v`/`--version` 与 `--continue`、`--resume`、`--fork-session`、`--session-id`、`--no-session-persistence` 同时提供时仍按解析顺序先输出版本并返回 0（argparse 互斥校验不针对版本参数）；实际实现也可在所有参数解析后对 `version` 优先处理；
 - `--continue` 与 `--resume` 不能同时使用；
 - `--fork-session` 只能与 `--continue` 或 `--resume` 一起使用；
 - `--session-id` 不能与 `--continue`、`--resume`、`--fork-session`、`--no-session-persistence` 同时使用；
@@ -41,14 +49,16 @@ python -m helloagent [--workspace DIR]
 
 启动流程：
 
+0. 若解析到 `-v`/`--version`：向标准输出输出 `HelloAgent v<version>\n` 并返回退出码 `0`；不调用 `load_settings`、不创建会话存储、不构建 Agent；
 1. 解析参数并调用 `load_settings(workspace=args.workspace)`；
    - 配置错误（`ConfigError`）输出 `配置错误: <消息>` 到标准错误并返回退出码 `1`；
 2. 选择会话并加载初始历史（此阶段任何 `SessionError` 输出 `会话错误: <消息>` 到标准错误并返回退出码 `1`；不输出启动信息、不进入交互循环、不覆盖会话文件）：
    - `--no-session-persistence`：`store = None`，`session_id = None`，`initial_history = []`；不访问会话目录；
    - 否则创建 `SessionStore(settings.session_dir)`（`load` / `load_existing` 返回 `SessionData`，含完整消息与可选压缩检查点）：
      - `--continue`：调用 `store.latest_session(settings.workspace_root)`；返回 `None` 时抛 `SessionError("没有可恢复的会话")`；否则取摘要的 `session_id`，调用 `store.load_existing(session_id, settings.workspace_root)`；
-     - `--resume SESSION_ID`（带非空 ID）：校验并调用 `store.load_existing(args.resume, settings.workspace_root)`；
-     - `--resume`（不带 ID）：调用 `store.list_sessions(settings.workspace_root)`；列表为空时抛 `SessionError("没有可恢复的会话")`；向标准输出分页显示可恢复会话并读取选择（每页最多 5 条）：
+     - `--resume SESSION_ID`（带非空值且为规范小写 UUID）：校验并调用 `store.load_existing(args.resume, settings.workspace_root)`；
+     - `--resume SEARCH`（带非空值但不是规范 UUID）：按搜索词打开会话选择器；调用 `store.list_sessions(settings.workspace_root)` 并过滤 `session_id` 或 `preview` 包含该文本（忽略大小写）的会话；无匹配时抛 `SessionError("没有匹配的会话: <SEARCH>")`；列表与分页格式同上，标题为 `可恢复会话（搜索: <SEARCH>）: 共 <total> 个，第 <page>/<pages> 页`；
+     - `--resume`（不带 ID 或空字符串）：调用 `store.list_sessions(settings.workspace_root)`；列表为空时抛 `SessionError("没有可恢复的会话")`；向标准输出分页显示可恢复会话并读取选择（每页最多 5 条）：
        ```text
        可恢复会话: 共 <total> 个，第 <page>/<pages> 页
          [1] <session_id>
@@ -96,10 +106,10 @@ python -m helloagent [--workspace DIR]
   避免正常输入被编码校验直接拒绝；
 - 空行或仅包含空白字符的输入忽略，不调用 Agent、不触发保存；在默认交互 TTY 中清掉该空回车产生的提示符行
   （向上移动一行并清除该行）后重新显示提示符，避免提示符堆叠；非 TTY 或注入输入流保持原行为；
-- `exit` / `quit`（忽略大小写与首尾空白）退出程序，不触发额外保存（已完成轮次已保存）；
+- `exit` / `quit` / `:q` / `:q!` / `:wq` / `:wq!`（忽略大小写与首尾空白）退出程序，不触发额外保存（已完成轮次已保存）；
 - 输入先去除首尾空白；以 `/` 开头的输入按本地斜杠命令处理（不发送给模型，不写入对话历史）；以 `!` 开头的输入按用户 shell mode 处理（见 §3.1.1），不发送给模型工具调用循环前的用户消息解析；命令名匹配忽略大小写，未知命令提示保留用户输入原文；除 `/compact` 外，其余斜杠命令需与命令名完全一致（不接受额外参数）：
   - `/help`：向标准输出输出可用命令说明（包含 `/help`、`/status`、`/context`、`/compact`、`/exit`、`/quit` 以及输入 `exit` / `quit` 也可退出的提示）；
-  - `/status`：若提供 `status_provider` 则向标准输出输出其返回文本；`main` 提供的默认内容为 `模型: <model>`、`工作区: <workspace_root>`、`会话: <session_id>`（关闭保存时为 `会话: 临时会话`），存在压缩检查点时追加 `压缩检查点: 覆盖 <covered_message_count> 条消息`；不再在 `/status` 中输出上下文用量或实际输入 token（改由 `/context` 查询）；
+  - `/status`：若提供 `status_provider` 则向标准输出输出其返回文本；`main` 提供的默认内容首行为 `版本: v<version>`，随后为 `模型: <model>`、`工作区: <workspace_root>`、`会话: <session_id>`（关闭保存时为 `会话: 临时会话`），存在压缩检查点时追加 `压缩检查点: 覆盖 <covered_message_count> 条消息`；不再在 `/status` 中输出上下文用量或实际输入 token（改由 `/context` 查询）；不显示 Claude Code 账号、API 连通性与工具状态；
   - `/context`：本地只读查询当前上下文用量分解，向标准输出输出：
     ```text
     上下文使用情况（近似估算）
@@ -128,13 +138,13 @@ python -m helloagent [--workspace DIR]
   - 交互输入框提示框不写入 transcript blocks；提交后清除当前提示框，用户普通输入以 `❯ <message>` 文本块写入 transcript（块末尾保留一个空行以分隔后续 block），shell 输入以 `! <command>` header 写入 shell block；
 - 用户 shell mode 是用户显式发起的直接命令，不是模型工具调用：
   - 不经过模型，不弹出 `y/N` 确认，不写入模型工具调用/结果消息配对；
-  - 通过 `Agent.run_user_shell(command)` 直接使用已注册 `Bash` 工具，共享同一会话 cwd、净化环境、默认超时、30000 字符输出上限、退出码语义与非沙箱边界；
+  - 通过 `Agent.run_user_shell(command)` 直接使用已注册 `Bash` 工具，共享同一会话 cwd、净化环境、默认超时、输出上限（默认 30000 字符，可由 `BASH_MAX_OUTPUT_LENGTH` 覆盖）、退出码语义与非沙箱边界；
   - 命令仍在非交互子进程中运行；`!` 不能指定超时或描述，按默认执行策略执行；
   - 若 Agent 不提供 `run_user_shell` / `chat_user_shell`，向错误输出流输出 `错误: 当前 Agent 不支持直接命令` 并继续输入循环；
 - shell output block 展示：
   - 输出内容取模型可见结果文本（成功 `data`，空输出显示退出码解释文本或 `（无输出）`；失败 `error`；`metadata["bash"]["truncated"]`/`result.truncated` 为真时首行追加 `（结果已截断）`）；不显示耗时；
   - 第一行前缀 `  ⎿ `（失败为 `  ⎿ ✗ `，`color=True` 时红色），后续行前缀 4 个空格；
-  - **当前/最新 shell block 默认展开**：显示完整模型可见输出（受 Bash 工具 30000 字符上限约束），因此第一条 `!` 命令可直接看到全部输出行；
+  - **当前/最新 shell block 默认展开**：显示完整模型可见输出（受 Bash 工具输出上限约束，默认 30000 字符），因此第一条 `!` 命令可直接看到全部输出行；
   - **开始执行下一条 `!` 命令时**，上一条 shell block 转为历史 block 并按 Claude Code above-the-fold 规则折叠：
     - 可用宽度 `max(终端列数 - 10, 10)`，按显示宽度对每行折行（中文宽字符按 2 列）；
     - 默认显示前 3 行；若总行数恰好为 4 行，则显示全部 4 行、不显示 footer；
@@ -240,10 +250,10 @@ Markdown 渲染（增量或兜底）支持以下子集：
   - 成功：`  ⎿ <summary> (<duration:.2f>s)`；
   - 失败（含被拒绝）：`  ⎿ ✗ <error> (<duration:.2f>s)`；拒绝状态的错误文本包含 `用户拒绝执行`（如有反馈则包含反馈）；使用事件中的实际耗时（被拒绝为 `0.00s`）；
   - 摘要生成规则：
-    - `write_file` / `edit_file` 成功：使用结果 `metadata["diff"]`（缺失时从工具参数推导）比较 `before` 与 `after`：
-      - `write_file` 且 `before is None` → `已创建 <path> (+<added> -<removed>, <duration:.2f>s)`；
-      - `write_file` 且 `before is not None` → `已更新 <path> (+<added> -<removed>, <duration:.2f>s)`；
-      - `edit_file` → `已修改 <path> (+<added> -<removed>, <duration:.2f>s)`；
+    - `Write` / `Edit` 成功：使用结果 `metadata["diff"]`（缺失时从工具参数推导）比较 `before` 与 `after`：
+      - `Write` 且 `before is None` → `已创建 <path> (+<added> -<removed>, <duration:.2f>s)`；
+      - `Write` 且 `before is not None` → `已更新 <path> (+<added> -<removed>, <duration:.2f>s)`；
+      - `Edit` → `已修改 <path> (+<added> -<removed>, <duration:.2f>s)`；
       - 详情输出发生变化的行：删除行以 `    - ` 开头，新增行以 `    + ` 开头；差异行超过 12 行时只输出前 12 行，再输出 `    … +<remaining> lines`；
       - 失败或被拒绝时不输出差异；
     - `Bash` 成功：读取 `metadata["bash"]`（缺失时视为空字典）：
@@ -252,9 +262,9 @@ Markdown 渲染（增量或兜底）支持以下子集：
       - 若 `metadata["bash"]["truncated"]` 或 `result.truncated` 为真：摘要末尾追加 `（结果已截断）`；
       - 若 `result.data` 不是字符串：按其他工具未知形状处理；
     - `Bash` 失败（含超时、非零退出码、启动失败、拒绝）：错误文本可能包含多行；摘要为第一行（可截断到 160 字符并追加 `…`；`Exit code <N>` / `Command timed out after ...` / `用户拒绝执行...` 等保留），其余行作为详情（最多前 5 行，超过时追加 `    … +<remaining> lines`）；`metadata["bash"]["truncated"]` 为真时摘要末尾追加 `（结果已截断）`；不输出命令差异；
-    - `read_file` 成功：`已读取 <path>（第 <start>-<end> 行，共 <total> 行）`（空文件为 `已读取 <path>（空文件）`；`has_more=True` 时追加 `，还有更多`）；
-    - `search_text` 成功：摘要 `找到 <len(matches)> 处匹配`（`has_more=True` 时追加 `，还有更多`），详情每行 `path:line: text`，最多显示前 5 行，超过时追加 `    … +<remaining> lines`；
-    - `list_files` 成功：摘要 `共 <len(entries)> 项`，详情每个条目一行 `path`，最多前 5 行，超过时追加 `    … +<remaining> lines`；
+    - `Read` 成功：`已读取 <path>（第 <start>-<end> 行，共 <total> 行）`（`path` 取结果中的工作区相对路径；`has_more=True` 时追加 `，还有更多`）；
+    - `Grep` 成功：按 `mode` 生成摘要：`files_with_matches` / `count` 为 `匹配 <num_files> 个文件`（`truncated=True` 时追加 `（结果已截断）`），`content` 为 `找到 <num_matches> 处匹配`（`truncated=True` 时追加 `（结果已截断）`）；详情取 `content` / `filenames` 的前 5 行，超过时追加 `    … +<remaining> lines`；
+    - `Glob` 成功：摘要 `共 <len(filenames)> 个文件`（`truncated=True` 时追加 `（结果已截断）`），详情每个文件名一行，最多前 5 行，超过时追加 `    … +<remaining> lines`；
     - 其他工具或未知形状：将结果数据转为紧凑单行 JSON/字符串，超过 160 字符时截断并追加 `…`；
     - 若 `result.truncated=True`，在摘要末尾追加 `（结果已截断）`；
   - 详情行统一缩进 4 个空格；输出所有结果后刷新输出流；
@@ -300,7 +310,7 @@ Markdown 渲染（增量或兜底）支持以下子集：
   - `user` 消息：普通用户消息以提示符 `❯ ` 前缀输出一行（颜色规则与输入提示符一致）；若内容符合 shell 上下文格式（`<bash-input>...</bash-input>` 加 `<bash-stdout>/<bash-stderr>`），则回放为 `! <command>` 头与只读 Bash 结果块（`  ⎿` 摘要/详情/失败/截断，无耗时、不重新执行、不伪造退出码解释）；
   - `assistant` 正文：使用同一 Markdown 渲染器渲染（标题、粗体、行内代码、代码块、列表、盒式表格），首次可见正文前加 `● ` 前缀；`content` 为空或仅空白时跳过正文；
   - `assistant` 的 `tool_calls`：逐个解析工具名与参数 JSON，输出 `● <name>(<args>)` 头（`Bash` 使用与实时相同的描述/命令摘要规则，不使用 `command=...` 参数形式）；随后按 `tool_call_id` 查找紧随的 `tool` 结果消息，按其中序列化的结果内容（成功 JSON/文本或 `错误: ...`，含 `...[已截断]` 标记）调用与实时相同的摘要/差异/截断规则输出 `  ⎿ ...`；`Bash` 历史结果没有运行时 `metadata["bash"]`，按保存的文本内容解析输出摘要与详情（无耗时、不伪造解释信息）；
-  - 历史结果没有持久化的耗时/确认记录，因此回放不显示 `(0.xxs)` 耗时（不伪造）；`write_file` 无展示元数据时以 `已写入` 展示参数内容的差异，`edit_file` 可从参数 `old_text`/`new_text` 重建差异；失败结果按 `✗` 展示错误文本；
+  - 历史结果没有持久化的耗时/确认记录，因此回放不显示 `(0.xxs)` 耗时（不伪造）；`Write` 无展示元数据时以 `已写入` 展示参数 `content` 的差异，`Edit` 可从参数 `old_string`/`new_string` 重建差异；失败结果按 `✗` 展示错误文本；
   - 回放不输出模型请求等待/处理摘要/回合结束状态；运行期事件、耗时与颜色不写入会话文件，也不在回放中伪造；
   - 历史回放遵循 §3.3.1 的顶层 block 间距：用户提示块、shell block、助手正文块与工具调用块之间各保留一个空行；连续工具调用块之间保留空行；回放结束后保留一个空行再接提示符；
 - 非 TTY 或注入输出流时保持纯文本回放：沿用 `helloagent/cli/transcript.py` 的 `render_session_transcript(messages, *, prompt="› ") -> str`，只输出用户消息与最终助手正文，不输出工具过程/Markdown 排版/ANSI；普通 user 消息保持 `› <content>`，shell 上下文消息输出可读的 `! <command>` 与已保存输出/错误文本（不输出 XML 标签）；
@@ -331,19 +341,19 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 - `run_chat` 传入 `None` 时使用当前的 `input`、`sys.stdout`、`sys.stderr`；
 - `run_chat` 根据输入/输出是否被注入和输出流是否为 TTY 创建 `TerminalRenderer`；调用 Agent 时传入 `on_event=renderer.on_event`；渲染器不得修改 Agent 返回的历史或错误语义；`TerminalRenderer.render_history(messages, *, prompt)` 供交互式恢复历史回放只读使用；
 - `save_session` 为可选的保存回调：接收 `agent.conversation_messages()` 返回的消息列表与 `agent.conversation_compaction()` 返回的压缩检查点；回调抛出 `SessionError` 时由 `run_chat` 输出 `会话保存错误: ...` 并继续；
-- `status_provider` 为可选状态文本提供者，供 `/status` 使用；
+- `status_provider` 为可选状态文本提供者，供 `/status` 使用；默认实现首行输出 `版本: v<version>`，并继续提供模型/工作区/会话/压缩检查点信息；
 - `initial_output` 为可选初始渲染文本（启动横幅与恢复历史），由 `main` 在交互 TTY 下捕获后传入并写入 transcript blocks；缺省为空字符串；非交互调用方保持直接输出；
 - `helloagent/cli/renderer.py` 的 `TerminalRenderer` 与 `helloagent/cli/markdown.py` 的流式 Markdown 渲染器应可独立测试；测试使用假输出流与显式 `interactive`/`color` 开关验证输出、截断、差异、Markdown、`NO_COLOR` 与非交互降级，不依赖真实终端或真实模型；
 - `main` 解析命令行参数、加载配置、选择并加载会话（含压缩检查点）、构建确认器与 Agent，然后调用 `run_chat`；
 - `helloagent/__main__.py` 调用 `main()` 并将返回值作为进程退出码。
 
-## 4. 不包含
+## 4. 不包含（相对 Claude Code 2.1.289 的显式差异）
 
-- `--print` / 非交互批处理模式、`--output-format`、`--model`、`--name`、`--session NAME` 自定义命名会话；
-- 会话搜索、删除、重命名、云同步与非交互会话管理；
-- 多行编辑、自定义补全、语法高亮、完整 TUI 与固定底部输入区；
-- 除 `/help`、`/status`、`/context`、`/compact`、`/exit`、`/quit` 外的斜杠命令；不接受 `!` 命令中的超时/描述参数、后台转交或交互式 TTY 命令；
-- 模型内部思考/推理内容展示、按键展开完整工具输出（交互状态行 `  Thought for <duration> (ctrl+o to expand)` 仅作为 Claude Code 风格耗时摘要占位，不包含可展开的思考正文）；
-- 会话级授权或“以后都允许”选项（权限规则与“不再询问”属于后续版本）；
-- 后台任务、`run_in_background`、命令沙箱、命令白名单、交互式 TTY 命令、内置网络访问工具、文件删除工具；
-- 项目记忆文件注入、会话内搜索/摘要编辑与交互式 transcript viewer；恢复会话按 §3.5 只读回放历史（交互终端含只读工具块，非 TTY 为纯文本），不展示运行期过程、耗时或压缩摘要；
+- `--print`/`-p`、`--output-format`、`--input-format`、`--model`、`--settings`、`--add-dir`、`--allowedTools`/`--disallowedTools`、`--permission-mode`、`--agents`、`--mcp-config`、`--plugin-dir`、`--name`、`--worktree` 等 Claude Code 启动参数；`--no-session-persistence` 允许在交互模式使用（Claude Code 仅 `--print`）；不提供 `--session NAME` 自定义命名会话；
+- 会话搜索（除 `--resume <搜索词>` 的行式过滤外）、删除、重命名、云同步、非交互会话管理，以及 Claude Code 全屏会话选择器/快捷键；
+- 多行编辑、自定义补全、语法高亮、完整 TUI、固定底部输入区、状态栏/插件 HUD、IDE/Remote/Cloud/账号登录；
+- 除 `/help`、`/status`、`/context`、`/compact`、`/exit`、`/quit` 外的斜杠命令（`/clear`、`/init`、`/memory`、`/model`、`/config`、`/permissions` 等按后续主题纳入）；不接受 `!` 命令中的超时/描述参数、后台转交或交互式 TTY 命令；
+- `/status` 的账号/API 连通性/工具状态与 `/context` 的彩色网格/`all` 面板；模型内部思考/推理内容展示、按键展开完整工具输出（交互状态行 `  Thought for <duration> (ctrl+o to expand)` 仅作为 Claude Code 风格耗时摘要占位，不包含可展开的思考正文）；
+- 会话级授权、`Yes, and don't ask again` 或“以后都允许”选项（权限规则与“不再询问”属于后续权限主题）；
+- 后台任务、`run_in_background`、命令沙箱/`dangerouslyDisableSandbox`、命令白名单、交互式 TTY 命令、内置网络访问工具、文件删除工具；
+- 项目记忆文件注入（`CLAUDE.md`/`AGENTS.md`）、设置文件层级、会话内搜索/摘要编辑与交互式 transcript viewer；恢复会话按 §3.5 只读回放历史（交互终端含只读工具块，非 TTY 为纯文本），不展示运行期过程、耗时或压缩摘要；

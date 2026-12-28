@@ -1,6 +1,9 @@
 # Module Spec: 启动装配（helloagent/startup.py）
 
-> **Version:** v3.3 | **Last Updated:** 2026-12-27
+> **Version:** v3.4 | **Last Updated:** 2026-12-28
+
+> **Claude Code 对齐基准:** 本地 Claude Code CLI 2.1.289（`claude --version`；启动时配置/工具注册/会话加载边界由 `claude --help` 与包内实现核对）。
+> **显式差异:** 当前启动装配不加载 Claude Code 项目记忆（`CLAUDE.md`/`AGENTS.md`）、settings 文件层级、Hooks/Plugins/MCP 或权限规则；不负责选择/加载会话（由 CLI 完成）。
 
 ## 1. 职责
 

@@ -1,6 +1,9 @@
 # Module Spec: 权限与审批（helloagent/approval.py）
 
-> **Version:** v1.3 | **Last Updated:** 2026-12-27
+> **Version:** v2.0 | **Last Updated:** 2026-12-28
+
+> **Claude Code 对齐基准:** 本地 Claude Code CLI 2.1.289（`claude --version`；确认交互与工具摘要由 `claude --help`、包内实现/二进制字符串核对）。
+> **显式差异:** 当前为逐次 `y/N` 行式确认；不提供 Claude Code 权限对话框里的 `Yes, and don't ask again`、allow/ask/deny 规则、权限模式、Hooks 或沙箱判断；这些属于后续权限与安全主题。
 
 ## 1. 职责
 
@@ -65,8 +68,8 @@ def request_approval(
 `build_approval_request`：
 
 - 内置工具的操作摘要：
-  - `write_file` → `"创建或覆盖文件"`；
-  - `edit_file` → `"替换文件中的文本"`；
+  - `Write` → `"创建或覆盖文件"`；
+  - `Edit` → `"替换文件中的文本"`；
   - `Bash` → `arguments["description"]` 去除首尾空白后非空字符串时使用该文本作为摘要，否则使用 `"执行命令"`；
   - 其他工具 → `"调用工具 <tool_name>"`；
 - `arguments` 保存参数副本；
@@ -75,14 +78,14 @@ def request_approval(
   - `target_path=""`、`preview=""`；
   - 不解析 shell 语法，不检查命令是否安全，不修改命令、描述或超时；
 - 对其他工具：
-  - 若 `arguments["path"]` 是非空字符串：
-    - 提供 `workspace_root` 时，相对路径相对于工作区根目录解析为展示用绝对路径（不检查是否越界，实际越界仍由文件工具拒绝）；
+  - 若 `arguments["file_path"]` 是非空字符串：
+    - 提供 `workspace_root` 时，绝对路径原样展示（不检查是否越界，实际越界仍由文件工具拒绝）；相对路径相对于工作区根目录解析为展示用绝对路径；
     - 未提供 `workspace_root` 时直接使用原始字符串；
-    - 无 `path` 参数时 `target_path=""`；
+    - 无 `file_path` 参数时再检查 `arguments["path"]`，规则相同；均为空时 `target_path=""`；
   - `command=""`；
   - 生成展示用 `preview`（只使用 `arguments`，不读取工作区文件）：
-    - `write_file` 且 `content` 是字符串：`内容: <预览文本>`；
-    - `edit_file` 且 `old_text`、`new_text` 都是字符串：`替换前: <预览文本>\n替换后: <预览文本>`；
+    - `Write` 且 `content` 是字符串：`内容: <预览文本>`；
+    - `Edit` 且 `old_string`、`new_string` 都是字符串：`替换前: <预览文本>\n替换后: <预览文本>`；
     - 其他情况为空字符串；
     - 每段预览文本最多 160 个字符，超出时截断并追加 `…`；空字符串显示为 `（空）`。
 

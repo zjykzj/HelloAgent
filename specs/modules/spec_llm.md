@@ -1,6 +1,9 @@
 # Module Spec: LLM 客户端（llm）
 
-> **Version:** v2.2 | **Last Updated:** 2026-12-27
+> **Version:** v2.3 | **Last Updated:** 2026-12-28
+
+> **Claude Code 对齐基准:** 本地 Claude Code CLI 2.1.289（`claude --version`；`claude --help` 与模型/流式行为由包内实现核对）。
+> **显式差异:** 本工程使用 DeepSeek 的 OpenAI 兼容协议与 `openai` SDK，而非 Claude Code 的 Anthropic 账户/API、模型目录与多 Provider 路由；不实现 thinking 内容展示/模型选择器；工具调用采用 OpenAI Function Calling 表示。
 
 ## 1. 职责
 

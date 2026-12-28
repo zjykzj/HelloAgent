@@ -85,8 +85,8 @@
           "id": "call_1",
           "type": "function",
           "function": {
-            "name": "read_file",
-            "arguments": "{\"path\": \"notes/todo.md\"}"
+            "name": "Read",
+            "arguments": "{\"file_path\": \"/home/user/demo-workspace/notes/todo.md\"}"
           }
         }
       ]
@@ -94,7 +94,7 @@
     {
       "role": "tool",
       "tool_call_id": "call_1",
-      "content": "{\"content\": \"...\"}"
+      "content": "{\"file_path\": \"/home/user/demo-workspace/notes/todo.md\", \"path\": \"notes/todo.md\", \"content\": \"1\\t...\"}"
     }
   ]
 }

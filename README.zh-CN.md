@@ -2,7 +2,7 @@
 
 > 🧭 **从第一性原理出发，亲手构建一个完整、透明、可扩展的 AI Agent** —— HelloAgent 是一个学习型 Python 实现，遵循主流 Agent 原理。
 >
-> 它在工具调用、上下文管理、会话持久化、安全边界与命令执行等核心机制上保持清晰、可读、可验证，并在行为与交互细节上对齐 Claude Code。
+> 它在工具调用、上下文管理、会话持久化、安全边界与命令执行等核心机制上保持清晰、可读、可验证，并在已纳入范围的操作与交互细节上对齐 Claude Code（显式差异见使用说明与 specs）。
 
 <p align="center">
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.12+-blue.svg" alt="Python 3.12+"></a>
@@ -16,7 +16,7 @@
   <a href="specs/architecture.md"><img src="https://img.shields.io/badge/alignment-Claude%20Code-7c3aed" alt="Claude Code aligned"></a>
 </p>
 
-HelloAgent 是一个用 Python 从零实现的 Agent 工程项目，也是《构建 Agent》课程的参考实现。它围绕主流 Agent 的核心机制——工具调用、上下文管理、会话持久化、权限审批与命令执行——逐步搭建清晰的模块边界和可验证的工程结构，并在行为与交互细节上对齐 Claude Code，让抽象的 Agent 原理成为可以直接运行、阅读、测试和扩展的系统。
+HelloAgent 是一个用 Python 从零实现的 Agent 工程项目，也是《构建 Agent》课程的参考实现。它围绕主流 Agent 的核心机制——工具调用、上下文管理、会话持久化、权限审批与命令执行——逐步搭建清晰的模块边界和可验证的工程结构，并在已纳入范围的操作与交互细节上对齐 Claude Code（显式差异见使用说明与 specs），让抽象的 Agent 原理成为可以直接运行、阅读、测试和扩展的系统。
 
 ---
 
@@ -68,7 +68,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 
 › 把 notes/todo.md 里的“待办”改成“已完成”
 
-将执行: edit_file
+将执行: Edit
 操作: 替换文件中的文本
 目标: /path/to/workspace/notes/todo.md
 预览:
@@ -92,12 +92,12 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 下次运行 `python -m helloagent --continue` 即可继续这段对话。在交互终端中，继续、恢复或分叉已有会话会按实时对话的渲染格式回放此前的对话：用户提示符、Markdown 助手正文与只读工具调用/结果块（历史未持久化耗时与确认记录，因此不伪造）；非 TTY 输出保持纯文本。不同工作区各自拥有独立的会话目录；会话文件与工作区绑定，损坏、版本不支持或工作区不匹配时会明确报错。
 
 查看、读取和搜索工作区的工具会自动执行；创建、覆盖、替换文件或执行 `Bash` 命令的工具在执行前一定会询问确认，默认拒绝。文件写入展示简短的内容或替换预览；`Bash` 展示操作摘要与完整命令原文（不截断）。只有明确输入 `y` 或 `yes` 才会允许；输入 `n <原因>` 会在拒绝时把简短原因回传给模型，其他输入、空输入、EOF 或 Ctrl+C 都按拒绝处理。在交互终端中 CLI 会流式显示回答、展示过程状态与工具/命令/差异块，并按 Markdown 渲染最终回复；重定向或非交互输出保持纯文本最终回答。
-交互命令：`/help`、`/status`、`/context`（只读查看上下文用量分解）、`/compact [指令]`（手动压缩上下文，可附加关注点）、`/exit`、`/quit`；未知斜杠命令在本地处理，不发送给模型。输入 `exit`、`quit`，或在输入提示符按 `Ctrl+D` / `Ctrl+C` 退出；Agent 请求或 `/compact` 执行期间按 `Ctrl+C` 会取消当前操作并回到提示符。
+交互命令：`/help`、`/status`（含版本信息）、`/context`（只读查看上下文用量分解）、`/compact [指令]`（手动压缩上下文，可附加关注点）、`/exit`、`/quit`；未知斜杠命令在本地处理，不发送给模型。`python -m helloagent --version` 查看版本。输入 `exit`、`quit`、`:q`、`:q!`、`:wq`、`:wq!`，或在输入提示符按 `Ctrl+D` / `Ctrl+C` 退出；Agent 请求或 `/compact` 执行期间按 `Ctrl+C` 会取消当前操作并回到提示符。
 
 ### 🖥️ 流式输出与终端渲染
 
 - **Agent 事件与流式响应**：`LLMClient.stream()` 消费模型文字增量并把工具调用参数片段组装为与非流式一致的完整回复与历史形状；流式失败仍整轮回滚。
-- **过程展示**：交互终端显示 Claude Code 风格启动横幅与分隔线提示框、顶层 block 之间一个空行、模型请求期间的临时工作状态、每轮请求的 `  Thought for <duration> (ctrl+o to expand)` 处理耗时摘要、每回合结束的 `✻ <Verb> for <duration> · done <h:mm AM/PM>` 状态、`● Tool(args)` 工具头、`⎿` 结果摘要、安全的 `… +N lines` 截断，以及 `write_file` / `edit_file` 成功后的文件差异。`Thought` 行只是耗时占位，不展示模型内部思考正文。
+- **过程展示**：交互终端显示 Claude Code 风格启动横幅与分隔线提示框、顶层 block 之间一个空行、模型请求期间的临时工作状态、每轮请求的 `  Thought for <duration> (ctrl+o to expand)` 处理耗时摘要、每回合结束的 `✻ <Verb> for <duration> · done <h:mm AM/PM>` 状态、`● Tool(args)` 工具头、`⎿` 结果摘要、安全的 `… +N lines` 截断，以及 `Write` / `Edit` 成功后的文件差异。`Thought` 行只是耗时占位，不展示模型内部思考正文。
 - **Markdown**：交互终端用纯 Python 流式渲染器呈现标题、粗体、行内代码、代码块、列表与盒式对齐表格；助手正文以 `● ` 开头，恢复历史回放复用同一渲染只读展示。
 - **终端降级**：非 TTY、重定向、注入输出流或 `TERM=dumb` 时只输出纯文本最终回答；`NO_COLOR` 关闭 ANSI 样式但保留可读结构；不展示或编造模型内部思考。
 - **过程不落盘**：事件、耗时、差异与颜色不进入历史或会话文件；恢复会话在交互终端按同一渲染格式只读回放历史（非 TTY 保持纯文本），不重新执行工具、不恢复授权。
@@ -106,11 +106,11 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 
 | 工具 | 用途 | 需要确认 |
 |---|---|---|
-| `list_files` | 列出工作区目录内容（支持递归与通配符过滤） | 否 |
-| `read_file` | 按行范围读取工作区文件并返回行号 | 否 |
-| `search_text` | 按字面或正则搜索工作区文件，可按路径通配符过滤 | 否 |
-| `write_file` | 在工作区内创建或覆盖文件 | 是 |
-| `edit_file` | 按唯一原文匹配替换工作区文件内容 | 是 |
+| `Glob` | 按 glob 模式查找工作区文件（最多 100 条，按修改时间排序） | 否 |
+| `Grep` | 按正则搜索工作区文件内容，支持路径/类型过滤、输出模式与上下文行 | 否 |
+| `Read` | 按行范围读取工作区 UTF-8 文件并返回带行号内容（默认 2000 行） | 否 |
+| `Write` | 在工作区内创建或覆盖文件 | 是 |
+| `Edit` | 按精确原文替换工作区文件内容（可 `replace_all`） | 是 |
 | `Bash` | 通过非交互系统 shell 执行本地命令 | 是 |
 | `count_words` | 统计给定文本中的单词数量 | 否 |
 
@@ -118,7 +118,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 
 ### ⚡ 命令执行
 
-- **Claude Code 对齐的 `Bash` 工具**：参数为 `command`（必填）、`timeout`（可选毫秒数，默认 `120000`、最大 `600000`，超上限钳制）与 `description`（可选展示摘要）；不接受工作目录参数。
+- **Claude Code 对齐的 `Bash` 工具**：参数为 `command`（必填）、`timeout`（可选毫秒数，默认 `120000`、最大 `600000`，超上限钳制）与 `description`（可选展示摘要）；不接受工作目录参数；默认超时/最大超时/输出上限可用 `BASH_DEFAULT_TIMEOUT_MS`、`BASH_MAX_TIMEOUT_MS`、`BASH_MAX_OUTPUT_LENGTH` 环境变量覆盖（输出上限最大 `150000`）。
 - **会话工作目录**：初始为固定工作区根目录；成功命令后可在工作区内保持 cwd，离开工作区或目录失效时重置回根目录并追加 `Shell cwd was reset to <root>`；失败/超时不更新 cwd；shell 变量、别名、函数不跨命令保留；cwd 是运行期状态，不写入会话文件。
 - **非交互执行与输出**：stdout/stderr 分别捕获、清洗并合并为纯文本回传模型；默认上限 `30000` 字符，超出附 `... [N lines truncated] ...`；成功且无输出使用 `(Bash completed with no output)`。
 - **超时与退出码**：超时终止整个进程组（SIGTERM → 宽限 → SIGKILL）并返回 `Command timed out after <seconds>s` 与部分输出；非零退出默认返回 `Exit code <N>` 与输出，搜索/比较/测试类命令的退出码 1 按特殊语义解释（`No matches found`、`Files differ`、`Condition is false` 等）。
@@ -128,7 +128,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 ### 🧠 会话与上下文
 
 - **自动保存 UUID 会话**：默认启动即新建 UUID 会话，并在每轮结束后用带版本号的 JSON 文件通过临时文件加原子替换保存。
-- **Claude Code 风格恢复**：`--continue` 继续当前工作区最近会话；`--resume` 打开分页选择器（支持编号、完整 ID、唯一 ID 前缀以及 p/n 翻页）或按会话 ID 恢复；`--fork-session` 复制为新会话；`--session-id` 新建指定 UUID 会话。
+- **Claude Code 风格恢复**：`--continue` 继续当前工作区最近会话；`--resume` 打开分页选择器（支持编号、完整 ID、唯一 ID 前缀以及 p/n 翻页）或按会话 ID 恢复；`--resume <搜索词>` 按会话 ID/预览过滤；`--fork-session` 复制为新会话；`--session-id` 新建指定 UUID 会话。
 - **正常对话格式回放**：交互终端中，继续、恢复或分叉已有会话时按实时对话格式回放用户提示符、Markdown 助手正文与只读工具调用/结果块；非 TTY 保持纯文本。历史回放只读，不重新执行历史工具、不恢复授权，也不改写会话文件。
 - **工作区隔离**：会话文件放在按工作区生成的项目子目录中；一个会话只属于一个工作区，损坏、版本不支持或工作区不匹配时明确报错，不会悄悄清空原文件。
 - **上下文用量与压缩**：普通对话不再逐轮打印原始用量行；输入 `/context` 只读查看系统指令、工具说明、压缩摘要、会话消息、剩余预算与最近实际输入 token 的近似分解。达到 80% 时提示一次（用量回落或 `/compact` 成功后重置）；自动整理较早的完整轮次并保留工具调用/结果配对，同时输出简短的整理或兜底裁剪提示；输入 `/compact [指令]` 可立即手动压缩并保存压缩检查点。

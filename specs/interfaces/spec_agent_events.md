@@ -1,6 +1,9 @@
 # Agent Events：过程事件契约
 
-> **Version:** v1.2 | **Last Updated:** 2026-12-27
+> **Version:** v1.3 | **Last Updated:** 2026-12-28
+
+> **Claude Code 对齐基准:** 本地 Claude Code CLI 2.1.289（`claude --version`；`Thought`/`✻` 状态行与块间距等终端呈现参考由包内实现/字符串核对）。
+> **显式差异:** 事件为本工程只读过程协议；不发出模型内部思考/推理内容（`Thought for` 仅为耗时占位），不实现 Claude Code 完整 TUI 的全部状态与遥测。
 
 ## 1. 目的
 

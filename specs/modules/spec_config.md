@@ -1,6 +1,9 @@
 # Module Spec: 配置（config）
 
-> **Version:** v4.2 | **Last Updated:** 2026-12-27
+> **Version:** v4.3 | **Last Updated:** 2026-12-28
+
+> **Claude Code 对齐基准:** 本地 Claude Code CLI 2.1.289（`claude --version`；`--model`/`--settings` 与环境变量入口由 `claude --help` 核对）。
+> **显式差异:** 当前版本使用 DeepSeek/OpenAI 兼容配置（`.env` + `DEEPSEEK_*`/`HELLOAGENT_*` 环境变量 + CLI 参数），不读取 Claude Code 用户/项目/本地/受管 `settings.json`、账号凭据或 `--model`/`--settings`；`--workspace` 为本工程扩展参数；设置分层与项目记忆属于后续主题。
 
 ## 1. 职责
 

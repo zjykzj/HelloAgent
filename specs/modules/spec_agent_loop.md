@@ -1,6 +1,8 @@
 # Module Spec: Agent 循环（helloagent/agent.py）
 
-> **Version:** v4.7 | **Last Updated:** 2026-12-27
+> **Version:** v5.0 | **Last Updated:** 2026-12-28
+
+> **Claude Code 对齐基准:** 本地 Claude Code CLI 2.1.289（`claude --version`；`sdk-tools.d.ts`、`claude --help` 与包内实现/二进制字符串核对）。工具调用循环与系统提示词中的工具名称按 Claude Code `Glob`/`Grep`/`Read`/`Write`/`Edit`/`Bash` 对齐；显式差异见 `architecture.md` 与各工具 spec 头部。
 
 ## 1. 职责
 
@@ -95,11 +97,11 @@
 - 角色定位（命令行助手）；
 - 工作区根目录与操作系统；
 - 工具使用约定：
-  - 列出、读取、搜索工作区文件使用 `list_files`/`read_file`/`search_text`；创建/覆盖或替换文件使用 `write_file`/`edit_file`；统计文本单词数量时使用 `count_words`；
+  - 按模式查找文件使用 `Glob`，按正则搜索文件内容使用 `Grep`，读取文件使用 `Read`；创建/覆盖文件使用 `Write`，按精确原文替换文件内容使用 `Edit`；统计文本单词数量时使用 `count_words`；
   - 需要运行测试、git、构建或其他本地命令时使用 `Bash`；读取/搜索/编辑文件时优先使用专用文件工具，而不是用 shell 命令替代；
   - 确认可以读取工作区里的文件，但命令拥有当前用户权限且不是沙箱；不要执行未经用户授权的越权或破坏性操作；
   - `Bash` 的工作目录在命令之间持久化（初始为工作区根目录；离开工作区会被重置）；shell 状态（变量、别名、函数）不跨命令保留；每条命令都是非交互的，不提供 TTY；不要请求需要人工输入或长期驻留的命令；
-  - 调用 `Bash` 时提供简洁的 `description`（主动语态描述做什么），命令保持聚焦以减少输出；可选 `timeout` 为毫秒数（默认 120000，最大 600000）；
+  - 调用 `Bash` 时提供简洁的 `description`（主动语态描述做什么），命令保持聚焦以减少输出；可选 `timeout` 为毫秒数（默认 120000，最大 600000；可被环境变量覆盖，见 `spec_command_execution.md`）；
   - 每次模型调用 `Bash` 执行前程序会请求用户确认；模型不能假定会被允许；用户直接执行 `!` 命令时，命令与输出会以 `<bash-input>`、`<bash-stdout>`、`<bash-stderr>` 标签出现在用户消息中，表示用户已亲自运行，不需要再次确认或重复执行；
 - 工具返回错误时向用户解释原因并尝试调整；
 - 回答简洁、使用中文。

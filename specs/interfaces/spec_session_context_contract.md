@@ -1,6 +1,9 @@
 # Session & Context Contract：会话文件 / 会话存储 / 上下文视图 / 摘要器
 
-> **Version:** v4.6 | **Last Updated:** 2026-12-27
+> **Version:** v4.7 | **Last Updated:** 2026-12-28
+
+> **Claude Code 对齐基准:** 本地 Claude Code CLI 2.1.289（`claude --version`；`--continue`/`--resume`/`--fork-session`/`--session-id`/`--no-session-persistence` 与 `/compact` 行为由 `claude --help`、包内实现/二进制字符串核对）。
+> **显式差异:** 会话文件为本工程版本化 JSON（非 Claude Code 内部 transcript 格式），会话 ID 仅接受规范小写 UUID；上下文 token 数为启发式估算而非 Claude Code tokenizer/自动压缩窗口；不提供 `/clear`、`/resume` 等后续命令、会话搜索/删除/重命名/云同步、跨进程锁。
 
 ## 1. 目的
 

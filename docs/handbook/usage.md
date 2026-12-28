@@ -4,7 +4,7 @@
 
 HelloAgent v4.0.0 是按《构建 Agent》课程主题 04 实现的可执行命令的工作区 Agent：在 v3.2 的工作区文件、逐次确认、会话恢复、上下文压缩、流式事件、Markdown 与终端渲染能力基础上，新增与 Claude Code 对齐的 `Bash` 命令执行工具、会话级工作目录持久化/重置、超时与进程组清理、30000 字符输出限制、退出码语义、完整命令逐次确认与用户 `!` shell mode；文件操作仍受工作区路径边界保护，命令执行明确不是沙箱。
 
-本文档只说明最新发布版本的安装、配置、运行与使用方式。Agent 原理与架构见 [构建 Agent 课程](../build-agent/index.md)，能力全景与版本路线见 [能力地图](capabilities.md)。
+本文档说明最新发布版本的安装、配置、运行与使用方式，并在已纳入范围内对齐本地 Claude Code 2.1.289 的常用操作（显式差异见第 6 节）。Agent 原理与架构见 [构建 Agent 课程](../build-agent/index.md)，能力全景与版本路线见 [能力地图](capabilities.md)。
 
 ## 1. 环境要求
 
@@ -65,8 +65,9 @@ python -m helloagent --workspace /path/to/workspace
 | 参数 | 说明 |
 |---|---|
 | `--workspace DIR` | 工作区根目录（默认当前目录） |
+| `-v` / `--version` | 输出 `HelloAgent v<版本>` 并以退出码 `0` 结束；不读取配置或会话 |
 | `-c` / `--continue` | 继续当前工作区最近更新的合法会话 |
-| `-r` / `--resume [SESSION_ID]` | 带 ID 时恢复指定会话；不带 ID 时列出当前工作区会话并通过终端选择 |
+| `-r` / `--resume [SESSION_ID_OR_SEARCH]` | 值为规范 UUID 时恢复指定会话；为非 UUID 搜索词时打开按会话 ID/预览过滤的选择器；不带值时列出当前工作区会话并通过终端选择 |
 | `--fork-session` | 与 `--continue` 或 `--resume` 一起使用：把恢复出的历史复制到新的会话 UUID，原会话不变 |
 | `--session-id UUID` | 为新建会话指定 UUID；必须合法且当前工作区不存在该会话 |
 | `--no-session-persistence` | 不读取、不保存会话文件，保持临时会话行为 |
@@ -103,7 +104,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 
 - 直接输入问题并按回车提交；
 - 空行或仅包含空白的输入会被忽略；
-- 输入 `exit` 或 `quit`（忽略大小写与首尾空白）退出；
+- 输入 `exit`、`quit`、`:q`、`:q!`、`:wq` 或 `:wq!`（忽略大小写与首尾空白）退出；也支持 `/exit` 与 `/quit`；
 - 按 `Ctrl+D`（EOF）或在输入提示符阶段按 `Ctrl+C` 退出；
 - 在 Agent 请求（模型调用/工具调用循环）、`!` shell 命令或 `/compact` 执行期间按 `Ctrl+C` 会取消当前操作并回到提示符，不退出程序；已开始的未完成轮次会被回滚，保留之前对话；
 - 交互终端中，在空输入框输入 `!` 进入用户 shell mode：提示符变为洋红色 `! `、上下分隔线变为洋红色并显示 `! shell mode` 提示；空缓冲区按 `Backspace`、`Esc` 或 `Ctrl+U` 返回普通模式；提交后直接执行命令并自动请求模型回应（详见 §4.2）；
@@ -114,10 +115,10 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 
 ### 3.3 确认交互
 
-当模型请求调用需要确认的文件工具（`write_file` 或 `edit_file`）或 `Bash` 命令时，终端会先展示确认提示：
+当模型请求调用需要确认的文件工具（`Write` 或 `Edit`）或 `Bash` 命令时，终端会先展示确认提示：
 
 ```text
-将执行: edit_file
+将执行: Edit
 操作: 替换文件中的文本
 目标: /path/to/workspace/notes/todo.md
 预览:
@@ -134,7 +135,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 允许执行？[y/N]（拒绝可输入 n <原因>） 
 ```
 
-- `write_file` 与 `edit_file` 的确认提示会展示待写入内容或替换前后的简短预览，超出长度会截断；
+- `Write` 与 `Edit` 的确认提示会展示待写入内容或替换前后的简短预览，超出长度会截断；
 - `Bash` 确认提示展示操作摘要（优先 `description`，否则为 `执行命令`）与完整命令原文（逐行前缀两个空格，不截断、不改写、不折叠换行；空命令显示 `  （空）`）；不展示目标路径或预览；
 - 只有明确输入 `y` 或 `yes`（忽略大小写与首尾空白）才允许执行；
 - 直接回车、输入其他内容、EOF 或 Ctrl+C 都按拒绝处理；输入 `n <原因>` 或 `no: <原因>` 时，原因会随失败结果回传给模型（最多保留 200 个字符）；
@@ -168,7 +169,8 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 
 **恢复会话（`--resume` / `-r`）**
 
-- `--resume <SESSION_ID>`：校验 UUID 并加载指定会话；ID 非法、会话不存在、损坏或工作区不匹配时输出 `会话错误: ...` 并退出；
+- `--resume <SESSION_ID>`：值为规范小写 UUID 时校验并加载指定会话；ID 非法、会话不存在、损坏或工作区不匹配时输出 `会话错误: ...` 并退出；
+- `--resume <搜索词>`：值为非 UUID 文本时打开选择器，只列出会话 ID 或预览包含该文本（忽略大小写）的会话；无匹配时输出 `会话错误: 没有匹配的会话: <搜索词>` 并退出；
 - `--resume`（不带 ID）：向标准输出分页列出当前工作区合法会话（每页最多 5 条，显示更新时间、创建时间、消息数量与预览）：
 
   ```text
@@ -192,7 +194,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 
 ❯ 请读取 notes/todo.md
 
-● read_file(path="notes/todo.md")
+● Read(file_path="/path/to/workspace/notes/todo.md")
   ⎿ 已读取 notes/todo.md（第 1-20 行，共 20 行）
 
 ● 文件内容如下：...
@@ -254,7 +256,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 
 **工具调用与文件差异**
 
-- 工具调用在确认之前显示工具头，例如 `● write_file(path="notes/todo.md", content="...")` 或 `● Bash(运行测试)`；参数过长会截断显示；
+- 工具调用在确认之前显示工具头，例如 `● Write(file_path="/path/to/workspace/notes/todo.md", content="...")` 或 `● Bash(运行测试)`；参数过长会截断显示；
 - 工具结束后显示结果摘要与耗时，例如：
 
   ```text
@@ -265,7 +267,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
   ```
 
 - `Bash` 工具成功时显示输出的首行摘要/详情、`（无输出）` 或退出码解释文本，失败时显示 `✗` 与错误首行/输出详情；结果超过 30000 字符时由命令执行器截断并显示 `（结果已截断）`；
-- `write_file` / `edit_file` 成功时展示文件差异（`+` 新增、`-` 删除）；差异或结果行过多时截断并显示 `… +N lines`；
+- `Write` / `Edit` 成功时展示文件差异（`+` 新增、`-` 删除）；差异或结果行过多时截断并显示 `… +N lines`；
 - 失败或被拒绝的工具显示 `⎿ ✗ <错误> (<耗时>)`，被拒绝时包含“用户拒绝执行”与可选原因；不输出差异。
 
 **颜色与降级**
@@ -320,7 +322,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 | 命令 | 作用 |
 |---|---|
 | `/help` | 显示可用命令 |
-| `/status` | 显示模型、工作区、会话 ID、压缩检查点（如有）；不显示上下文用量或实际输入 token |
+| `/status` | 显示版本、模型、工作区、会话 ID、压缩检查点（如有）；不显示上下文用量或实际输入 token |
 | `/context` | 只读查看当前上下文用量分解：已用/剩余预算、系统指令、工具说明、压缩摘要（如有）、会话消息与最近实际输入（如有） |
 | `/compact [指令]` | 手动压缩当前上下文并保存压缩检查点；可附加压缩关注点说明；失败时提示错误并保留原检查点 |
 | `/exit` / `/quit` | 退出程序 |
@@ -336,11 +338,11 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b-9b0a-1f2e3d4c5b6a
 
 › 请读取 notes/todo.md 并总结内容
-（模型调用 read_file，读取直接执行，随后给出总结）
+（模型调用 Read，读取直接执行，随后给出总结）
 
 › 把 notes/todo.md 里的“待办”改成“已完成”
 
-将执行: edit_file
+将执行: Edit
 操作: 替换文件中的文本
 目标: /path/to/workspace/notes/todo.md
 预览:
@@ -387,7 +389,7 @@ notes/todo.md 的内容是...
 | 完整记录保留 | 压缩只影响模型上下文视图与压缩检查点，完整历史与会话文件保留原始消息 |
 | 连续对话 | 同一次运行期间保留对话上下文，可以继续追问 |
 | 直接回答 | 不需要工具时，模型直接给出文字回答 |
-| 工作区文件操作 | 在固定工作区内列出目录、读取文件、搜索文本、创建/覆盖文件、精确替换文本 |
+| 工作区文件操作 | 在固定工作区内按模式查找文件、按行读取文件、按正则搜索文本、创建/覆盖文件、精确替换文本 |
 | 命令执行（`Bash`） | 通过非交互系统 shell 执行命令，支持会话级 cwd 保持/重置、超时与进程组清理、30000 字符输出限制、退出码语义与逐次完整命令确认 |
 | 用户 shell mode | 交互空输入框按 `!` 切换 shell mode；直接执行本地命令（不经过模型确认），与 `Bash` 共享 cwd 与执行策略；当前输出展开、旧输出折叠并支持 `Ctrl+O`；命令与输出进入上下文并自动请求模型回应 |
 | 执行前确认 | 写入类工具与 `Bash` 命令逐次请求确认；默认拒绝；拒绝结果作为失败结果回传模型；恢复历史不恢复授权 |
@@ -403,17 +405,17 @@ notes/todo.md 的内容是...
 
 ### 4.1 工作区文件工具
 
-文件工具在每次访问前都会校验路径；`write_file` 与 `edit_file` 在工具说明中标记为需要确认，执行前由 Agent 核心请求确认，工具自身不弹出询问。写入与替换采用同目录临时文件加原子替换，失败时保持原文件不变。
+文件工具在每次访问前都会校验路径；`Write` 与 `Edit` 在工具说明中标记为需要确认，执行前由 Agent 核心请求确认，工具自身不弹出询问。写入与替换采用同目录临时文件加原子替换，失败时保持原文件不变。
 
 | 工具 | 需要确认 | 参数 | 行为 |
 |---|---|---|---|
-| `list_files` | 否 | `path`（可选，默认 `.`），`recursive`（可选，默认 false），`pattern`（可选 glob） | 列出工作区目录内容，可按名称/相对路径通配符过滤并递归子目录，返回名称、相对路径与类型 |
-| `read_file` | 否 | `path`，`start_line`（默认 1），`max_lines`（默认 200，最大 500） | 读取指定行范围；返回 `content`、带行号的 `lines`、`start_line`、`end_line`、`total_lines`、`has_more` |
-| `search_text` | 否 | `pattern`，`path`（可选），`max_matches`（默认 50，最大 200），`regex`（可选，默认 false），`path_pattern`（可选 glob） | 在工作区文件内按字面或正则搜索，可按路径通配符过滤；返回匹配的文件、行号、文本片段与 `has_more` |
-| `write_file` | 是 | `path`，`content` | 在工作区内创建或覆盖文件；必要时创建父目录；修改已有文件前需先读取且内容未变化；以 UTF-8 原子写入 |
-| `edit_file` | 是 | `path`，`old_text`，`new_text` | 仅当 `old_text` 非空且在文件中精确出现一次时替换；修改前需先读取且内容未变化；匹配 0 次或多次都返回失败且不修改文件 |
+| `Glob` | 否 | `pattern`（必填 glob），`path`（可选搜索目录，默认工作区根） | 按 glob 模式查找工作区文件，按修改时间从新到旧返回最多 100 个绝对路径（`truncated` 表示是否截断） |
+| `Grep` | 否 | `pattern`（必填正则），`path`，`glob`，`type`，`output_mode`（默认 `files_with_matches`），`-i`，`-n`（默认 true），`-A`/`-B`/`-C`/`context`，`-o`，`head_limit`（默认 250，0 不限），`offset`，`multiline` | 在工作区文件内按正则搜索；支持内容/文件/计数三种输出模式与上下文行；跳过 `.git`、非 UTF-8 与越界符号链接；返回匹配文件、内容与统计 |
+| `Read` | 否 | `file_path`（必填绝对路径），`offset`（默认 1），`limit`（默认 2000） | 按行范围读取 UTF-8 文本，按 `cat -n` 风格返回带行号内容、起止行、总行数与 `has_more` |
+| `Write` | 是 | `file_path`（必填绝对路径），`content` | 在工作区内创建或覆盖文件；必要时创建父目录；修改已有文件前需先读取且内容未变化；以 UTF-8 原子写入 |
+| `Edit` | 是 | `file_path`（必填绝对路径），`old_string`，`new_string`，`replace_all`（默认 false） | 原文非空且 `new_string` 与原文不同；默认要求精确且唯一匹配，`replace_all=true` 时替换全部匹配；修改前需先读取且内容未变化 |
 
-修改已存在的文件前需要先通过 `read_file` 读取当前内容：程序在当前进程内记录读取过的文件内容，若读取后文件被外部修改，`write_file`/`edit_file` 会失败并提示重新读取；新建文件不需要先读取。该读取状态只保存在内存中，不写入会话文件，重启或恢复会话后需要重新读取。
+`Read`/`Write`/`Edit` 的 `file_path` 要求绝对路径；`Glob`/`Grep` 的 `path` 可使用工作区内绝对路径或相对工作区路径。文件工具只支持工作区内 UTF-8 常规文件，不支持图片/PDF/Jupyter notebook 或删除文件。修改已存在的文件前需要先通过 `Read` 读取当前内容：程序在当前进程内记录读取过的文件内容，若读取后文件被外部修改，`Write`/`Edit` 会失败并提示重新读取；新建文件不需要先读取。该读取状态只保存在内存中，不写入会话文件，重启或恢复会话后需要重新读取。
 
 ### 4.2 命令执行（`Bash` 工具与用户 shell mode）
 
@@ -425,10 +427,12 @@ notes/todo.md 的内容是...
 | `timeout` | number | 否 | 超时毫秒数；默认 120000，最大 600000；超过上限会钳制到 600000 并做展示标记；必须为有限正数 |
 | `description` | string | 否 | 操作描述，用于工具头与确认摘要；不改变命令执行 |
 
+环境变量可在未显式提供执行策略时覆盖默认值：`BASH_DEFAULT_TIMEOUT_MS`（正整数，默认 120000）、`BASH_MAX_TIMEOUT_MS`（正整数，且不小于默认超时；未设置时至少 600000）、`BASH_MAX_OUTPUT_LENGTH`（正整数，默认 30000，最大 150000）；非法值忽略并回退默认值。
+
 - 每条命令经系统 POSIX shell 以非交互方式运行：不分配 TTY、标准输入为 `/dev/null`；每条命令使用新 shell，变量、别名、函数与 shell 选项不跨命令保留；不支持后台任务、`run_in_background`、容器/OS 沙箱与 `dangerouslyDisableSandbox`；
 - **会话工作目录**：初始为启动时固定的工作区根目录；命令成功退出后回读实际目录，只要仍是工作区内的有效目录就保留为后续命令（包括模型 `Bash` 与用户 `!`）的起点；离开工作区或目录失效时重置回工作区根目录并向 stderr 追加 `Shell cwd was reset to <root>`；失败、超时或中断不更新 cwd；cwd 只存在于运行期，不写入历史或会话文件，恢复会话时从工作区根目录重新开始；
-- **输出**：stdout 与 stderr 分别捕获、清洗（stdout 去开头空白行与末尾空白，stderr 去首尾空白）并合并为模型可见纯文本；成功且无输出为 `(Bash completed with no output)`；超过 30000 字符时保留开头并追加 `... [N lines truncated] ...`；命令输出与失败结果作为普通工具结果进入对话历史（注意其中可能包含敏感信息）；
-- **超时与清理**：默认 120000ms，最大 600000ms；超时先发送 `SIGTERM`，约 0.5 秒宽限后发送 `SIGKILL` 终止整个进程组，保留已捕获的部分输出并返回 `Command timed out after <seconds>s` 失败；中断时同样清理整个进程组；
+- **输出**：stdout 与 stderr 分别捕获、清洗（stdout 去开头空白行与末尾空白，stderr 去首尾空白）并合并为模型可见纯文本；成功且无输出为 `(Bash completed with no output)`；超过默认 30000 字符（或 `BASH_MAX_OUTPUT_LENGTH` 覆盖值，最大 150000）时保留开头并追加 `... [N lines truncated] ...`；命令输出与失败结果作为普通工具结果进入对话历史（注意其中可能包含敏感信息）；
+- **超时与清理**：默认 120000ms，最大 600000ms（可由 `BASH_DEFAULT_TIMEOUT_MS` / `BASH_MAX_TIMEOUT_MS` 覆盖，见上）；超时先发送 `SIGTERM`，约 0.5 秒宽限后发送 `SIGKILL` 终止整个进程组，保留已捕获的部分输出并返回 `Command timed out after <seconds>s` 失败；中断时同样清理整个进程组；
 - **退出码语义**：退出码 `0` 成功；非零默认作为工具失败 `Exit code <N>` 加输出；以下命令退出码 `1` 按特殊语义视为非错误：`grep`/`rg`/`egrep`/`fgrep`/`findstr`（`No matches found`）、`find`（`Some directories were inaccessible`）、`diff`/`fc`（`Files differ`）、`test`/`[`（`Condition is false`）、`git diff`（`Files differ`）、`git grep`（`No matches found`）；退出码 `>= 2` 仍按失败处理；命令无法启动时返回 `命令启动失败: <原因>`；
 - **确认**：`Bash` 请求逐次确认，展示操作摘要与完整命令原文（不截断、不改写），默认拒绝、可带拒绝反馈，无“不再询问”或会话级授权（见 §3.3）；
 - **非沙箱与密钥隔离**：`Bash` 以当前用户权限运行，可访问工作区外路径、网络与其他系统资源；程序不做命令安全分析；启动装配从命令环境移除 `DEEPSEEK_API_KEY` 及任何值等于配置 API Key 的环境变量，但命令仍可能读取用户可读文件（如工作区 `.env`）；命令产生的文件/系统副作用不会因模型异常或历史回滚而撤销。
@@ -475,7 +479,7 @@ notes/todo.md 的内容是...
 | 超过最大轮数 | 输出 `错误: 达到最大轮数(N)，已中止`，保留已配对的调用与结果历史并保存，继续输入循环 |
 | 输入不是字符串或无法编码 | 不修改历史，输出 `错误: ...`，继续输入循环 |
 | 空输入 | 忽略，不调用模型，不触发保存 |
-| `exit` / `quit` / EOF / `Ctrl+C`（输入提示符） | 正常退出，返回退出码 `0`；已完成轮次已保存 |
+| `exit` / `quit` / `:q` / `:q!` / `:wq` / `:wq!` / `/exit` / `/quit` / EOF / `Ctrl+C`（输入提示符） | 正常退出，返回退出码 `0`；已完成轮次已保存 |
 | `Ctrl+C`（Agent 请求、`!` shell 命令或 `/compact` 执行期间） | 取消当前操作并回到提示符；未完成模型轮次回滚，不退出程序；shell 命令会终止进程组并返回提示符，不追加历史、不调用模型、不保存 |
 | 用户 `!` 命令输出失败、超时或退出码非零 | 作为直接命令结果显示 `⎿` 错误块，不崩溃；随后仍按规则自动请求模型回应 |
 | `Bash` 命令超时、非零退出或启动失败 | 作为工具失败结果回传模型（`Command timed out after <seconds>s`、`Exit code <N>`、`命令启动失败: <原因>`），对话继续，不回滚；命令副作用不自动撤销 |
@@ -483,12 +487,13 @@ notes/todo.md 的内容是...
 
 ## 6. 当前版本边界
 
-v4.0 在保留 v3.x 会话、上下文、工作区文件工具与终端渲染能力的基础上新增命令执行与用户 shell mode；当前版本边界为：
+v4.0 在保留 v3.x 会话、上下文、工作区文件工具与终端渲染能力的基础上新增命令执行与用户 shell mode；当前版本在已纳入范围内对齐本地 Claude Code 2.1.289 的可观察操作（`Glob`/`Grep`/`Read`/`Write`/`Edit`/`Bash` 工具名称与输入参数、会话 CLI 参数与恢复回放、`!` shell mode、逐次确认与拒绝反馈、终端状态行等），显式差异包括：
 
+- 不读取 Claude Code 的 `CLAUDE.md`/`AGENTS.md` 项目记忆、settings 文件层级、账号/API 凭据与多 Provider 配置；不提供 `/clear`、`/init`、`/memory`、`/model`、`/config`、`/permissions` 等命令（按后续主题纳入）；不提供 headless `--print`、完整 TUI、状态栏/插件 HUD、IDE/Remote/Cloud、MCP、Skills、Hooks 或 Plugins；不复制 Claude Code 源码、品牌或提示词；
 - 文件工具仍只操作启动时指定的一个工作区内的文件，路径边界由程序强制校验；**`Bash` 不是沙箱且不是路径边界**：命令以当前用户权限运行，可访问工作区外路径、网络与系统资源，程序不做命令安全分析；命令副作用不会因模型异常、取消或历史回滚而撤销；
-- `Bash` 输出内联上限为 30000 字符；不提供后台任务、`run_in_background`、容器/OS 沙箱、`dangerouslyDisableSandbox`、allow/ask/deny 权限规则、命令白名单、“不再询问”、交互式 TTY 命令、超大输出落盘文件或 shell profile/alias 继承；用户 `!` 命令不经过模型确认，模型发起的 `Bash` 命令始终逐次确认；
+- `Bash` 输出内联上限默认 30000 字符（可由 `BASH_MAX_OUTPUT_LENGTH` 覆盖，最大 150000）；不提供后台任务、`run_in_background`、容器/OS 沙箱、`dangerouslyDisableSandbox`、allow/ask/deny 权限规则、命令白名单、“不再询问”、交互式 TTY 命令、超大输出落盘文件或 shell profile/alias 继承；用户 `!` 命令不经过模型确认，模型发起的 `Bash` 命令始终逐次确认；
 - shell 变量、别名、函数与选项不跨命令保留；cwd 是运行期状态，不写入历史/会话，恢复会话从工作区根目录重新开始；不提供内置网络工具或文件删除工具；
-- 会话只保存在本机普通文件中，不加密、不同步；同一会话不提供多进程并发写入锁；支持默认自动保存、继续最近会话、按 ID 或列表恢复、分叉会话与指定会话 ID，不提供会话搜索、重命名、删除或云同步；
+- 会话只保存在本机普通文件中，不加密、不同步；同一会话不提供多进程并发写入锁；支持默认自动保存、继续最近会话、按 ID/搜索词/列表恢复、分叉会话与指定会话 ID，不提供会话搜索（除 `--resume <搜索词>` 的行式过滤外）、重命名、删除或云同步；
 - 一个会话只绑定一个工作区，不能同时在多个工作区之间共享；
 - 每次修改文件或执行模型发起的 `Bash` 命令都要单独确认，没有“本会话以后都允许”的授权；恢复旧会话不会恢复旧授权；用户显式 `!` shell mode 命令是使用者直接操作，不经过模型确认；
 - 对话历史与会话内容只保存对话消息，不保存项目规则或项目级记忆，不会自动读取 `CLAUDE.md` 作为系统指令；

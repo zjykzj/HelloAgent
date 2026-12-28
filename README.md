@@ -2,7 +2,7 @@
 
 > 🧭 **From first principles, build a complete, transparent, extensible AI Agent by hand** — HelloAgent is a learning-oriented Python implementation that follows mainstream Agent principles.
 >
-> Its core mechanisms — tool calling, context management, session persistence, safety boundaries, and command execution — stay clear, readable, and verifiable, while its behavior and interaction details align with Claude Code.
+> Its core mechanisms — tool calling, context management, session persistence, safety boundaries, and command execution — stay clear, readable, and verifiable, while its in-scope operations and interaction details align with Claude Code (see usage and specs for explicit differences).
 
 <p align="center">
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.12+-blue.svg" alt="Python 3.12+"></a>
@@ -16,7 +16,7 @@
   <a href="specs/architecture.md"><img src="https://img.shields.io/badge/alignment-Claude%20Code-7c3aed" alt="Claude Code aligned"></a>
 </p>
 
-HelloAgent is an Agent engineering project implemented from scratch in Python and the reference implementation for the *Build Agent* course. Around the core mechanisms of mainstream Agents — tool calling, context management, session persistence, permission approval, and command execution — it builds clear module boundaries and verifiable engineering structure step by step, while aligning its behavior and interaction details with Claude Code, turning abstract Agent principles into a system you can run, read, test, and extend.
+HelloAgent is an Agent engineering project implemented from scratch in Python and the reference implementation for the *Build Agent* course. Around the core mechanisms of mainstream Agents — tool calling, context management, session persistence, permission approval, and command execution — it builds clear module boundaries and verifiable engineering structure step by step, while aligning its in-scope operations and interaction details with Claude Code (see usage and specs for explicit differences), turning abstract Agent principles into a system you can run, read, test, and extend.
 
 ---
 
@@ -68,7 +68,7 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 
 › Change "todo" to "done" in notes/todo.md
 
-将执行: edit_file
+将执行: Edit
 操作: 替换文件中的文本
 目标: /path/to/workspace/notes/todo.md
 预览:
@@ -92,12 +92,12 @@ HelloAgent · deepseek-flash · /path/to/workspace · 会话: 7b0c1a8e-4c8e-4d1b
 Run `python -m helloagent --continue` to continue this conversation. In interactive terminals, resuming, continuing, or forking replays the prior conversation in the same rendered format as a live session — user prompts, Markdown assistant replies, and read-only tool-call/result blocks (without persisted timings or approval data, which are not fabricated); non-TTY output stays plain text. Different workspaces keep separate session directories; a session file is bound to its workspace, and a mismatched or corrupt file is rejected with a clear error.
 
 Read/list/search tools run automatically; create/overwrite/replace and `Bash` tools always ask for confirmation and default to deny. File writes show a short content or edit preview; `Bash` shows the operation summary and the full command text without truncation. Only an explicit `y` or `yes` allows execution; answering `n <reason>` denies with a short explanation forwarded to the model, while anything else, EOF, or Ctrl+C denies it. In an interactive terminal the CLI streams text, shows process status, tool/command/diff blocks, and renders the final answer as Markdown; redirected/non-interactive output stays plain text with only the final answer.
-Interactive commands: `/help`, `/status`, `/context` (read-only context breakdown), `/compact [instructions]` (manual context compaction), `/exit`, `/quit`; unknown slash commands are handled locally without calling the model. Type `exit` or `quit` (or press `Ctrl+D` / `Ctrl+C` at the prompt) to leave; pressing `Ctrl+C` while an Agent request or `/compact` is running cancels it and returns to the prompt.
+Interactive commands: `/help`, `/status` (includes version), `/context` (read-only context breakdown), `/compact [instructions]` (manual context compaction), `/exit`, `/quit`; unknown slash commands are handled locally without calling the model. Run `python -m helloagent --version` to print the version. Type `exit`, `quit`, `:q`, `:q!`, `:wq`, or `:wq!` (or press `Ctrl+D` / `Ctrl+C` at the prompt) to leave; pressing `Ctrl+C` while an Agent request or `/compact` is running cancels it and returns to the prompt.
 
 ### 🖥️ Streaming & Terminal Rendering
 
 - **Agent events & streaming**: `LLMClient.stream()` consumes model text deltas and assembles streamed tool-call fragments into the same complete reply/history shape as non-streaming calls; failures still roll back the whole turn.
-- **Process display**: interactive terminals show a Claude Code-style startup banner and prompt frame, one blank line between top-level transcript blocks, a transient working status while a model request runs, a `  Thought for <duration> (ctrl+o to expand)` timing summary per model round, a per-turn `✻ <Verb> for <duration> · done <h:mm AM/PM>` status, `● Tool(args)` headers, `⎿` result summaries, safe truncation with `… +N lines`, and file diffs for successful `write_file` / `edit_file` calls. The `Thought` line is a timing placeholder; no model internal reasoning is shown.
+- **Process display**: interactive terminals show a Claude Code-style startup banner and prompt frame, one blank line between top-level transcript blocks, a transient working status while a model request runs, a `  Thought for <duration> (ctrl+o to expand)` timing summary per model round, a per-turn `✻ <Verb> for <duration> · done <h:mm AM/PM>` status, `● Tool(args)` headers, `⎿` result summaries, safe truncation with `… +N lines`, and file diffs for successful `Write` / `Edit` calls. The `Thought` line is a timing placeholder; no model internal reasoning is shown.
 - **Markdown**: headings, bold, inline code, fenced code blocks, lists, and aligned boxed tables render in interactive terminals using a pure-Python streaming renderer; assistant replies start with `● ` and resumed transcripts use the same rendering read-only.
 - **Degradation**: non-TTY, redirected, injected, or `TERM=dumb` output prints only plain final text; `NO_COLOR` disables ANSI styles while keeping readable structure; no model internal reasoning is shown or fabricated.
 - **Not persisted**: events, timings, diffs, and colors never enter history or session files; resumed transcripts replay history read-only in the same rendered format in interactive terminals (plain text for non-TTY), without re-executing tools or restoring approvals.
@@ -106,11 +106,11 @@ Interactive commands: `/help`, `/status`, `/context` (read-only context breakdow
 
 | Tool | Purpose | Confirmation |
 |---|---|---|
-| `list_files` | List workspace entries (optionally recursive and glob-filtered) | No |
-| `read_file` | Read a line range with line-numbered results | No |
-| `search_text` | Search workspace files by literal or regex, with path glob filtering | No |
-| `write_file` | Create or overwrite a workspace file | Yes |
-| `edit_file` | Replace a unique literal match in a workspace file | Yes |
+| `Glob` | Find workspace files by glob pattern (up to 100, newest first) | No |
+| `Grep` | Search workspace file contents by regex with path/type filters, output modes, and context | No |
+| `Read` | Read a workspace UTF-8 file by line range with numbered lines (2000-line default) | No |
+| `Write` | Create or overwrite a workspace file | Yes |
+| `Edit` | Replace exact text in a workspace file (optional `replace_all`) | Yes |
 | `Bash` | Run local commands through a non-interactive system shell | Yes |
 | `count_words` | Count the words in a given text | No |
 
@@ -118,7 +118,7 @@ File tools only operate inside the configured workspace root; path escapes (incl
 
 ### ⚡ Command Execution
 
-- **Claude Code-aligned `Bash` tool**: parameters `command` (required), `timeout` (optional milliseconds; default `120000`, max `600000`, values above max are clamped), and `description` (optional display summary). No working-directory parameter.
+- **Claude Code-aligned `Bash` tool**: parameters `command` (required), `timeout` (optional milliseconds; default `120000`, max `600000`, values above max are clamped), and `description` (optional display summary). No working-directory parameter. Defaults can be overridden via `BASH_DEFAULT_TIMEOUT_MS`, `BASH_MAX_TIMEOUT_MS`, and `BASH_MAX_OUTPUT_LENGTH` (capped at `150000`).
 - **Session cwd**: starts at the fixed workspace root and persists across successful commands while the directory remains inside the workspace; leaving/invalid cwd resets to the workspace root with `Shell cwd was reset to <root>`. Failed/timed-out commands do not update cwd; shell variables, aliases, and functions do not persist; cwd is runtime state and is not saved in sessions.
 - **Non-interactive execution**: stdout/stderr are captured separately, cleaned, merged as plain text for the model, and capped at `30000` characters with `... [N lines truncated] ...`; empty successful output becomes `(Bash completed with no output)`.
 - **Timeouts and exit codes**: timeouts terminate the process group (`SIGTERM`, grace, then `SIGKILL`) and return `Command timed out after <seconds>s` with partial output; non-zero exits return `Exit code <N>` plus output, except documented exit-1 interpretations for search/diff/test commands (`No matches found`, `Files differ`, `Condition is false`, etc.).
@@ -128,7 +128,7 @@ File tools only operate inside the configured workspace root; path escapes (incl
 ### 🧠 Sessions & Context
 
 - **Auto-saved UUID sessions**: each run creates a UUID session by default and saves after every turn with a versioned JSON file written via temp file + atomic replace.
-- **Resume like Claude Code**: `--continue` resumes the latest session in the current workspace; `--resume` opens a paginated picker (number, full ID, unique ID prefix, or p/n paging) or accepts a session ID; `--fork-session` copies into a new ID; `--session-id` creates a specific UUID.
+- **Resume like Claude Code**: `--continue` resumes the latest session in the current workspace; `--resume` opens a paginated picker (number, full ID, unique ID prefix, or p/n paging) or accepts a session ID; `--resume <search>` filters sessions by ID/preview; `--fork-session` copies into a new ID; `--session-id` creates a specific UUID.
 - **Live-format resumed transcript**: resuming/continuing/forking replays prior user prompts, Markdown assistant replies, and read-only tool-call/result blocks in interactive terminals, matching a live session; non-TTY output stays plain text. History display is read-only and never re-executes tools, restores approvals, or modifies session files.
 - **Workspace isolation**: session files live in a per-workspace project directory; a session belongs to one workspace, and corrupt, incompatible, or mismatched session files fail with a clear error and are never silently wiped.
 - **Context usage & compaction**: normal turns do not print raw usage lines; `/context` shows a read-only approximate breakdown of system prompt, tools, summary, conversation messages, remaining budget, and latest actual prompt tokens. Reaching 80% warns once until usage drops or `/compact` succeeds; automatic compaction summarizes older complete turns while preserving tool-call/result pairing, emits short compaction/fallback notices, and `/compact [instructions]` compacts on demand and immediately saves a compaction checkpoint.

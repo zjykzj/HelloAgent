@@ -1,6 +1,9 @@
 # Module Spec: 会话与上下文（helloagent/session.py、helloagent/context.py）
 
-> **Version:** v4.5 | **Last Updated:** 2026-12-27
+> **Version:** v4.6 | **Last Updated:** 2026-12-28
+
+> **Claude Code 对齐基准:** 本地 Claude Code CLI 2.1.289（`claude --version`；自动压缩行为与 `/compact` 语义由 `claude --help` 与包内实现/二进制字符串核对）。
+> **显式差异:** 使用启发式 token 估算与 32000 默认预算/80% 提示策略，不读取 Claude Code 模型上下文窗口或 tokenizer；会话文件为版本化 JSON 且会话 ID 仅规范 UUID；不提供 `/clear`、会话内搜索/摘要编辑、云同步与跨进程锁。
 
 ## 1. 职责
 

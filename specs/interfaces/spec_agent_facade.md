@@ -1,6 +1,9 @@
 # Agent Facade：交互层与编排层的接口契约
 
-> **Version:** v4.9 | **Last Updated:** 2026-12-27
+> **Version:** v5.0 | **Last Updated:** 2026-12-28
+
+> **Claude Code 对齐基准:** 本地 Claude Code CLI 2.1.289（`claude --version`；`sdk-tools.d.ts`、`claude --help` 与包内实现/二进制字符串核对）。
+> **显式差异:** 审批为逐次确认（无权限规则/权限模式/always allow）；无项目上下文与设置分层注入（后续主题）；无 Claude Code 内部提示词；其余差异见 `architecture.md` 与相关模块 spec。
 
 ## 1. 目的
 
@@ -91,7 +94,7 @@ class Agent:
 - 摘要失败由上下文管理内部兜底裁剪，不向 Agent 抛出；上下文构建中的未预期异常按系统级异常处理；
 - 工具调用前查询工具网关的 `requires_approval(name)`；
 - 不需要确认的工具直接执行，步骤记录 `approval="not_required"`；
-- 需要确认的工具（`Bash`、`write_file`、`edit_file`）先经 `request_approval(...)` 取得决定：
+- 需要确认的工具（`Bash`、`Write`、`Edit`）先经 `request_approval(...)` 取得决定：
   - 允许：再调用网关执行，步骤记录 `approval="approved"`；
   - 拒绝：不调用网关，生成 `ToolResult.failure("用户拒绝执行")`（若确认决定带非空 `feedback`，错误信息为 `"用户拒绝执行: <feedback>"`），使用原调用 ID 写回工具结果消息，步骤记录 `approval="denied"`，循环继续；
 - 确认请求与决定不作为独立消息写入模型上下文；模型只看到拒绝对应的失败工具结果；

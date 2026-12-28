@@ -1,6 +1,6 @@
 # Architecture：定位、原则与决策记录
 
-> **Version:** v6.2 | **Last Updated:** 2026-12-27
+> **Version:** v7.0 | **Last Updated:** 2026-12-28
 
 ## 1. 目的与边界
 
@@ -18,13 +18,35 @@
 
 本文档不重复定义上述内容，只记录其背后的动机与权衡。
 
+### Claude Code 对齐基准与显式差异（v1–v4 范围）
+
+**参考基线：** 本地 Claude Code CLI 2.1.289（`claude --version`；安装路径 `/home/zjykzj/software/npm/node-v22.14.0-linux-x64/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe`）。
+**核对方式：** `claude --version`、`claude --help`、包内 `sdk-tools.d.ts` 的 `ToolInputSchemas`/输出类型，以及包内实现/二进制字符串（含命令描述、超时/输出常量、确认提示与设置路径）。
+
+v1–v4 范围内本轮对齐目标（各 spec 头部同步记录）：
+
+- 文件工具采用 Claude Code 的 `Glob`/`Grep`/`Read`/`Write`/`Edit` 名称与输入 schema，保留工作区路径边界、读后修改保护、原子写入与差异展示（详见 `modules/spec_builtin_tools.md`）；
+- CLI 增加 `-v`/`--version`、`/status` 版本行、`--resume <搜索词>` 过滤与裸输入退出别名 `:q`/`:q!`/`:wq`/`:wq!`（详见 `modules/spec_cli.md`）；
+- `Bash` 支持 `BASH_DEFAULT_TIMEOUT_MS`/`BASH_MAX_TIMEOUT_MS`/`BASH_MAX_OUTPUT_LENGTH` 环境覆盖并保持既有前台命令语义（详见 `modules/spec_command_execution.md`）；
+- 其余已发布能力（会话、上下文、审批、流式事件、`!` shell mode、终端呈现）保持已对齐的可观察操作，并补齐各 spec 头部的显式差异记录。
+
+**显式差异（截至 v1–v4，不在当前 01–04 主题内实现的项等待后续主题）：**
+
+- 服务商/认证/配置：使用 DeepSeek OpenAI 兼容端点与 `.env`/环境变量，不使用 Claude Code Anthropic 账号、OAuth、settings 文件层级、`--model`/`--settings`、多 Provider；
+- 项目记忆与配置分层、`/clear`、`/init`、`/memory`、`/model`、`/config` 等属于后续主题；权限规则（allow/ask/deny）、权限模式、`/permissions`、Hooks、沙箱与 `dangerouslyDisableSandbox` 属于后续权限/安全主题；
+- 后台任务/`run_in_background`/自动转后台/`Ctrl+B` 属于后续主题；超大输出落盘文件、shell profile 快照/alias 继承不在当前 Bash 范围（输出仅在 30000 字符默认上限内截断）；仅 POSIX shell，不支持 PowerShell/Windows 与 Windows 专属退出码解释；
+- 文件工具仅支持工作区内 UTF-8 文本；不支持图片/PDF/Jupyter notebook、额外目录授权、`NotebookEdit`、删除工具；`Grep` 使用 Python 正则且不解析 `.gitignore`（仅跳过 `.git`）；`count_words` 为教学扩展；
+- 审批为逐次 `y/N` 确认与反馈，无 `Yes, and don't ask again`/权限规则/权限模式/工具状态；终端渲染为自有中文 UI/HA 品牌、Markdown 子集、`Ctrl+O` 仅展开 shell blocks，不提供完整 TUI、固定底部输入区、状态栏/插件 HUD、按键展开完整工具输出、内部思考展示、`/status` 账号/API 连通性、`/context` 彩色网格；
+- 会话为版本化 JSON 存储、规范 UUID ID、启发式 token 估算与自有压缩策略；不提供 Claude Code transcript 格式、tokenizer、会话搜索/重命名/删除/云同步、多进程锁；`--no-session-persistence` 可交互使用（Claude Code 仅 `--print`）；`--resume` 行式分页选择器而非全屏选择器；
+- 无 headless `--print`/`-p`、`--output-format`、SDK/IDE/Remote/Cloud/团队能力；不复制 Claude Code 源码、提示词、品牌/图标或内部实现。
+
 ## 2. 项目定位
 
 **HelloAgent：按《构建 Agent》课程主题 04 实现的可执行命令的 Agent，用 Python 从零实现。**
 
 v3.0 在 v2.0 工作区 Agent 的基础上增加会话保存与恢复、上下文压缩；v3.1 增强文件工具、审批与交互；v3.2 在保持核心能力边界不变的前提下增加终端渲染与流式事件；v4.0 在保留以上能力的基础上新增与 Claude Code `Bash` 操作语义对齐的命令执行能力：
 
-- 工具名 `Bash`，输入参数与 Claude Code `Bash` 工具对齐：`command`（必填字符串）、`timeout`（可选毫秒数，默认 120000、最大 600000，超上限钳制）、`description`（可选，用于展示与确认摘要）；不提供 `run_in_background` 与 `dangerouslyDisableSandbox`；
+- 工具名 `Bash`，输入参数与 Claude Code `Bash` 工具对齐：`command`（必填字符串）、`timeout`（可选毫秒数，默认 120000、最大 600000，超上限钳制）、`description`（可选，用于展示与确认摘要）；不提供 `run_in_background` 与 `dangerouslyDisableSandbox`；默认超时/最大超时/内联输出上限可由 `BASH_DEFAULT_TIMEOUT_MS`/`BASH_MAX_TIMEOUT_MS`/`BASH_MAX_OUTPUT_LENGTH` 环境变量覆盖（见 `modules/spec_command_execution.md`）；
 - 通过系统 shell 非交互执行命令：标准输入为 `/dev/null`、不分配 TTY；支持管道、重定向与命令组合；支持 POSIX shell；每条命令是新的 shell，shell 状态（变量、别名、函数等）不跨命令保留；
 - 命令工作目录在命令之间持久化：初始为启动时固定的工作区根目录；命令成功且最终目录仍在工作区内时保留，离开工作区或目录失效时重置回工作区根目录并向 stderr 追加 `Shell cwd was reset to <workspace_root>`；cwd 是运行期状态，不写入会话文件，恢复会话时从工作区根目录重新开始；
 - 输出：内部区分 stdout/stderr，模型看到合并后的文本（清理首尾空白/空行）；成功且为空返回 `(Bash completed with no output)`；默认内联上限 30000 字符，超过时按开头截断并追加 `... [N lines truncated] ...`；`metadata["bash"]` 记录展示用执行信息，不进入模型或历史；
@@ -35,7 +57,7 @@ v3.0 在 v2.0 工作区 Agent 的基础上增加会话保存与恢复、上下�
 - 用户 shell mode：CLI 输入以 `!` 开头时由用户显式直接执行命令，不经过模型工具调用与 `y/N` 确认，直接使用同一 `Bash` 执行器并共享会话 cwd；命令与输出以带标签的 user 上下文消息进入历史，随后自动触发模型回应；模型发起的 `Bash` 调用仍逐次确认；
 - shell mode 交互与展示：交互 TTY 使用轻量 raw/cbreak 行编辑器维护 `prompt`/`bash` 输入模式（`!` 切换为洋红 `! ` 提示符、洋红分隔线与 `! shell mode` 提示）；当前 shell block 展开完整输出，开始下一条 `!` 时旧 block 折叠为 Claude Code 风格 above-the-fold（3 行 + `… +N lines (ctrl+o to expand)`）；`Ctrl+O` 切换全局展开；交互 transcript blocks 同时按块间距规则保存并在清屏重绘时保留空行与折叠状态；这需要交互 transcript blocks 与 ANSI 清屏重绘，但仅限定在交互 TTY，不实现完整固定底部输入区 TUI，非交互路径保持 append-only 纯文本；
 - 启动装配把净化后的命令环境传给命令执行工具（移除模型访问密钥）；工作区路径边界继续只约束文件工具；
-- 文件工具、会话、上下文预算/压缩/摘要失败兜底、斜杠命令、恢复历史回放、流式事件与终端降级语义保持不变。
+- 文件工具按 Claude Code 对齐为 `Glob`/`Grep`/`Read`/`Write`/`Edit` 名称与输入参数（保留工作区路径边界、读后修改保护、原子写入与差异展示）；会话、上下文预算/压缩/摘要失败兜底、斜杠命令、恢复历史回放、流式事件与终端降级语义保持并补齐对齐基准；
 
 当前版本保留纯计算工具 `count_words`；不包含后台任务、`run_in_background`、命令沙箱、allow/ask/deny 权限规则或“不再询问”、命令白名单、交互式 TTY 命令、超大输出落盘文件、shell profile 快照/alias 继承、网络工具、文件删除工具、项目记忆文件注入、向量记忆/RAG/MCP、会话搜索/重命名/删除、云同步与多 Agent。
 
@@ -90,16 +112,16 @@ helloagent/cli/ → helloagent/（agent / events / approval / startup / session 
 | LLM 服务商 | DeepSeek | OpenAI 兼容协议，便于用 `openai` SDK 封装 |
 | SDK | `openai` SDK | 支持 Function Calling；封装在 `helloagent/llm.py`，换 SDK 只改此模块 |
 | LLM 调用方式 | 普通对话流式优先、非流式兜底；摘要请求保持非流式 | 流式响应让终端获得文本增量；客户端负责组装完整回复与工具调用，历史仍只追加完整消息；摘要请求不触发过程事件，避免上下文维护干扰交互 |
-| 工具集 | 工作区文件工具 + `Bash` + `count_words` | 文件工具保持 v2.0 能力与路径边界；`Bash` 提供本地命令执行；`count_words` 保留纯计算示例 |
+| 工具集 | 工作区文件工具 `Glob`/`Grep`/`Read`/`Write`/`Edit` + `Bash` + `count_words` | 文件工具名称/输入 schema 对齐 Claude Code，保留 v2.0 能力与工作区路径边界；`Bash` 提供本地命令执行；`count_words` 保留纯计算示例 |
 | 工作区边界 | 文件工具固定工作区根目录 + 应用层路径校验；命令以同一根目录为初始 cwd 与越界重置目标，但不是沙箱 | 文件边界只约束文件工具；命令以当前用户权限运行，确认是程序层操作把关；不能把固定 cwd 当成隔离 |
-| `Bash` 参数与策略 | `command`/`timeout`(ms)/`description`；默认 120000ms、最大 600000ms（超上限钳制）；输出默认 30000 字符并截断标记 | 对齐 Claude Code `Bash` schema 与默认行为；不含后台任务与沙箱参数；参数不暴露工作目录或环境 |
+| `Bash` 参数与策略 | `command`/`timeout`(ms)/`description`；默认 120000ms、最大 600000ms（超上限钳制，可用 `BASH_DEFAULT_TIMEOUT_MS`/`BASH_MAX_TIMEOUT_MS` 覆盖）；输出默认 30000 字符并截断标记（可用 `BASH_MAX_OUTPUT_LENGTH` 覆盖，上限 150000） | 对齐 Claude Code `Bash` schema 与默认行为；不含后台任务与沙箱参数；参数不暴露工作目录或环境 |
 | 命令工作目录 | 会话级运行期 cwd 初始工作区根目录；命令成功且 cwd 位于工作区内时更新；越界/失效重置回根目录并提示；不持久化到会话文件 | 对齐 Claude Code “工作目录持久、shell 状态不持久”；恢复会话从工作区根目录开始；不在历史中混入运行期状态 |
 | 命令输出与退出码 | 模型看到 stdout+stderr 合并文本；空结果返回 `(Bash completed with no output)`；非零退出码默认工具错误 `Exit code N` + 输出；常见搜索/比较命令退出码 1 特殊解释为非错误；执行/截断/解释元数据仅用于展示 | 对齐 Claude Code 的模型可见输出与错误语义；结构化展示需要不污染历史与模型上下文；避免模型误判 grep/rg 无匹配为故障 |
 | 命令超时边界 | 超时终止整个进程组并返回超时错误与部分输出；不实现自动转后台 | 后台长任务/进程管理不在 v4.0 范围；超时不能让命令继续占用资源或挂起对话 |
 | 命令执行环境 | 继承启动进程环境并移除模型访问密钥；新 shell 不加载 profile 快照/alias；不实现沙箱 | 避免模型密钥泄露给命令；v4 明确边界，shell profile 快照与沙箱留待后续 |
-| 确认策略 | 文件写入与 `Bash` 逐次确认，默认拒绝；`Bash` 展示操作摘要与完整命令；确认结果不持久化 | 无确认器、EOF、中断、异常或回答不明确时拒绝；恢复历史不恢复授权；不提供“不再询问”，权限规则属于 v5.0 |
+| 确认策略 | 文件写入与 `Bash` 逐次确认，默认拒绝；`Bash` 展示操作摘要与完整命令；确认结果不持久化 | 无确认器、EOF、中断、异常或回答不明确时拒绝；恢复历史不恢复授权；不提供“不再询问”，权限规则属于后续权限主题 |
 | 状态范围 | 自动 UUID 会话 + 默认逐轮保存；`--no-session-persistence` 保留临时模式 | 默认行为对齐 Claude Code：普通运行即可被 `--continue` / `--resume` 恢复；不提供自定义 `--session NAME` |
-| 会话恢复方式 | `--continue` 最近会话；`--resume [SESSION_ID]` 按 ID 恢复或打开交互选择器；`--fork-session` 复制为新会话 | 对齐 Claude Code 的会话命令与交互习惯；会话 ID 为规范小写 UUID |
+| 会话恢复方式 | `--continue` 最近会话；`--resume [VALUE]` 按 UUID 恢复或打开分页选择器（非 UUID 文本作为搜索词）；`--fork-session` 复制为新会话 | 对齐 Claude Code 的会话命令与交互习惯；会话 ID 为规范小写 UUID；选择器为行式分页，非全屏 |
 | 恢复后历史回放 | 交互终端按正常对话展示格式只读回放用户消息、助手 Markdown 正文与工具调用/结果块（含 `Bash` 命令与输出摘要，结果无耗时/确认记录时不伪造）；非 TTY 保持纯文本用户消息与最终助手正文；不显示角色标签或压缩摘要；运行期事件不持久化、不重放 | 对齐 Claude Code 恢复后与未中断对话一致的体验；只读展示，不重新执行工具、不恢复授权、不改写会话文件 |
 | 过程事件 | Agent 核心通过可选回调发出只读过程事件（模型请求开始/结束、文本增量、工具调用开始/结束） | 核心最清楚循环阶段但不应绑定终端；事件与渲染分离，渲染错误不影响状态，事件不进入历史或会话文件 |
 | 终端渲染与降级 | CLI 渲染等待/耗时、工具调用块（`Bash` 按描述/命令摘要）、结果摘要、diff、截断与 Markdown；非交互/注入流为纯文本最终回复，`NO_COLOR` 关闭颜色 | 终端体验接近 Claude Code 的“能看”；保持测试与管道可用，展示细节集中在 CLI 渲染层与 `spec_cli` |

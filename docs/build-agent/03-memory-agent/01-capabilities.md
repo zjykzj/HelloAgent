@@ -21,7 +21,7 @@
 6. 需要旧对话时，使用 `--resume <SESSION_ID>` 恢复指定会话，或用 `--resume`（不带 ID）从分页列表中选择；恢复时还可以加 `--fork-session` 把旧会话分叉成新会话，原会话保持不变；
 7. 暂时不想保存对话时，加 `--no-session-persistence` 进入临时会话模式：不读取、不创建、不保存任何会话文件；
 8. 在同一个会话中持续聊很久时，程序会自动把较早的完整对话整理成摘要，保留最近内容，让对话能够继续；你也可以随时输入 `/context` 查看用量、输入 `/compact [指令]` 手动整理；
-9. 输入 `exit` / `quit`、`/exit` / `/quit`、按 `Ctrl+D` 或输入阶段按 `Ctrl+C` 退出。
+9. 输入 `exit` / `quit` / `:q` / `:q!` / `:wq` / `:wq!`、`/exit` / `/quit`、按 `Ctrl+D` 或输入阶段按 `Ctrl+C` 退出。
 
 ### 一个完整示例
 
@@ -39,7 +39,7 @@
 
   Thought for 1s (ctrl+o to expand)
 
-● read_file(path="notes/todo.md")
+● Read(file_path="/home/user/demo-workspace/notes/todo.md")
   ⎿ 已读取 notes/todo.md（第 1-20 行，共 20 行） (0.01s)
 
   Thought for 1s (ctrl+o to expand)
@@ -68,7 +68,7 @@ HelloAgent · deepseek-flash · /home/user/demo-workspace · 会话: 7b0c1a8e-4c
 
 ❯ 请帮我看看 notes/todo.md 里还有哪些没完成的事项
 
-● read_file(path="notes/todo.md")
+● Read(file_path="/home/user/demo-workspace/notes/todo.md")
   ⎿ 已读取 notes/todo.md（第 1-20 行，共 20 行）
 
 ● 文件里还有两项未完成：...
@@ -117,7 +117,7 @@ HelloAgent · deepseek-flash · /home/user/demo-workspace · 会话: 7b0c1a8e-4c
 
 用量回落到 80% 以下或 `/compact` 成功后，警告状态会重置，避免反复刷屏。本轮触发自动整理时输出 `上下文已自动整理。`；摘要失败而改用裁剪时输出 `摘要失败，已按组裁剪。`。
 
-你也可以在任意一轮主动输入 `/compact` 触发手动整理；可在命令后附加关注点，例如 `/compact 保留 API 错误`。成功时输出 `已压缩上下文。`，压缩结果立即随会话保存，完整对话记录仍然保留在会话文件中。输入 `/help` 可查看可用命令，`/status` 可查看当前模型、工作区、会话与压缩状态；上下文用量用 `/context` 查看。
+你也可以在任意一轮主动输入 `/compact` 触发手动整理；可在命令后附加关注点，例如 `/compact 保留 API 错误`。成功时输出 `已压缩上下文。`，压缩结果立即随会话保存，完整对话记录仍然保留在会话文件中。输入 `/help` 可查看可用命令，`/status` 可查看版本、当前模型、工作区、会话与压缩状态；上下文用量用 `/context` 查看。
 
 如果你发现模型不再记得很早之前的某个细节，通常是因为它只收到了摘要；重要的信息可以放在最近的问题里继续追问，或者写入工作区文件长期保存。
 
@@ -128,21 +128,23 @@ HelloAgent · deepseek-flash · /home/user/demo-workspace · 会话: 7b0c1a8e-4c
 | 操作 | 具体做法 |
 |---|---|
 | 启动新会话 | `python -m helloagent --workspace /path/to/workspace`；默认自动生成会话 ID 并在每轮后保存 |
+| 查看版本 | 执行 `python -m helloagent --version`（或 `-v`），只输出版本并退出 |
 | 继续最近会话 | 加 `-c` 或 `--continue` |
 | 恢复指定会话 | 加 `-r <SESSION_ID>` 或 `--resume <SESSION_ID>` |
+| 按搜索词恢复 | 加 `-r <搜索词>` 或 `--resume <搜索词>`，打开按 ID/预览过滤的分页列表 |
 | 从列表选择恢复 | 加 `-r` 或 `--resume`（不带 ID），按分页列表选择 |
 | 分叉会话 | 与 `--continue` 或 `--resume` 一起加 `--fork-session` |
 | 指定新会话 ID | 加 `--session-id <UUID>`（必须是合法、当前工作区不存在的 UUID） |
 | 临时会话（不保存） | 加 `--no-session-persistence`；不读取、不创建、不保存任何会话文件 |
 | 互斥规则 | `--continue` 与 `--resume` 不能同时使用；参数组合非法时输出用法错误并以退出码 2 结束 |
-| 退出 | 输入 `exit` / `quit`、`/exit` / `/quit`、按 `Ctrl+D`，或在输入阶段按 `Ctrl+C` |
+| 退出 | 输入 `exit` / `quit` / `:q` / `:q!` / `:wq` / `:wq!`、`/exit` / `/quit`、按 `Ctrl+D`，或在输入阶段按 `Ctrl+C` |
 
 **交互命令与取消**
 
 | 操作 | 具体做法 |
 |---|---|
 | 查看可用命令 | 输入 `/help` |
-| 查看当前状态 | 输入 `/status`：显示模型、工作区、会话 ID、压缩状态（如有）；不显示上下文用量或实际输入 token |
+| 查看当前状态 | 输入 `/status`：显示版本、模型、工作区、会话 ID、压缩状态（如有）；不显示上下文用量或实际输入 token |
 | 查看上下文用量 | 输入 `/context`：只读显示已用/剩余预算、系统指令、工具说明、压缩摘要、会话消息与最近实际输入（如有） |
 | 手动整理上下文 | 输入 `/compact` 或 `/compact <关注点>`；成功输出 `已压缩上下文。` 并立即保存；失败保留原状态并报错 |
 | 取消当前请求 | Agent 请求、工具调用或 `/compact` 期间按 `Ctrl+C`：取消当前操作，输出 `已取消当前请求。` 并回到提示符；已经开始的这一轮不会保留，之前对话不受影响 |
@@ -164,6 +166,7 @@ HelloAgent · deepseek-flash · /home/user/demo-workspace · 会话: 7b0c1a8e-4c
 | 自动创建与保存 | 默认启动自动新建 UUID 会话，每轮对话结束后自动保存；不需要先给会话起名 |
 | 继续最近会话 | 使用 `-c` / `--continue` 恢复当前工作区最近更新的合法会话 |
 | 恢复指定会话 | 使用 `-r <SESSION_ID>` / `--resume <SESSION_ID>` 恢复指定会话；不存在或 ID 不合法时输出 `会话错误: ...` 并退出 |
+| 按搜索词选择会话 | 使用 `-r <搜索词>` / `--resume <搜索词>` 按会话 ID 或预览过滤后分页列出当前工作区会话；无匹配时输出 `会话错误: ...` |
 | 从列表选择会话 | 使用 `-r` / `--resume`（不带 ID）分页列出当前工作区会话（每页最多 5 条，显示更新时间、创建时间、消息数与预览），支持编号、完整 ID、唯一前缀、空行选第 1 项与 `p`/`n` 翻页 |
 | 恢复历史回放 | 继续、恢复或分叉已有会话时，在启动信息后、提示符前按正常对话格式回放；交互终端显示 Markdown 与只读工具块，非 TTY 只显示用户消息与最终助手正文；不显示角色标签、压缩摘要或伪造耗时/确认；新会话不显示历史 |
 | 分叉会话 | `--fork-session` 把旧历史复制到新的会话 ID 下继续，原会话不被修改 |

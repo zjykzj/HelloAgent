@@ -19,7 +19,7 @@
 
 | # | Document | Purpose |
 |---|----------|---------|
-| 1 | `spec_tool_contract.md` | `ToolSpec`（含确认要求标记）/ `ToolResult`（含展示元数据）契约类型 + 网关协议（`register` / `schemas` / `requires_approval` / `call`），含 `Bash` 工具接入与 30000 字符结果上限 |
+| 1 | `spec_tool_contract.md` | `ToolSpec`（含确认要求标记）/ `ToolResult`（含展示元数据）契约类型 + 网关协议（`register` / `schemas` / `requires_approval` / `call`），含 Claude Code 对齐文件工具（`Glob`/`Grep`/`Read`/`Write`/`Edit`）、`Bash` 工具接入与 30000 字符结果上限 |
 | 2 | `spec_agent_facade.md` | Agent facade：构造（含初始历史、上下文管理与确认器）、`chat`（含过程事件回调）、历史快照与异常契约 |
 | 3 | `spec_agent_events.md` | Agent 过程事件类型、顺序、耗时、只读快照与回调隔离契约 |
 | 4 | `spec_approval_contract.md` | 确认请求（含 `Bash` 完整命令 `command` 字段）、确认结果、确认器接口与默认拒绝规则 |
