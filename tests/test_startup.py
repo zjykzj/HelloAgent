@@ -41,15 +41,16 @@ def test_build_agent_registers_workspace_tools_and_injects_llm(tmp_path):
     names = {schema["function"]["name"] for schema in schemas()}
     assert {
         "count_words",
-        "list_files",
-        "read_file",
-        "search_text",
-        "write_file",
-        "edit_file",
+        "Glob",
+        "Grep",
+        "Read",
+        "Write",
+        "Edit",
         "Bash",
     } <= names
-    assert requires_approval("write_file") is True
-    assert requires_approval("list_files") is False
+    assert requires_approval("Write") is True
+    assert requires_approval("Edit") is True
+    assert requires_approval("Glob") is False
     assert requires_approval("Bash") is True
     assert str(tmp_path) in agent.history()[0]["content"]
     assert agent.chat("hi").text == "ok"

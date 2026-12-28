@@ -7,8 +7,6 @@ from pathlib import Path
 from typing import Mapping
 
 from tools.command_runner import (
-    DEFAULT_COMMAND_TIMEOUT_MS,
-    DEFAULT_MAX_OUTPUT_CHARS,
     MAX_COMMAND_TIMEOUT_MS,
     CommandRunner,
     CommandStartError,
@@ -137,9 +135,9 @@ def register_command_tools(
     *,
     env: Mapping[str, str] | None = None,
     shell: str | None = None,
-    default_timeout_ms: int = DEFAULT_COMMAND_TIMEOUT_MS,
-    max_timeout_ms: int = MAX_COMMAND_TIMEOUT_MS,
-    max_output_chars: int = DEFAULT_MAX_OUTPUT_CHARS,
+    default_timeout_ms: int | float | None = None,
+    max_timeout_ms: int | float | None = None,
+    max_output_chars: int | None = None,
 ) -> None:
     """在启动时按固定工作区、环境与执行策略注册 Bash 工具。"""
     runner = CommandRunner(

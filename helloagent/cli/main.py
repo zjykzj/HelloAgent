@@ -255,12 +255,18 @@ def _render_session_page(
     out: TextIO,
     sessions: list[SessionSummary],
     page: int,
+    *,
+    search: str | None = None,
 ) -> None:
     total = len(sessions)
     pages = (total + SESSION_PAGE_SIZE - 1) // SESSION_PAGE_SIZE
     start = page * SESSION_PAGE_SIZE
     page_sessions = sessions[start : start + SESSION_PAGE_SIZE]
-    out.write(f"可恢复会话: 共 {total} 个，第 {page + 1}/{pages} 页\n")
+    if search is not None:
+        title = f"可恢复会话（搜索: {search}）"
+    else:
+        title = "可恢复会话"
+    out.write(f"{title}: 共 {total} 个，第 {page + 1}/{pages} 页\n")
     for index, summary in enumerate(page_sessions, start=1):
         preview = summary.preview if summary.preview else "（无预览）"
         out.write(f"  [{index}] {summary.session_id}\n")
@@ -277,15 +283,26 @@ def _pick_session(
     *,
     input_fn: Callable[[], str] | None = None,
     output: TextIO | None = None,
+    search: str | None = None,
 ) -> tuple[str, SessionData]:
     sessions = store.list_sessions(workspace_root)
-    if not sessions:
+    if search is not None:
+        needle = search.lower()
+        sessions = [
+            summary
+            for summary in sessions
+            if needle in summary.session_id.lower()
+            or needle in summary.preview.lower()
+        ]
+        if not sessions:
+            raise SessionError(f"没有匹配的会话: {search}")
+    elif not sessions:
         raise SessionError("没有可恢复的会话")
     out = sys.stdout if output is None else output
     pages = (len(sessions) + SESSION_PAGE_SIZE - 1) // SESSION_PAGE_SIZE
     page = 0
     while True:
-        _render_session_page(out, sessions, page)
+        _render_session_page(out, sessions, page, search=search)
         out.flush()
         if pages > 1:
             prompt = (
@@ -354,8 +371,19 @@ def _select_session(
         data = store.load_existing(session_id, settings.workspace_root)
     elif args.resume is not None:
         if args.resume:
-            session_id = args.resume
-            data = store.load_existing(session_id, settings.workspace_root)
+            try:
+                validate_session_id(args.resume)
+            except SessionError:
+                session_id, data = _pick_session(
+                    store,
+                    settings.workspace_root,
+                    search=args.resume,
+                )
+            else:
+                session_id = args.resume
+                data = store.load_existing(
+                    session_id, settings.workspace_root
+                )
         else:
             session_id, data = _pick_session(store, settings.workspace_root)
     else:
@@ -373,6 +401,9 @@ def _select_session(
     return store, session_id, data
 
 
+_EXIT_COMMANDS = {"exit", "quit", ":q", ":q!", ":wq", ":wq!"}
+
+
 _HELP_TEXT = """可用命令:
   /help      显示本帮助
   /status    显示当前会话与环境信息
@@ -382,7 +413,7 @@ _HELP_TEXT = """可用命令:
   /quit      退出
 
 输入 ! <命令> 可直接执行本地命令（不经过模型，随后自动请求模型回应）。
-输入 exit 或 quit 也可以退出。
+输入 exit、quit、:q、:q!、:wq 或 :wq! 也可以退出。
 """
 
 
@@ -482,7 +513,7 @@ def run_chat(
                     message = _normalize_input(raw_line).strip()
                     if not message:
                         continue
-                    if message.lower() in {"exit", "quit"}:
+                    if message.lower() in _EXIT_COMMANDS:
                         return 0
                     transcript.add_text(f"{prompt}{message}\n")
             else:
@@ -506,7 +537,7 @@ def run_chat(
                     out.write("\n")
                     out.flush()
                     need_frame = True
-                if message.lower() in {"exit", "quit"}:
+                if message.lower() in _EXIT_COMMANDS:
                     out.write("\n")
                     out.flush()
                     return 0
@@ -526,8 +557,10 @@ def run_chat(
                 if command == "/status":
                     if status_provider is not None:
                         status_text = status_provider().rstrip()
-                        if status_text:
-                            out.write(status_text + "\n")
+                    else:
+                        status_text = f"版本: v{__version__}"
+                    if status_text:
+                        out.write(status_text + "\n")
                     if tty_terminal:
                         out.write("\n")
                     out.flush()
@@ -718,6 +751,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="工作区根目录（默认当前目录）",
     )
     parser.add_argument(
+        "-v",
+        "--version",
+        action="store_true",
+        help="显示版本号并退出",
+    )
+    parser.add_argument(
         "-c",
         "--continue",
         dest="continue_session",
@@ -730,8 +769,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         nargs="?",
         const="",
         default=None,
-        metavar="SESSION_ID",
-        help="恢复指定会话；省略 ID 时打开交互式会话选择器",
+        metavar="SESSION_ID_OR_SEARCH",
+        help="恢复指定会话 ID、按搜索词筛选会话，或省略参数打开会话选择器",
     )
     parser.add_argument(
         "--fork-session",
@@ -750,6 +789,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="不读取或保存会话文件（临时会话）",
     )
     args = parser.parse_args(argv)
+
+    if args.version:
+        print(f"HelloAgent v{__version__}")
+        return 0
 
     if args.continue_session and args.resume is not None:
         parser.error("--continue 与 --resume 不能同时使用")
@@ -815,6 +858,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     def status_provider() -> str:
         lines = [
+            f"版本: v{__version__}",
             f"模型: {settings.model}",
             f"工作区: {settings.workspace_root}",
             f"会话: {session_id or '临时会话'}",

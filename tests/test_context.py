@@ -23,7 +23,7 @@ def _assistant(content):
     return {"role": "assistant", "content": content}
 
 
-def _assistant_call(call_id="call_1", name="read_file", arguments="{}"):
+def _assistant_call(call_id="call_1", name="Read", arguments="{}"):
     return {
         "role": "assistant",
         "content": None,
@@ -508,7 +508,7 @@ def test_describe_breakdown_is_read_only_and_sums_to_used():
     summarizer = FakeSummarizer(result="unused")
     manager = ContextManager(max_tokens=1000, summarizer=summarizer)
     messages = [*_old_turn("old answer"), _user("latest")]
-    tools = [{"type": "function", "function": {"name": "read_file"}}]
+    tools = [{"type": "function", "function": {"name": "Read"}}]
 
     breakdown = manager.describe(
         system_prompt="sys", messages=messages, tools=tools

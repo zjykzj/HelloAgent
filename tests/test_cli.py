@@ -234,8 +234,8 @@ def test_resumed_transcript_interactive_renders_markdown_and_tools(monkeypatch):
                     "id": "c1",
                     "type": "function",
                     "function": {
-                        "name": "read_file",
-                        "arguments": json.dumps({"path": "a.txt"}),
+                        "name": "Read",
+                        "arguments": json.dumps({"file_path": "/w/a.txt"}),
                     },
                 }
             ],
@@ -245,13 +245,14 @@ def test_resumed_transcript_interactive_renders_markdown_and_tools(monkeypatch):
             "tool_call_id": "c1",
             "content": json.dumps(
                 {
+                    "file_path": "/w/a.txt",
                     "path": "a.txt",
+                    "content": "1\thi",
                     "start_line": 1,
                     "end_line": 1,
+                    "num_lines": 1,
                     "total_lines": 1,
                     "has_more": False,
-                    "content": "hi",
-                    "lines": [{"line": 1, "text": "hi"}],
                 }
             ),
         },
@@ -267,7 +268,7 @@ def test_resumed_transcript_interactive_renders_markdown_and_tools(monkeypatch):
     text = re.sub(r"\x1b\[[0-9;]*m", "", raw)
     assert "\x1b[" in raw
     assert "❯ 读取 a.txt\n" in text
-    assert '● read_file(path="a.txt")\n' in text
+    assert '● Read(file_path="/w/a.txt")\n' in text
     assert "  ⎿ 已读取 a.txt（第 1-1 行，共 1 行）\n" in text
     assert "● 结果：hi" in text
     assert "**" not in text
@@ -625,8 +626,8 @@ def test_render_session_transcript_skips_tools_and_intermediate_assistant_messag
                     "id": "call-1",
                     "type": "function",
                     "function": {
-                        "name": "read_file",
-                        "arguments": '{"path": "notes/todo.md"}',
+                        "name": "Read",
+                        "arguments": '{"file_path": "notes/todo.md"}',
                     },
                 }
             ],
@@ -678,7 +679,7 @@ def test_render_session_transcript_tool_only_history_is_empty():
                 {
                     "id": "call-1",
                     "type": "function",
-                    "function": {"name": "list_files", "arguments": "{}"},
+                    "function": {"name": "Read", "arguments": "{}"},
                 }
             ],
         },
@@ -945,10 +946,10 @@ def test_main_without_session_persistence_does_not_touch_disk(
 
 def _request(target_path="/tmp/workspace/notes/todo.md"):
     return ApprovalRequest(
-        tool_name="write_file",
+        tool_name="Write",
         summary="创建或覆盖文件",
         target_path=target_path,
-        arguments={"path": "notes/todo.md"},
+        arguments={"file_path": "notes/todo.md"},
     )
 
 
@@ -962,7 +963,7 @@ class TestTerminalApprover:
 
         assert decision.allowed is True
         text = out.getvalue()
-        assert "将执行: write_file" in text
+        assert "将执行: Write" in text
         assert "操作: 创建或覆盖文件" in text
         assert "目标: /tmp/workspace/notes/todo.md" in text
         assert "允许执行？[y/N]" in text
@@ -1004,7 +1005,7 @@ class TestTerminalApprover:
         out = io.StringIO()
         approver = TerminalApprover(input_fn=lambda: "y", output=out)
         request = ApprovalRequest(
-            tool_name="edit_file",
+            tool_name="Edit",
             summary="替换文件中的文本",
             target_path="/tmp/workspace/a.txt",
             arguments={},
@@ -1100,7 +1101,15 @@ def test_run_chat_confirmation_allow_end_to_end(tmp_path):
     llm = ScriptedLLM(
         [
             tool_reply(
-                [("write_file", {"path": "a.txt", "content": "你好"})]
+                [
+                    (
+                        "Write",
+                        {
+                            "file_path": str(tmp_path / "a.txt"),
+                            "content": "你好",
+                        },
+                    )
+                ]
             ),
             ModelReply(
                 raw={"role": "assistant", "content": "已写入"},
@@ -1126,7 +1135,7 @@ def test_run_chat_confirmation_allow_end_to_end(tmp_path):
 
     assert code == 0
     assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "你好"
-    assert "将执行: write_file" in out.getvalue()
+    assert "将执行: Write" in out.getvalue()
     assert "已写入" in out.getvalue()
     assert err.getvalue() == ""
 
@@ -1136,7 +1145,15 @@ def test_run_chat_confirmation_deny_leaves_file_unchanged(tmp_path):
     llm = ScriptedLLM(
         [
             tool_reply(
-                [("write_file", {"path": "a.txt", "content": "你好"})]
+                [
+                    (
+                        "Write",
+                        {
+                            "file_path": str(tmp_path / "a.txt"),
+                            "content": "你好",
+                        },
+                    )
+                ]
             ),
             ModelReply(
                 raw={"role": "assistant", "content": "已取消"},
@@ -1443,7 +1460,7 @@ def test_main_resume_by_id(monkeypatch, capsys, tmp_path):
     "session_id, expected",
     [
         (SESSION_B, "会话不存在"),
-        ("not-a-uuid", "UUID"),
+        ("not-a-uuid", "没有匹配的会话"),
     ],
 )
 def test_main_resume_missing_or_invalid_id_errors(
@@ -1464,6 +1481,98 @@ def test_main_resume_missing_or_invalid_id_errors(
     assert "会话错误:" in captured.err
     assert expected in captured.err
     assert captured.out == ""
+
+
+def test_main_version_prints_and_exits_without_loading_config(
+    monkeypatch, capsys
+):
+    def fail(*args, **kwargs):
+        raise AssertionError("version must not load config")
+
+    monkeypatch.setattr(cli_main, "load_settings", fail)
+    monkeypatch.setattr(cli_main, "build_agent", fail)
+
+    assert cli_main.main(["--version"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == f"HelloAgent v{cli_main.__version__}\n"
+    assert captured.err == ""
+    assert cli_main.main(["-v", "--continue"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == f"HelloAgent v{cli_main.__version__}\n"
+
+
+def test_main_resume_search_filters_sessions(
+    monkeypatch, capsys, tmp_path
+):
+    settings = _settings(tmp_path)
+    store = SessionStore(settings.session_dir)
+    _seed_session(
+        store,
+        tmp_path,
+        SESSION_A,
+        [{"role": "user", "content": "alpha topic"}],
+        "2026-12-27T10:00:00Z",
+    )
+    _seed_session(
+        store,
+        tmp_path,
+        SESSION_B,
+        [{"role": "user", "content": "beta topic"}],
+        "2026-12-27T10:05:00Z",
+    )
+    seen = {}
+
+    def fake_build_agent(
+        passed_settings,
+        *,
+        llm=None,
+        approver=None,
+        initial_history=None,
+        initial_compaction=None,
+    ):
+        seen["initial"] = initial_history
+        return FakeAgent([])
+
+    monkeypatch.setattr(
+        cli_main, "load_settings", lambda *, workspace=None: settings
+    )
+    monkeypatch.setattr(cli_main, "build_agent", fake_build_agent)
+    inputs = iter(["", "exit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
+
+    assert cli_main.main(["--resume", "BETA"]) == 0
+    captured = capsys.readouterr()
+    assert "可恢复会话（搜索: BETA）" in captured.out
+    assert SESSION_B in captured.out
+    assert SESSION_A not in captured.out
+    assert _header_session_id(captured.out) == SESSION_B
+    assert seen["initial"] == [{"role": "user", "content": "beta topic"}]
+
+
+def test_run_chat_status_default_includes_version_and_exit_aliases():
+    agent = FakeAgent([])
+    out = io.StringIO()
+    err = io.StringIO()
+    code = cli_main.run_chat(
+        agent,
+        input_fn=input_from(["/status", ":q"]),
+        output=out,
+        error=err,
+    )
+    assert code == 0
+    assert f"版本: v{cli_main.__version__}" in out.getvalue()
+    assert err.getvalue() == ""
+    for alias in [":q!", ":wq", ":wq!", "EXIT", "quit"]:
+        agent = FakeAgent([])
+        out = io.StringIO()
+        code = cli_main.run_chat(
+            agent,
+            input_fn=input_from([alias]),
+            output=out,
+            error=io.StringIO(),
+        )
+        assert code == 0
+        assert agent.messages == []
 
 
 def test_main_resume_picker_selects_and_defaults_to_latest(
@@ -2442,6 +2551,7 @@ def test_main_status_omits_context_usage_and_actual_tokens(
 
     assert cli_main.main([]) == 0
     captured = capsys.readouterr()
+    assert f"版本: v{cli_main.__version__}" in captured.out
     assert "模型: deepseek-flash" in captured.out
     assert "实际输入" not in captured.out
     assert "上下文:" not in captured.out

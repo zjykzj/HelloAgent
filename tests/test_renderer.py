@@ -93,15 +93,15 @@ def test_tool_start_formats_args_and_truncates_values():
     renderer.on_event(
         ToolCallStarted(
             call_id="c1",
-            name="write_file",
-            arguments={"path": "notes/a.txt", "content": "x" * 100},
+            name="Write",
+            arguments={"file_path": "notes/a.txt", "content": "x" * 100},
             requires_approval=True,
         )
     )
 
     text = out.getvalue()
-    assert text.startswith("● write_file(")
-    assert 'path="notes/a.txt"' in text
+    assert text.startswith("● Write(")
+    assert 'file_path="notes/a.txt"' in text
     assert "content=" in text
     assert "…" in text
     assert "x" * 80 not in text
@@ -116,19 +116,40 @@ def test_tool_start_empty_args():
     assert out.getvalue() == "● count_words()\n"
 
 
-def test_read_search_list_and_generic_success_summaries():
+def test_read_grep_glob_and_generic_success_summaries():
     cases = [
         (
-            "read_file",
-            {"path": "a.txt", "start_line": 1, "end_line": 2, "total_lines": 5, "has_more": True},
+            "Read",
+            {
+                "file_path": "/w/a.txt",
+                "path": "a.txt",
+                "content": "1\ta\n2\tb",
+                "start_line": 1,
+                "end_line": 2,
+                "num_lines": 2,
+                "total_lines": 5,
+                "has_more": True,
+            },
             "已读取 a.txt（第 1-2 行，共 5 行），还有更多",
         ),
         (
-            "read_file",
-            {"path": "empty.txt", "start_line": 1, "end_line": 0, "total_lines": 0, "has_more": False},
-            "已读取 empty.txt（空文件）",
+            "Glob",
+            {"filenames": ["/w/a.py", "/w/b.py"], "truncated": True},
+            "共 2 个文件（结果已截断）",
         ),
-        ("list_files", {"entries": [{"path": "a"}, {"path": "b"}]}, "共 2 项"),
+        (
+            "Grep",
+            {
+                "mode": "files_with_matches",
+                "filenames": ["/w/a.txt"],
+                "num_files": 1,
+                "content": None,
+                "num_lines": None,
+                "num_matches": None,
+                "truncated": False,
+            },
+            "匹配 1 个文件",
+        ),
         ("count_words", {"count": 3}, '{"count": 3}'),
     ]
     for name, data, expected in cases:
@@ -147,26 +168,58 @@ def test_read_search_list_and_generic_success_summaries():
         text = out.getvalue()
         assert f"  ⎿ {expected} (0.01s)\n" in text
 
-    matches = [{"path": "a.txt", "line": i, "text": f"m{i}"} for i in range(7)]
+    content = "\n".join(f"/w/a.txt:{index}: m{index}" for index in range(7))
     renderer, out = make_renderer()
     renderer.start_turn()
     renderer.on_event(
         ToolCallFinished(
             call_id="c1",
-            name="search_text",
+            name="Grep",
             arguments={},
-            result=ToolResult.success({"matches": matches, "has_more": False}),
+            result=ToolResult.success(
+                {
+                    "mode": "content",
+                    "filenames": ["/w/a.txt"],
+                    "num_files": 1,
+                    "content": content,
+                    "num_lines": 7,
+                    "num_matches": 7,
+                    "truncated": False,
+                }
+            ),
             approval="not_required",
             duration_seconds=0.01,
         )
     )
     text = out.getvalue()
     assert "  ⎿ 找到 7 处匹配 (0.01s)\n" in text
-    assert "    a.txt:0: m0\n" in text
-    assert "    a.txt:4: m4\n" in text
-    assert "    a.txt:5: m5" not in text
+    assert "    /w/a.txt:0: m0\n" in text
+    assert "    /w/a.txt:4: m4\n" in text
+    assert "    /w/a.txt:5: m5" not in text
     assert "    … +2 lines\n" in text
 
+    renderer, out = make_renderer()
+    renderer.start_turn()
+    renderer.on_event(
+        ToolCallFinished(
+            call_id="c1",
+            name="Glob",
+            arguments={},
+            result=ToolResult.success(
+                {
+                    "filenames": [f"/w/f{index}.py" for index in range(7)],
+                    "truncated": False,
+                }
+            ),
+            approval="not_required",
+            duration_seconds=0.01,
+        )
+    )
+    text = out.getvalue()
+    assert "  ⎿ 共 7 个文件 (0.01s)\n" in text
+    assert "    /w/f4.py\n" in text
+    assert "    /w/f5.py" not in text
+    assert "    … +2 lines\n" in text
 
 def test_tool_failure_and_denied_are_marked_and_no_diff():
     for approval, error in [
@@ -178,8 +231,12 @@ def test_tool_failure_and_denied_are_marked_and_no_diff():
         renderer.on_event(
             ToolCallFinished(
                 call_id="c1",
-                name="edit_file",
-                arguments={"path": "a.txt", "old_text": "a", "new_text": "b"},
+                name="Edit",
+                arguments={
+                    "file_path": "a.txt",
+                    "old_string": "a",
+                    "new_string": "b",
+                },
                 result=ToolResult.failure(error),
                 approval=approval,
                 duration_seconds=0.0,
@@ -191,14 +248,14 @@ def test_tool_failure_and_denied_are_marked_and_no_diff():
         assert "    + " not in text
 
 
-def test_write_file_diff_new_and_updated():
+def test_write_diff_new_and_updated():
     renderer, out = make_renderer()
     renderer.start_turn()
     renderer.on_event(
         ToolCallFinished(
             call_id="c1",
-            name="write_file",
-            arguments={"path": "a.txt", "content": "a\nb"},
+            name="Write",
+            arguments={"file_path": "a.txt", "content": "a\nb"},
             result=ToolResult.success(
                 {"path": "a.txt", "bytes": 3},
                 metadata={"diff": {"path": "a.txt", "before": None, "after": "a\nb"}},
@@ -210,8 +267,8 @@ def test_write_file_diff_new_and_updated():
     renderer.on_event(
         ToolCallFinished(
             call_id="c2",
-            name="write_file",
-            arguments={"path": "a.txt", "content": "new"},
+            name="Write",
+            arguments={"file_path": "a.txt", "content": "new"},
             result=ToolResult.success(
                 {"path": "a.txt", "bytes": 3},
                 metadata={"diff": {"path": "a.txt", "before": "old", "after": "new"}},
@@ -229,7 +286,7 @@ def test_write_file_diff_new_and_updated():
     assert "    + new\n" in text
 
 
-def test_edit_file_diff_and_long_diff_truncation():
+def test_edit_diff_and_long_diff_truncation():
     before = "\n".join(f"old{i}" for i in range(20))
     after = "\n".join(f"new{i}" for i in range(20))
     renderer, out = make_renderer()
@@ -237,8 +294,12 @@ def test_edit_file_diff_and_long_diff_truncation():
     renderer.on_event(
         ToolCallFinished(
             call_id="c1",
-            name="edit_file",
-            arguments={"path": "a.txt", "old_text": before, "new_text": after},
+            name="Edit",
+            arguments={
+                "file_path": "a.txt",
+                "old_string": before,
+                "new_string": after,
+            },
             result=ToolResult.success(
                 {"path": "a.txt", "replaced": 1},
                 metadata={"diff": {"path": "a.txt", "before": before, "after": after}},
@@ -254,14 +315,18 @@ def test_edit_file_diff_and_long_diff_truncation():
     assert "    … +28 lines\n" in text
 
 
-def test_edit_file_diff_falls_back_to_arguments_without_metadata():
+def test_edit_diff_falls_back_to_arguments_without_metadata():
     renderer, out = make_renderer()
     renderer.start_turn()
     renderer.on_event(
         ToolCallFinished(
             call_id="c1",
-            name="edit_file",
-            arguments={"path": "a.txt", "old_text": "old", "new_text": "new"},
+            name="Edit",
+            arguments={
+                "file_path": "a.txt",
+                "old_string": "old",
+                "new_string": "new",
+            },
             result=ToolResult.success({"path": "a.txt", "replaced": 1}),
             approval="approved",
             duration_seconds=0.01,
@@ -292,8 +357,8 @@ def test_truncated_result_summary_has_marker():
 def test_color_enabled_adds_ansi_and_color_disabled_removes_it():
     event = ToolCallFinished(
         call_id="c1",
-        name="write_file",
-        arguments={"path": "a.txt", "content": "new"},
+        name="Write",
+        arguments={"file_path": "a.txt", "content": "new"},
         result=ToolResult.success(
             {"path": "a.txt", "bytes": 3},
             metadata={"diff": {"path": "a.txt", "before": "old", "after": "new"}},
@@ -303,13 +368,13 @@ def test_color_enabled_adds_ansi_and_color_disabled_removes_it():
     )
     colored, out_color = make_renderer(color=True)
     colored.start_turn()
-    colored.on_event(ToolCallStarted("c1", "write_file", {"path": "a.txt"}, True))
+    colored.on_event(ToolCallStarted("c1", "Write", {"file_path": "a.txt"}, True))
     colored.on_event(event)
     assert "\x1b[" in out_color.getvalue()
 
     plain, out_plain = make_renderer(color=False)
     plain.start_turn()
-    plain.on_event(ToolCallStarted("c1", "write_file", {"path": "a.txt"}, True))
+    plain.on_event(ToolCallStarted("c1", "Write", {"file_path": "a.txt"}, True))
     plain.on_event(event)
     assert "\x1b[" not in out_plain.getvalue()
 
@@ -336,8 +401,8 @@ def test_history_replay_renders_markdown_and_read_only_tool_blocks():
                     "id": "c1",
                     "type": "function",
                     "function": {
-                        "name": "read_file",
-                        "arguments": json.dumps({"path": "a.txt"}),
+                        "name": "Read",
+                        "arguments": json.dumps({"file_path": "/w/a.txt"}),
                     },
                 }
             ],
@@ -347,16 +412,14 @@ def test_history_replay_renders_markdown_and_read_only_tool_blocks():
             "tool_call_id": "c1",
             "content": json.dumps(
                 {
+                    "file_path": "/w/a.txt",
                     "path": "a.txt",
+                    "content": "1\thi\n2\tthere",
                     "start_line": 1,
                     "end_line": 2,
+                    "num_lines": 2,
                     "total_lines": 2,
                     "has_more": False,
-                    "content": "hi\nthere",
-                    "lines": [
-                        {"line": 1, "text": "hi"},
-                        {"line": 2, "text": "there"},
-                    ],
                 }
             ),
         },
@@ -367,7 +430,7 @@ def test_history_replay_renders_markdown_and_read_only_tool_blocks():
 
     text = out.getvalue()
     assert "❯ 读取 a.txt\n" in text
-    assert '● read_file(path="a.txt")\n' in text
+    assert '● Read(file_path="/w/a.txt")\n' in text
     assert "  ⎿ 已读取 a.txt（第 1-2 行，共 2 行）\n" in text
     assert "● 内容如下：" in text
     assert "**" not in text
@@ -388,12 +451,12 @@ def test_history_replay_uses_diff_fallback_and_omits_fabricated_timing():
                     "id": "c1",
                     "type": "function",
                     "function": {
-                        "name": "edit_file",
+                        "name": "Edit",
                         "arguments": json.dumps(
                             {
-                                "path": "a.txt",
-                                "old_text": "old",
-                                "new_text": "new",
+                                "file_path": "a.txt",
+                                "old_string": "old",
+                                "new_string": "new",
                             }
                         ),
                     },
@@ -403,7 +466,14 @@ def test_history_replay_uses_diff_fallback_and_omits_fabricated_timing():
         {
             "role": "tool",
             "tool_call_id": "c1",
-            "content": json.dumps({"path": "a.txt", "replaced": 1}),
+            "content": json.dumps(
+                {
+                    "file_path": "a.txt",
+                    "path": "a.txt",
+                    "replaced": 1,
+                    "replace_all": False,
+                }
+            ),
         },
         {"role": "assistant", "content": "已修改。"},
     ]
@@ -411,7 +481,10 @@ def test_history_replay_uses_diff_fallback_and_omits_fabricated_timing():
     renderer.render_history(messages, prompt="❯ ")
 
     text = out.getvalue()
-    assert '● edit_file(path="a.txt", old_text="old", new_text="new")\n' in text
+    assert (
+        '● Edit(file_path="a.txt", old_string="old", new_string="new")\n'
+        in text
+    )
     assert "  ⎿ 已修改 a.txt (+1 -1)\n" in text
     assert "    - old\n" in text
     assert "    + new\n" in text
@@ -430,9 +503,9 @@ def test_history_replay_parses_failure_and_truncation():
                     "id": "c1",
                     "type": "function",
                     "function": {
-                        "name": "write_file",
+                        "name": "Write",
                         "arguments": json.dumps(
-                            {"path": "a.txt", "content": "x"}
+                            {"file_path": "a.txt", "content": "x"}
                         ),
                     },
                 },
@@ -440,8 +513,8 @@ def test_history_replay_parses_failure_and_truncation():
                     "id": "c2",
                     "type": "function",
                     "function": {
-                        "name": "read_file",
-                        "arguments": json.dumps({"path": "b.txt"}),
+                        "name": "Read",
+                        "arguments": json.dumps({"file_path": "/w/b.txt"}),
                     },
                 },
             ],
@@ -454,7 +527,18 @@ def test_history_replay_parses_failure_and_truncation():
         {
             "role": "tool",
             "tool_call_id": "c2",
-            "content": json.dumps({"path": "b.txt", "start_line": 1, "end_line": 1, "total_lines": 1, "has_more": False, "content": "x", "lines": [{"line": 1, "text": "x"}]})
+            "content": json.dumps(
+                {
+                    "file_path": "/w/b.txt",
+                    "path": "b.txt",
+                    "content": "1\tx",
+                    "start_line": 1,
+                    "end_line": 1,
+                    "num_lines": 1,
+                    "total_lines": 1,
+                    "has_more": False,
+                }
+            )
             + "\n...[已截断]",
         },
         {"role": "assistant", "content": "结束"},
@@ -933,3 +1017,44 @@ def test_turn_status_verb_cycles_per_turn():
     text = out.getvalue()
     assert re.search(r"✻ Sautéed for .* · done .*", text)
     assert re.search(r"✻ Baked for .* · done .*", text)
+
+
+def test_history_replay_write_without_metadata_uses_written_action():
+    messages = [
+        {"role": "user", "content": "写文件"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "type": "function",
+                    "function": {
+                        "name": "Write",
+                        "arguments": json.dumps(
+                            {"file_path": "a.txt", "content": "new"}
+                        ),
+                    },
+                }
+            ],
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "c1",
+            "content": json.dumps(
+                {
+                    "file_path": "a.txt",
+                    "path": "a.txt",
+                    "type": "create",
+                    "bytes": 3,
+                }
+            ),
+        },
+        {"role": "assistant", "content": "完成"},
+    ]
+    renderer, out = make_renderer()
+    renderer.render_history(messages, prompt="❯ ")
+    text = out.getvalue()
+    assert '● Write(file_path="a.txt", content="new")\n' in text
+    assert "  ⎿ 已写入 a.txt (+1 -0)\n" in text
+    assert "    + new\n" in text

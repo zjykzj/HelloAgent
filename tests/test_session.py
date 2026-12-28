@@ -22,7 +22,7 @@ def _user(content="hello"):
     return {"role": "user", "content": content}
 
 
-def _assistant_call(call_id="call_1", name="read_file", arguments="{}"):
+def _assistant_call(call_id="call_1", name="Read", arguments="{}"):
     return {
         "role": "assistant",
         "content": None,

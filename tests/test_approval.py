@@ -24,14 +24,14 @@ class ScriptedApprover:
 
 def test_build_request_summary_and_resolved_target(tmp_path):
     request = build_approval_request(
-        "write_file",
-        {"path": "notes/todo.md", "content": "x"},
+        "Write",
+        {"file_path": "notes/todo.md", "content": "x"},
         workspace_root=tmp_path,
     )
-    assert request.tool_name == "write_file"
+    assert request.tool_name == "Write"
     assert request.summary == "创建或覆盖文件"
     assert request.target_path == str((tmp_path / "notes" / "todo.md").resolve())
-    assert request.arguments == {"path": "notes/todo.md", "content": "x"}
+    assert request.arguments == {"file_path": "notes/todo.md", "content": "x"}
     assert request.command == ""
 
 
@@ -94,7 +94,7 @@ def test_request_approval_forwards_untruncated_bash_command():
 
 def test_build_request_edit_summary_and_other_fallback(tmp_path):
     edit = build_approval_request(
-        "edit_file", {"path": "a.txt", "old_text": "a", "new_text": "b"}
+        "Edit", {"file_path": "a.txt", "old_string": "a", "new_string": "b"}
     )
     assert edit.summary == "替换文件中的文本"
     assert edit.target_path == "a.txt"
@@ -105,24 +105,24 @@ def test_build_request_edit_summary_and_other_fallback(tmp_path):
 
 
 def test_build_request_copies_arguments():
-    arguments = {"path": "a.txt", "content": "x"}
-    request = build_approval_request("write_file", arguments)
+    arguments = {"file_path": "a.txt", "content": "x"}
+    request = build_approval_request("Write", arguments)
     assert request.arguments is not arguments
 
 
 def test_build_request_preview_for_write_and_edit():
     write = build_approval_request(
-        "write_file", {"path": "a.txt", "content": "hello"}
+        "Write", {"file_path": "a.txt", "content": "hello"}
     )
     assert write.preview == "内容: hello"
 
     empty = build_approval_request(
-        "write_file", {"path": "a.txt", "content": ""}
+        "Write", {"file_path": "a.txt", "content": ""}
     )
     assert empty.preview == "内容: （空）"
 
     edit = build_approval_request(
-        "edit_file", {"path": "a.txt", "old_text": "old", "new_text": "new"}
+        "Edit", {"file_path": "a.txt", "old_string": "old", "new_string": "new"}
     )
     assert edit.preview == "替换前: old\n替换后: new"
 
@@ -133,13 +133,13 @@ def test_build_request_preview_for_write_and_edit():
 def test_build_request_preview_truncates_long_values():
     long_text = "x" * 200
     request = build_approval_request(
-        "write_file", {"path": "a.txt", "content": long_text}
+        "Write", {"file_path": "a.txt", "content": long_text}
     )
     assert request.preview == "内容: " + "x" * 160 + "…"
 
     edit = build_approval_request(
-        "edit_file",
-        {"path": "a.txt", "old_text": long_text, "new_text": ""},
+        "Edit",
+        {"file_path": "a.txt", "old_string": long_text, "new_string": ""},
     )
     assert edit.preview == "替换前: " + "x" * 160 + "…\n替换后: （空）"
 
@@ -149,7 +149,7 @@ def test_deny_feedback_is_preserved():
         [ApprovalDecision.deny("用户拒绝执行", feedback="请改用其他文件")]
     )
     decision = request_approval(
-        "edit_file", {"path": "a.txt"}, approver=approver
+        "Edit", {"file_path": "a.txt"}, approver=approver
     )
     assert decision.allowed is False
     assert decision.reason == "用户拒绝执行"
@@ -157,7 +157,7 @@ def test_deny_feedback_is_preserved():
 
 
 def test_no_approver_defaults_to_deny():
-    decision = request_approval("write_file", {"path": "a.txt"}, approver=None)
+    decision = request_approval("Write", {"file_path": "a.txt"}, approver=None)
     assert decision.allowed is False
     assert decision.reason == "未提供确认器"
 
@@ -165,22 +165,22 @@ def test_no_approver_defaults_to_deny():
 def test_allow_decision_and_request_received(tmp_path):
     approver = ScriptedApprover([ApprovalDecision.allow()])
     decision = request_approval(
-        "write_file",
-        {"path": "a.txt", "content": "hi"},
+        "Write",
+        {"file_path": "a.txt", "content": "hi"},
         approver=approver,
         workspace_root=tmp_path,
     )
     assert decision.allowed is True
     assert len(approver.requests) == 1
     request = approver.requests[0]
-    assert request.tool_name == "write_file"
+    assert request.tool_name == "Write"
     assert request.target_path == str((tmp_path / "a.txt").resolve())
 
 
 def test_deny_decision_preserves_reason():
     approver = ScriptedApprover([ApprovalDecision.deny("用户拒绝执行")])
     decision = request_approval(
-        "edit_file", {"path": "a.txt"}, approver=approver
+        "Edit", {"file_path": "a.txt"}, approver=approver
     )
     assert decision.allowed is False
     assert decision.reason == "用户拒绝执行"
@@ -197,7 +197,7 @@ def test_deny_decision_preserves_reason():
 def test_approver_exception_defaults_to_deny(raised, reason):
     approver = ScriptedApprover([raised])
     decision = request_approval(
-        "write_file", {"path": "a.txt"}, approver=approver
+        "Write", {"file_path": "a.txt"}, approver=approver
     )
     assert decision.allowed is False
     assert decision.reason == reason
@@ -206,7 +206,7 @@ def test_approver_exception_defaults_to_deny(raised, reason):
 def test_invalid_approver_result_defaults_to_deny():
     approver = ScriptedApprover([True])
     decision = request_approval(
-        "write_file", {"path": "a.txt"}, approver=approver
+        "Write", {"file_path": "a.txt"}, approver=approver
     )
     assert decision.allowed is False
     assert decision.reason == "确认结果无效"
@@ -215,7 +215,7 @@ def test_invalid_approver_result_defaults_to_deny():
 def test_non_boolean_allowed_defaults_to_deny():
     approver = ScriptedApprover([ApprovalDecision(allowed=1)])  # type: ignore[arg-type]
     decision = request_approval(
-        "write_file", {"path": "a.txt"}, approver=approver
+        "Write", {"file_path": "a.txt"}, approver=approver
     )
     assert decision.allowed is False
 
@@ -225,10 +225,10 @@ def test_each_call_is_confirmed_independently():
         [ApprovalDecision.allow(), ApprovalDecision.deny("n")]
     )
     first = request_approval(
-        "write_file", {"path": "a.txt"}, approver=approver
+        "Write", {"file_path": "a.txt"}, approver=approver
     )
     second = request_approval(
-        "write_file", {"path": "b.txt"}, approver=approver
+        "Write", {"file_path": "b.txt"}, approver=approver
     )
     assert first.allowed is True
     assert second.allowed is False

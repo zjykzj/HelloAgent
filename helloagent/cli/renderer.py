@@ -640,7 +640,7 @@ def _format_tool_result_data(
         elif not isinstance(after, str):
             after = str(after)
         added, removed, diff_lines = _build_diff(before, after)
-        if name == "write_file":
+        if name == "Write":
             if historical and result.metadata is None:
                 action = "已写入"
             else:
@@ -679,7 +679,7 @@ def _format_tool_result_data(
 
     summary, details = _summarize_success(name, result.data)
     if result.truncated:
-        summary += "（结果已截断）"
+        summary = _append_truncated(summary)
     lines = [f"{TOOL_RESULT_PREFIX}{summary}{duration_suffix}"]
     for detail in details[:RESULT_MAX_LINES]:
         lines.append(f"{DETAIL_PREFIX}{detail}")
@@ -745,7 +745,7 @@ def _diff_info(
     arguments: object,
     result: ToolResult,
 ) -> dict | None:
-    if name not in {"write_file", "edit_file"}:
+    if name not in {"Write", "Edit"}:
         return None
     metadata = result.metadata
     if isinstance(metadata, dict):
@@ -753,20 +753,23 @@ def _diff_info(
         if isinstance(diff, dict):
             return diff
     args = arguments if isinstance(arguments, dict) else {}
-    if name == "edit_file":
-        old_text = args.get("old_text")
-        new_text = args.get("new_text")
-        if isinstance(old_text, str) and isinstance(new_text, str):
+    path = args.get("file_path")
+    if not isinstance(path, str) or not path:
+        path = args.get("path", "")
+    if name == "Edit":
+        old_string = args.get("old_string")
+        new_string = args.get("new_string")
+        if isinstance(old_string, str) and isinstance(new_string, str):
             return {
-                "path": args.get("path", ""),
-                "before": old_text,
-                "after": new_text,
+                "path": path,
+                "before": old_string,
+                "after": new_string,
             }
         return None
     content = args.get("content")
     if isinstance(content, str):
         return {
-            "path": args.get("path", ""),
+            "path": path,
             "before": None,
             "after": content,
         }
@@ -820,42 +823,56 @@ def _build_diff(
     return added, removed, lines
 
 
+def _append_truncated(summary: str) -> str:
+    if summary.endswith("（结果已截断）"):
+        return summary
+    return summary + "（结果已截断）"
+
+
 def _summarize_success(name: str, data: object) -> tuple[str, list[str]]:
-    if name == "read_file" and isinstance(data, dict):
+    if name == "Read" and isinstance(data, dict):
         path = data.get("path", "")
         total = data.get("total_lines")
         start = data.get("start_line")
         end = data.get("end_line")
-        if total == 0 and start == 1 and end == 0:
-            return f"已读取 {path}（空文件）", []
         summary = (
             f"已读取 {path}（第 {start}-{end} 行，共 {total} 行）"
         )
         if data.get("has_more"):
             summary += "，还有更多"
         return summary, []
-    if name == "search_text" and isinstance(data, dict):
-        matches = data.get("matches")
-        if isinstance(matches, list):
-            summary = f"找到 {len(matches)} 处匹配"
-            if data.get("has_more"):
-                summary += "，还有更多"
-            details = [
-                f"{item.get('path', '')}:{item.get('line', '')}: "
-                f"{item.get('text', '')}"
-                for item in matches
-                if isinstance(item, dict)
-            ]
-            return summary, details
-    if name == "list_files" and isinstance(data, dict):
-        entries = data.get("entries")
-        if isinstance(entries, list):
-            details = [
-                str(item.get("path") or item.get("name") or "")
-                for item in entries
-                if isinstance(item, dict)
-            ]
-            return f"共 {len(entries)} 项", details
+    if name == "Grep" and isinstance(data, dict):
+        mode = data.get("mode")
+        if mode == "content":
+            summary = f"找到 {data.get('num_matches', 0)} 处匹配"
+            content = data.get("content")
+            details = (
+                content.splitlines()
+                if isinstance(content, str) and content
+                else []
+            )
+        else:
+            summary = f"匹配 {data.get('num_files', 0)} 个文件"
+            content = data.get("content")
+            if isinstance(content, str) and content:
+                details = content.splitlines()
+            else:
+                filenames = data.get("filenames")
+                details = (
+                    [str(item) for item in filenames]
+                    if isinstance(filenames, list)
+                    else []
+                )
+        if data.get("truncated"):
+            summary = _append_truncated(summary)
+        return summary, details
+    if name == "Glob" and isinstance(data, dict):
+        filenames = data.get("filenames")
+        if isinstance(filenames, list):
+            summary = f"共 {len(filenames)} 个文件"
+            if data.get("truncated"):
+                summary = _append_truncated(summary)
+            return summary, [str(item) for item in filenames]
     return _compact_data(data), []
 
 

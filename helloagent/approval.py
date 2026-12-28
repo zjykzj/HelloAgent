@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 _TOOL_SUMMARIES = {
-    "write_file": "创建或覆盖文件",
-    "edit_file": "替换文件中的文本",
+    "Write": "创建或覆盖文件",
+    "Edit": "替换文件中的文本",
 }
 PREVIEW_MAX_CHARS = 160
 
@@ -32,18 +32,18 @@ def _preview_text(value: str) -> str:
 
 
 def _build_preview(tool_name: str, arguments: dict[str, Any]) -> str:
-    if tool_name == "write_file":
+    if tool_name == "Write":
         content = arguments.get("content")
         if isinstance(content, str):
             return f"内容: {_preview_text(content)}"
         return ""
-    if tool_name == "edit_file":
-        old_text = arguments.get("old_text")
-        new_text = arguments.get("new_text")
-        if isinstance(old_text, str) and isinstance(new_text, str):
+    if tool_name == "Edit":
+        old_string = arguments.get("old_string")
+        new_string = arguments.get("new_string")
+        if isinstance(old_string, str) and isinstance(new_string, str):
             return (
-                f"替换前: {_preview_text(old_text)}\n"
-                f"替换后: {_preview_text(new_text)}"
+                f"替换前: {_preview_text(old_string)}\n"
+                f"替换后: {_preview_text(new_string)}"
             )
         return ""
     return ""
@@ -105,13 +105,16 @@ def build_approval_request(
             command=command,
         )
 
-    raw_path = arguments_copy.get("path")
+    raw_path = arguments_copy.get("file_path")
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        raw_path = arguments_copy.get("path")
     target_path = ""
     if isinstance(raw_path, str) and raw_path.strip():
-        if workspace_root is not None:
-            candidate = Path(raw_path)
-            if not candidate.is_absolute():
-                candidate = Path(workspace_root) / candidate
+        candidate = Path(raw_path)
+        if candidate.is_absolute():
+            target_path = raw_path
+        elif workspace_root is not None:
+            candidate = Path(workspace_root) / candidate
             try:
                 target_path = str(candidate.resolve(strict=False))
             except (OSError, RuntimeError, ValueError):

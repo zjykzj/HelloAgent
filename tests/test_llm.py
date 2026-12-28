@@ -323,7 +323,7 @@ def test_stream_streams_text_and_assembles_tool_fragments(monkeypatch):
 
 def test_stream_tool_argument_fragments_and_invalid_json(monkeypatch):
     chunks = [
-        _chunk(tool_calls=[_delta_call(2, "c2", "edit_file", '{"old":')]),
+        _chunk(tool_calls=[_delta_call(2, "c2", "Edit", '{"old":')]),
         _chunk(tool_calls=[_delta_call(2, None, None, ' "a"}')]),
         _chunk(tool_calls=[_delta_call(0, None, "count_words", "{bad")]),
     ]

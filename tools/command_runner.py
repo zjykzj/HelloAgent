@@ -16,6 +16,7 @@ from typing import Mapping
 DEFAULT_COMMAND_TIMEOUT_MS = 120000
 MAX_COMMAND_TIMEOUT_MS = 600000
 DEFAULT_MAX_OUTPUT_CHARS = 30000
+MAX_OUTPUT_CHARS_ENV_CAP = 150000
 CWD_RESET_TEMPLATE = "Shell cwd was reset to {workspace_root}"
 
 _GRACE_SECONDS = 0.5
@@ -68,38 +69,75 @@ class CommandRunner:
         *,
         env: Mapping[str, str] | None = None,
         shell: str | None = None,
-        default_timeout_ms: int = DEFAULT_COMMAND_TIMEOUT_MS,
-        max_timeout_ms: int = MAX_COMMAND_TIMEOUT_MS,
-        max_output_chars: int = DEFAULT_MAX_OUTPUT_CHARS,
+        default_timeout_ms: int | float | None = None,
+        max_timeout_ms: int | float | None = None,
+        max_output_chars: int | None = None,
     ) -> None:
+        resolved_env = dict(os.environ if env is None else env)
+        if default_timeout_ms is None:
+            env_default = _env_positive_int(
+                resolved_env, "BASH_DEFAULT_TIMEOUT_MS"
+            )
+            resolved_default = (
+                env_default
+                if env_default is not None
+                else DEFAULT_COMMAND_TIMEOUT_MS
+            )
+        else:
+            resolved_default = default_timeout_ms
+        if max_timeout_ms is None:
+            env_max = _env_positive_int(
+                resolved_env, "BASH_MAX_TIMEOUT_MS"
+            )
+            if env_max is not None:
+                resolved_max = max(env_max, resolved_default)
+            else:
+                resolved_max = max(
+                    MAX_COMMAND_TIMEOUT_MS, resolved_default
+                )
+        else:
+            resolved_max = max_timeout_ms
+        if max_output_chars is None:
+            env_output = _env_positive_int(
+                resolved_env, "BASH_MAX_OUTPUT_LENGTH"
+            )
+            if env_output is not None:
+                resolved_output = min(
+                    env_output, MAX_OUTPUT_CHARS_ENV_CAP
+                )
+            else:
+                resolved_output = DEFAULT_MAX_OUTPUT_CHARS
+        else:
+            resolved_output = max_output_chars
+
         if (
-            isinstance(default_timeout_ms, bool)
-            or not isinstance(default_timeout_ms, (int, float))
-            or not math.isfinite(default_timeout_ms)
-            or default_timeout_ms <= 0
+            isinstance(resolved_default, bool)
+            or not isinstance(resolved_default, (int, float))
+            or not math.isfinite(resolved_default)
+            or resolved_default <= 0
         ):
             raise ValueError("default_timeout_ms 必须是正数")
         if (
-            isinstance(max_timeout_ms, bool)
-            or not isinstance(max_timeout_ms, (int, float))
-            or not math.isfinite(max_timeout_ms)
-            or max_timeout_ms <= 0
+            isinstance(resolved_max, bool)
+            or not isinstance(resolved_max, (int, float))
+            or not math.isfinite(resolved_max)
+            or resolved_max <= 0
         ):
             raise ValueError("max_timeout_ms 必须是正数")
         if (
-            isinstance(max_output_chars, bool)
-            or not isinstance(max_output_chars, int)
-            or max_output_chars <= 0
+            isinstance(resolved_output, bool)
+            or not isinstance(resolved_output, int)
+            or resolved_output <= 0
         ):
             raise ValueError("max_output_chars 必须是正整数")
 
         self._workspace_root = Path(workspace_root).expanduser().resolve()
         self._cwd = self._workspace_root
-        self._env = dict(os.environ if env is None else env)
+        self._env = resolved_env
         self._shell = _resolve_shell(shell, self._env)
-        self._default_timeout_ms = default_timeout_ms
-        self._max_timeout_ms = max_timeout_ms
-        self._max_output_chars = max_output_chars
+        self._default_timeout_ms = resolved_default
+        self._max_timeout_ms = resolved_max
+        self._max_output_chars = resolved_output
 
     @property
     def cwd(self) -> Path:
@@ -295,6 +333,22 @@ def interpret_exit_code(command: str, exit_code: int) -> str | None:
             return _GIT_EXIT_ONE.get(token)
         return None
     return _SPECIAL_EXIT_ONE.get(base)
+
+
+def _env_positive_int(env: Mapping[str, str], name: str) -> int | None:
+    value = env.get(name)
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        parsed = int(text)
+    except ValueError:
+        return None
+    if parsed <= 0:
+        return None
+    return parsed
 
 
 def _resolve_shell(shell: str | None, env: Mapping[str, str]) -> str:

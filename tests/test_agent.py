@@ -117,8 +117,11 @@ class TestBasics:
         prompt = build_system_prompt(workspace_root=tmp_path)
         assert str(tmp_path) in prompt
         assert "count_words" in prompt
-        assert "read_file" in prompt
-        assert "write_file" in prompt
+        assert "Glob" in prompt
+        assert "Grep" in prompt
+        assert "Read" in prompt
+        assert "Write" in prompt
+        assert "Edit" in prompt
         assert "Bash" in prompt
         assert "description" in prompt
         assert "timeout" in prompt
@@ -127,7 +130,8 @@ class TestBasics:
         assert "工作目录" in prompt
         assert "<bash-input>" in prompt
         assert "不执行系统命令" not in prompt
-        assert "Read" not in prompt and "Glob" not in prompt and "Grep" not in prompt
+        assert "list_files" not in prompt
+        assert "read_file" not in prompt
 
         agent = Agent(ScriptedLLM([]), workspace_root=tmp_path)
         assert str(tmp_path) in agent.history()[0]["content"]
@@ -336,7 +340,9 @@ class TestApproval:
         (workspace / "doc.txt").write_text("hello", encoding="utf-8")
         llm = ScriptedLLM(
             [
-                tool_reply([("read_file", {"path": "doc.txt"})]),
+                tool_reply(
+                    [("Read", {"file_path": str(workspace / "doc.txt")})]
+                ),
                 final_reply("读到了"),
             ]
         )
@@ -349,7 +355,7 @@ class TestApproval:
         response = agent.chat("读取文件")
 
         assert response.steps[0].result.ok
-        assert response.steps[0].result.data["content"] == "hello"
+        assert response.steps[0].result.data["content"] == "1\thello"
         assert response.steps[0].approval == "not_required"
 
     def test_write_tool_approved_executes_and_records_request(self, workspace):
@@ -359,8 +365,11 @@ class TestApproval:
                 tool_reply(
                     [
                         (
-                            "write_file",
-                            {"path": "notes/todo.md", "content": "待办"},
+                            "Write",
+                            {
+                                "file_path": str(workspace / "notes" / "todo.md"),
+                                "content": "待办",
+                            },
                         )
                     ]
                 ),
@@ -379,11 +388,13 @@ class TestApproval:
         assert step.approval == "approved"
         assert len(approver.requests) == 1
         request = approver.requests[0]
-        assert request.tool_name == "write_file"
+        assert request.tool_name == "Write"
         assert request.target_path == str(
-            (workspace / "notes" / "todo.md").resolve()
+            workspace / "notes" / "todo.md"
         )
-        assert request.arguments["path"] == "notes/todo.md"
+        assert request.arguments["file_path"] == str(
+            workspace / "notes" / "todo.md"
+        )
 
     def test_write_tool_denied_returns_failed_result_and_continues(self, workspace):
         approver = ScriptedApprover([ApprovalDecision.deny("用户拒绝执行")])
@@ -392,8 +403,11 @@ class TestApproval:
                 tool_reply(
                     [
                         (
-                            "write_file",
-                            {"path": "notes/todo.md", "content": "待办"},
+                            "Write",
+                            {
+                                "file_path": str(workspace / "notes" / "todo.md"),
+                                "content": "待办",
+                            },
                         )
                     ]
                 ),
@@ -425,8 +439,11 @@ class TestApproval:
                 tool_reply(
                     [
                         (
-                            "write_file",
-                            {"path": "notes/todo.md", "content": "待办"},
+                            "Write",
+                            {
+                                "file_path": str(workspace / "notes" / "todo.md"),
+                                "content": "待办",
+                            },
                         )
                     ]
                 ),
@@ -450,7 +467,15 @@ class TestApproval:
         llm = ScriptedLLM(
             [
                 tool_reply(
-                    [("write_file", {"path": "a.txt", "content": "x"})]
+                    [
+                        (
+                            "Write",
+                            {
+                                "file_path": str(workspace / "a.txt"),
+                                "content": "x",
+                            },
+                        )
+                    ]
                 ),
                 final_reply("未写入"),
             ]
@@ -468,7 +493,15 @@ class TestApproval:
         llm = ScriptedLLM(
             [
                 tool_reply(
-                    [("write_file", {"path": "a.txt", "content": "x"})]
+                    [
+                        (
+                            "Write",
+                            {
+                                "file_path": str(workspace / "a.txt"),
+                                "content": "x",
+                            },
+                        )
+                    ]
                 ),
                 final_reply("未写入"),
             ]
@@ -489,7 +522,15 @@ class TestApproval:
         llm = ScriptedLLM(
             [
                 tool_reply(
-                    [("write_file", {"path": "../escaped.txt", "content": "x"})]
+                    [
+                        (
+                            "Write",
+                            {
+                                "file_path": str(workspace.parent / "escaped.txt"),
+                                "content": "x",
+                            },
+                        )
+                    ]
                 ),
                 final_reply("被路径边界拒绝"),
             ]
@@ -512,8 +553,14 @@ class TestApproval:
             [
                 tool_reply(
                     [
-                        ("write_file", {"path": "a.txt", "content": "a"}),
-                        ("write_file", {"path": "b.txt", "content": "b"}),
+                        (
+                            "Write",
+                            {"file_path": str(workspace / "a.txt"), "content": "a"},
+                        ),
+                        (
+                            "Write",
+                            {"file_path": str(workspace / "b.txt"), "content": "b"},
+                        ),
                     ]
                 ),
                 final_reply("一个写入一个拒绝"),
@@ -541,13 +588,16 @@ class TestApproval:
             [
                 tool_reply(
                     [
-                        ("read_file", {"path": "todo.md"}),
                         (
-                            "edit_file",
+                            "Read",
+                            {"file_path": str(workspace / "todo.md")},
+                        ),
+                        (
+                            "Edit",
                             {
-                                "path": "todo.md",
-                                "old_text": "待办",
-                                "new_text": "已完成",
+                                "file_path": str(workspace / "todo.md"),
+                                "old_string": "待办",
+                                "new_string": "已完成",
                             },
                         ),
                     ]
@@ -1060,7 +1110,9 @@ class TestEventsAndStreaming:
         (workspace / "a.txt").write_text("hello", encoding="utf-8")
         llm = ScriptedLLM(
             [
-                tool_reply([("read_file", {"path": "a.txt"})]),
+                tool_reply(
+                    [("Read", {"file_path": str(workspace / "a.txt")})]
+                ),
                 final_reply("读取完成"),
             ]
         )
@@ -1079,14 +1131,18 @@ class TestEventsAndStreaming:
             ModelRequestFinished,
         ]
         tool_start = events[2]
-        assert tool_start.name == "read_file"
-        assert tool_start.arguments == {"path": "a.txt"}
+        assert tool_start.name == "Read"
+        assert tool_start.arguments == {
+            "file_path": str(workspace / "a.txt")
+        }
         assert tool_start.requires_approval is False
         tool_end = events[3]
-        assert tool_end.name == "read_file"
-        assert tool_end.arguments == {"path": "a.txt"}
+        assert tool_end.name == "Read"
+        assert tool_end.arguments == {
+            "file_path": str(workspace / "a.txt")
+        }
         assert tool_end.result.ok is True
-        assert tool_end.result.data["content"] == "hello"
+        assert tool_end.result.data["content"] == "1\thello"
         assert tool_end.approval == "not_required"
         assert tool_end.duration_seconds >= 0
         assert events[1].has_tool_calls is True
@@ -1103,7 +1159,15 @@ class TestEventsAndStreaming:
         llm = ScriptedLLM(
             [
                 tool_reply(
-                    [("write_file", {"path": "new.txt", "content": "x"})]
+                    [
+                        (
+                            "Write",
+                            {
+                                "file_path": str(workspace / "new.txt"),
+                                "content": "x",
+                            },
+                        )
+                    ]
                 ),
                 final_reply("已取消写入"),
             ]
@@ -1141,7 +1205,15 @@ class TestEventsAndStreaming:
         llm = ScriptedLLM(
             [
                 tool_reply(
-                    [("write_file", {"path": "new.txt", "content": "x"})]
+                    [
+                        (
+                            "Write",
+                            {
+                                "file_path": str(workspace / "new.txt"),
+                                "content": "x",
+                            },
+                        )
+                    ]
                 ),
                 final_reply("完成"),
             ]

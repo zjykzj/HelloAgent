@@ -258,3 +258,24 @@ def test_command_start_failure_returns_tool_failure(tmp_path):
 
     assert not result.ok
     assert result.error.startswith("命令启动失败:")
+
+
+def test_register_uses_environment_timeout_and_output_overrides(tmp_path):
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "BASH_DEFAULT_TIMEOUT_MS": "1000",
+        "BASH_MAX_TIMEOUT_MS": "2000",
+        "BASH_MAX_OUTPUT_LENGTH": "50",
+    }
+    register(tmp_path, env=env)
+
+    result = call(
+        "Bash",
+        {"command": "seq 1 100", "timeout": 999999},
+    )
+
+    assert result.ok
+    assert len(result.data) <= 50
+    assert result.metadata["bash"]["truncated"] is True
+    assert result.metadata["bash"]["timeout_ms"] == 2000
+    assert result.metadata["bash"]["timeout_clamped"] is True

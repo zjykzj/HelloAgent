@@ -14,6 +14,7 @@ from tools.command_runner import (
     DEFAULT_COMMAND_TIMEOUT_MS,
     DEFAULT_MAX_OUTPUT_CHARS,
     MAX_COMMAND_TIMEOUT_MS,
+    MAX_OUTPUT_CHARS_ENV_CAP,
     CommandRunner,
     CommandStartError,
     interpret_exit_code,
@@ -352,3 +353,81 @@ def test_rejects_invalid_timeout_values(tmp_path):
     for value in (0, -1, True, False, float("nan"), float("inf")):
         with pytest.raises(ValueError):
             runner.run("echo hi", timeout_ms=value)
+
+
+def test_environment_overrides_for_timeouts_and_output_limit(tmp_path):
+    root = tmp_path / "ws"
+    root.mkdir()
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "BASH_DEFAULT_TIMEOUT_MS": "500",
+        "BASH_MAX_TIMEOUT_MS": "800",
+        "BASH_MAX_OUTPUT_LENGTH": "120",
+    }
+    runner = CommandRunner(root, env=env)
+
+    assert runner.max_output_chars == 120
+    clamped = runner.run("echo hi", timeout_ms=5000)
+    assert clamped.exit_code == 0
+    assert clamped.timeout_ms == 800
+    assert clamped.timeout_clamped is True
+
+    default_used = runner.run("echo hi")
+    assert default_used.timeout_ms == 500
+    assert default_used.timeout_clamped is False
+
+
+def test_invalid_environment_overrides_fall_back_and_output_cap_applies(
+    tmp_path,
+):
+    root = tmp_path / "ws"
+    root.mkdir()
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "BASH_DEFAULT_TIMEOUT_MS": "invalid",
+        "BASH_MAX_TIMEOUT_MS": "0",
+        "BASH_MAX_OUTPUT_LENGTH": "999999",
+    }
+    runner = CommandRunner(root, env=env)
+
+    assert runner.max_output_chars == MAX_OUTPUT_CHARS_ENV_CAP
+    result = runner.run("true", timeout_ms=10**9)
+    assert result.timeout_ms == MAX_COMMAND_TIMEOUT_MS
+    assert result.timeout_clamped is True
+
+
+def test_explicit_command_policy_overrides_environment(tmp_path):
+    root = tmp_path / "ws"
+    root.mkdir()
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "BASH_DEFAULT_TIMEOUT_MS": "500",
+        "BASH_MAX_TIMEOUT_MS": "800",
+        "BASH_MAX_OUTPUT_LENGTH": "120",
+    }
+    runner = CommandRunner(
+        root,
+        env=env,
+        default_timeout_ms=60,
+        max_timeout_ms=100,
+        max_output_chars=80,
+    )
+
+    assert runner.max_output_chars == 80
+    result = runner.run("echo hi", timeout_ms=500)
+    assert result.timeout_ms == 100
+    assert result.timeout_clamped is True
+
+
+def test_env_max_timeout_not_below_default(tmp_path):
+    root = tmp_path / "ws"
+    root.mkdir()
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "BASH_DEFAULT_TIMEOUT_MS": "900",
+        "BASH_MAX_TIMEOUT_MS": "300",
+    }
+    runner = CommandRunner(root, env=env)
+    result = runner.run("echo hi")
+    assert result.timeout_ms == 900
+    assert result.timeout_clamped is False

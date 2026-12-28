@@ -8,13 +8,20 @@ class WorkspacePathError(ValueError):
     """路径参数非法、无法解析或超出工作区。"""
 
 
-def resolve_workspace_path(workspace_root: Path, requested_path: object) -> Path:
+def resolve_workspace_path(
+    workspace_root: Path,
+    requested_path: object,
+    *,
+    require_absolute: bool = False,
+) -> Path:
     """解析路径并确保最终真实路径位于工作区根目录内。"""
     if not isinstance(requested_path, str) or not requested_path.strip():
         raise WorkspacePathError("参数错误: path 必须是非空字符串")
 
     root = Path(workspace_root).resolve()
     candidate = Path(requested_path)
+    if require_absolute and not candidate.is_absolute():
+        raise WorkspacePathError("参数错误: file_path 必须是绝对路径")
     if not candidate.is_absolute():
         candidate = root / candidate
 

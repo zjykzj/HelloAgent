@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Claude Code-aligned file tools**: built-in workspace tools are now `Glob`, `Grep`, `Read`, `Write`, and `Edit` with Claude Code input schemas, absolute `file_path` values, line-numbered `Read` output, `Grep` output modes/context/filters, `Edit` `replace_all`, and diff metadata for successful writes/edits.
+- **CLI alignment**: add `-v`/`--version`, show the version in `/status`, support `--resume <search>` session filtering by ID or preview, and accept `:q`, `:q!`, `:wq`, and `:wq!` as exit aliases.
+- **Bash environment overrides**: honor `BASH_DEFAULT_TIMEOUT_MS`, `BASH_MAX_TIMEOUT_MS`, and `BASH_MAX_OUTPUT_LENGTH` (capped at 150000 characters) when explicit execution policy values are not provided.
+
+### Changed
+
+- **File tool interactions**: existing files must be read with `Read` before `Write`/`Edit`; renderer summaries, approval previews, system prompt guidance, and history replay use the aligned tool names and parameter shapes.
+
 ## [4.0.0] - 2026-12-27
 
 ### Added
