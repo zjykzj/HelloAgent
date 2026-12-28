@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-28
+
 ### Added
 
 - **Claude Code-aligned file tools**: built-in workspace tools are now `Glob`, `Grep`, `Read`, `Write`, and `Edit` with Claude Code input schemas, absolute `file_path` values, line-numbered `Read` output, `Grep` output modes/context/filters, `Edit` `replace_all`, and diff metadata for successful writes/edits.
@@ -16,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **File tool interactions**: existing files must be read with `Read` before `Write`/`Edit`; renderer summaries, approval previews, system prompt guidance, and history replay use the aligned tool names and parameter shapes.
+- **v4.1.0 documentation**: update the usage guide, capability map, and README release status for the Claude Code alignment release.
 
 ### Fixed
 

@@ -1,2 +1,2 @@
 """HelloAgent：按《构建 Agent》主题 04 实现的可执行命令的工作区 Agent CLI。"""
-__version__ = "4.0.0"
+__version__ = "4.1.0"
