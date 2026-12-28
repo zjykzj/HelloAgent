@@ -8,6 +8,7 @@ import helloagent.cli.interactive as interactive
 from helloagent.cli.interactive import (
     InteractiveTranscript,
     LineEditorState,
+    RawLineEditor,
     build_prompt_frame,
 )
 from helloagent.cli.renderer import TerminalRenderer
@@ -192,3 +193,48 @@ def test_live_transcript_wait_status_clears_before_thought_and_blocks(
         r"\d{1,2}:\d{2} (?:AM|PM)\n\n$",
         redrawn,
     )
+
+
+def test_raw_line_editor_restores_terminal_mode_between_reads(monkeypatch):
+    import sys
+
+    calls = []
+
+    class FakeStdin:
+        def fileno(self):
+            return 77
+
+    monkeypatch.setattr(sys, "stdin", FakeStdin())
+    monkeypatch.setattr(
+        interactive.termios, "tcgetattr", lambda fd: ["saved", fd]
+    )
+    monkeypatch.setattr(
+        interactive.termios,
+        "tcsetattr",
+        lambda fd, when, attrs: calls.append(("restore", fd, when, attrs)),
+    )
+    monkeypatch.setattr(
+        interactive.tty,
+        "setcbreak",
+        lambda fd, *args: calls.append(("cbreak", fd)),
+    )
+    keys = iter([b"h", b"i", b"\r", b"a", b"\r"])
+    monkeypatch.setattr(interactive.os, "read", lambda fd, size: next(keys))
+
+    out = io.StringIO()
+    transcript = InteractiveTranscript(out, color=False)
+    editor = RawLineEditor(transcript, color=False)
+
+    assert editor.read_line() == ("prompt", "hi")
+    assert calls == [
+        ("cbreak", 77),
+        ("restore", 77, interactive.termios.TCSADRAIN, ["saved", 77]),
+    ]
+    calls.clear()
+    assert editor.read_line() == ("prompt", "a")
+    assert calls == [
+        ("cbreak", 77),
+        ("restore", 77, interactive.termios.TCSADRAIN, ["saved", 77]),
+    ]
+    editor.close()
+    assert len(calls) == 2

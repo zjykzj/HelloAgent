@@ -12,6 +12,7 @@ _ORDERED_RE = re.compile(r"^(\s*\d+\.)\s+(.*)$")
 _BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
 _INLINE_CODE_RE = re.compile(r"(`[^`]+`)")
 _SEPARATOR_CELL_RE = re.compile(r"^:?-{3,}:?$")
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 def _display_width(text: str) -> int:
@@ -150,8 +151,12 @@ class StreamingMarkdownRenderer:
         for row in all_rows:
             row.extend([""] * (columns - len(row)))
 
+        def visible_width(raw: str) -> int:
+            rendered = self._render_inline(raw)
+            return _display_width(_ANSI_RE.sub("", rendered))
+
         widths = [
-            max(_display_width(row[index]) for row in all_rows)
+            max(visible_width(row[index]) for row in all_rows)
             for index in range(columns)
         ]
 
@@ -162,7 +167,8 @@ class StreamingMarkdownRenderer:
                 styled = self._render_inline(raw)
                 if header_row:
                     styled = self._style(styled, BOLD)
-                styled += " " * (widths[index] - _display_width(raw))
+                width = _display_width(_ANSI_RE.sub("", styled))
+                styled += " " * max(0, widths[index] - width)
                 cells.append(styled)
             return "│ " + " │ ".join(cells) + " │\n"
 

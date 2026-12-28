@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **File tool interactions**: existing files must be read with `Read` before `Write`/`Edit`; renderer summaries, approval previews, system prompt guidance, and history replay use the aligned tool names and parameter shapes.
 
+### Fixed
+
+- **Markdown table alignment**: table column widths now use rendered visible text, keeping borders aligned when cells contain bold text, inline code, or ANSI styling.
+- **Interactive confirmation input**: the raw line editor now restores the terminal's normal mode while the agent runs, so confirmation answers echo correctly and subsequent tool output starts on a new line.
+
 ## [4.0.0] - 2026-12-27
 
 ### Added

@@ -38,6 +38,19 @@ def test_unclosed_code_block_is_flushed():
     assert "code\n" in output
 
 
+def _display_width(text: str) -> int:
+    import unicodedata
+
+    return sum(
+        0
+        if unicodedata.combining(char)
+        else 2
+        if unicodedata.east_asian_width(char) in {"W", "F"}
+        else 1
+        for char in text
+    )
+
+
 def test_table_rendering_aligns_display_width():
     output = render(
         "| 名称 | Value |\n"
@@ -92,3 +105,34 @@ def test_color_styles_added_only_when_enabled():
     assert "标题" in colored
     assert "粗体" in colored
     assert "code" in colored
+
+
+def test_table_alignment_ignores_inline_markup_in_cells():
+    output = render(
+        "| 项目 | 数量 |\n"
+        "| --- | --- |\n"
+        "| **合计** | **114** |\n"
+        "| `a` | 2 |\n"
+    )
+    lines = output.splitlines()
+    assert "**" not in output
+    assert "`" not in output
+    widths = {_display_width(line) for line in lines if line}
+    assert len(widths) == 1
+    assert lines[1] == "│ 项目 │ 数量 │"
+    assert lines[3] == "│ 合计 │ 114  │"
+    assert lines[4] == "│ a    │ 2    │"
+
+    colored = render(
+        "| 项目 | 数量 |\n"
+        "| --- | --- |\n"
+        "| **合计** | `114` |\n",
+        color=True,
+    )
+    import re
+
+    plain_lines = [
+        re.sub(r"\x1b\[[0-9;]*m", "", line)
+        for line in colored.splitlines()
+    ]
+    assert len({_display_width(line) for line in plain_lines if line}) == 1

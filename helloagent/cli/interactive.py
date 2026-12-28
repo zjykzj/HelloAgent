@@ -190,6 +190,7 @@ class RawLineEditor:
         self._drawn = False
         self._fd: int | None = None
         self._saved_attrs = None
+        self._cbreak_active = False
 
     def start(self) -> None:
         if self._saved_attrs is not None:
@@ -198,12 +199,31 @@ class RawLineEditor:
         self._fd = fd
         try:
             self._saved_attrs = termios.tcgetattr(fd)
-            tty.setcbreak(fd)
         except termios.error:
             self._saved_attrs = None
 
-    def close(self) -> None:
-        if self._saved_attrs is None or self._fd is None:
+    def _enter_cbreak(self) -> None:
+        if (
+            self._saved_attrs is None
+            or self._fd is None
+            or self._cbreak_active
+        ):
+            return
+        try:
+            try:
+                tty.setcbreak(self._fd, termios.TCSADRAIN)
+            except TypeError:
+                tty.setcbreak(self._fd)
+        except termios.error:
+            return
+        self._cbreak_active = True
+
+    def _leave_cbreak(self) -> None:
+        if (
+            not self._cbreak_active
+            or self._saved_attrs is None
+            or self._fd is None
+        ):
             return
         try:
             termios.tcsetattr(
@@ -211,6 +231,10 @@ class RawLineEditor:
             )
         except termios.error:
             pass
+        self._cbreak_active = False
+
+    def close(self) -> None:
+        self._leave_cbreak()
         self._saved_attrs = None
         self._fd = None
 
@@ -249,39 +273,43 @@ class RawLineEditor:
     ) -> tuple[str, str]:
         if self._saved_attrs is None:
             self.start()
-        self._transcript.flush_pending()
-        self.draw_frame()
-        fd = self._fd if self._fd is not None else sys.stdin.fileno()
-        while True:
-            try:
-                first = os.read(fd, 1)
-            except KeyboardInterrupt:
-                self.clear_frame()
-                raise
-            if not first:
-                self.clear_frame()
-                raise EOFError
-            key = self._read_key(fd, first)
-            if not key:
-                continue
-            action = self._state.handle_key(key)
-            if action == "toggle":
-                self._drawn = False
-                if on_toggle is not None:
-                    on_toggle()
-                self.draw_frame()
-            elif action == "eof":
-                self.clear_frame()
-                raise EOFError
-            elif action == "submit":
-                kind = self._state.mode
-                text = self._state.buffer
-                self.clear_frame()
-                self._state.reset()
-                return kind, text
-            elif action == "redraw":
-                self.clear_frame()
-                self.draw_frame()
+        self._enter_cbreak()
+        try:
+            self._transcript.flush_pending()
+            self.draw_frame()
+            fd = self._fd if self._fd is not None else sys.stdin.fileno()
+            while True:
+                try:
+                    first = os.read(fd, 1)
+                except KeyboardInterrupt:
+                    self.clear_frame()
+                    raise
+                if not first:
+                    self.clear_frame()
+                    raise EOFError
+                key = self._read_key(fd, first)
+                if not key:
+                    continue
+                action = self._state.handle_key(key)
+                if action == "toggle":
+                    self._drawn = False
+                    if on_toggle is not None:
+                        on_toggle()
+                    self.draw_frame()
+                elif action == "eof":
+                    self.clear_frame()
+                    raise EOFError
+                elif action == "submit":
+                    kind = self._state.mode
+                    text = self._state.buffer
+                    self.clear_frame()
+                    self._state.reset()
+                    return kind, text
+                elif action == "redraw":
+                    self.clear_frame()
+                    self.draw_frame()
+        finally:
+            self._leave_cbreak()
 
     def _read_key(self, fd: int, first: bytes) -> str:
         byte = first[0]
