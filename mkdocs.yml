@@ -13,6 +13,7 @@ theme:
 extra_javascript:
   - html/js/mermaid-compat.js
   - html/js/sidebar-enhance.js
+  - html/js/content-enhance.js
 
 extra_css:
   - html/css/book.css
@@ -85,6 +86,10 @@ markdown_extensions:
   - attr_list
   - md_in_html
   - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: false
+      linenums: false
+      pygments_lang_class: true
   - pymdownx.superfences:
       custom_fences:
         - name: mermaid

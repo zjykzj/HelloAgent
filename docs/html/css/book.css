@@ -4,26 +4,38 @@
     color-scheme: light;
 
     --vp-c-bg: #fbfaf7;
-    --vp-c-bg-alt: #f5f2ea;
-    --vp-c-bg-soft: #f2eee5;
-    --vp-c-bg-elv: #fffdf9;
+    --vp-c-bg-alt: #f1ebdf;
+    --vp-c-bg-soft: #eae2d2;
+    --vp-c-bg-elv: #fffefb;
 
-    --vp-c-text-1: #25231f;
-    --vp-c-text-2: #615c53;
-    --vp-c-text-3: #8b857a;
+    --vp-c-text-1: #1e1b17;
+    --vp-c-text-2: #4b463d;
+    --vp-c-text-3: #6e675b;
 
-    --vp-c-divider: #e4dfd4;
-    --vp-c-gutter: #e4dfd4;
+    --vp-c-divider: #cdc4b4;
+    --vp-c-gutter: #cdc4b4;
 
-    --vp-c-gray-1: #d4cec2;
-    --vp-c-gray-2: #ded8cc;
-    --vp-c-gray-3: #e9e4da;
-    --vp-c-gray-soft: rgba(37, 35, 31, 0.055);
+    --vp-c-gray-1: #bdb4a3;
+    --vp-c-gray-2: #d5cec0;
+    --vp-c-gray-3: #e5dfd3;
+    --vp-c-gray-soft: rgba(30, 27, 23, 0.07);
 
-    --vp-c-brand-1: #2f5d50;
-    --vp-c-brand-2: #244b40;
-    --vp-c-brand-3: #1c3d33;
-    --vp-c-brand-soft: rgba(47, 93, 80, 0.10);
+    --vp-c-brand-1: #1f4e42;
+    --vp-c-brand-2: #173e34;
+    --vp-c-brand-3: #102f27;
+    --vp-c-brand-soft: rgba(31, 78, 66, 0.13);
+
+    /* 代码语法高亮（暖纸色系） */
+    --vp-c-syntax-comment: #675f53;
+    --vp-c-syntax-keyword: #1f4e42;
+    --vp-c-syntax-string: #964e1f;
+    --vp-c-syntax-number: #7b5c12;
+    --vp-c-syntax-function: #335b7d;
+    --vp-c-syntax-type: #74426b;
+    --vp-c-syntax-property: #1a585c;
+    --vp-c-syntax-operator: #4b463d;
+    --vp-c-syntax-punctuation: #5b554b;
+    --vp-c-syntax-error: #a52f26;
 
     --vp-content-width: 760px;
     --vp-aside-width: 190px;
@@ -31,7 +43,8 @@
     --vp-font-family-base: 'Noto Sans SC', 'Source Han Sans SC', 'PingFang SC',
         'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
     --vp-font-family-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code',
-        'Consolas', 'Monaco', 'Source Code Pro', monospace;
+        'Consolas', 'Monaco', 'Source Code Pro', 'Sarasa Mono SC',
+        'Noto Sans Mono CJK SC', 'Noto Sans SC', monospace;
 }
 
 html.dark {
@@ -58,6 +71,18 @@ html.dark {
     --vp-c-brand-2: #b7d8cb;
     --vp-c-brand-3: #86b3a2;
     --vp-c-brand-soft: rgba(158, 199, 183, 0.14);
+
+    /* 代码语法高亮（暗色暖调） */
+    --vp-c-syntax-comment: #9a9387;
+    --vp-c-syntax-keyword: #9ec7b7;
+    --vp-c-syntax-string: #d8a173;
+    --vp-c-syntax-number: #d9b36c;
+    --vp-c-syntax-function: #9bb8d6;
+    --vp-c-syntax-type: #c7a6cb;
+    --vp-c-syntax-property: #8ec7c0;
+    --vp-c-syntax-operator: #b8b1a4;
+    --vp-c-syntax-punctuation: #b8b1a4;
+    --vp-c-syntax-error: #ef8f84;
 }
 
 ::selection {
@@ -153,6 +178,7 @@ body.is-home .vp-doc tbody tr:hover {
 /* 正文：中文长文阅读节奏 */
 .vp-doc {
     padding: 0 28px;
+    overflow-wrap: break-word;
 }
 
 .vp-doc p {
@@ -163,6 +189,21 @@ body.is-home .vp-doc tbody tr:hover {
 
 .vp-doc li {
     line-height: 1.8;
+    margin: 0.3rem 0;
+}
+
+.vp-doc li::marker {
+    color: var(--vp-c-text-3);
+}
+
+.vp-doc li > ul,
+.vp-doc li > ol {
+    margin: 0.3rem 0;
+}
+
+.vp-doc strong {
+    font-weight: 600;
+    color: var(--vp-c-text-1);
 }
 
 .vp-doc h1,
@@ -194,6 +235,32 @@ body.is-home .vp-doc tbody tr:hover {
     margin-top: 1.5rem;
 }
 
+/* 标题锚点：默认隐藏，悬停或键盘聚焦时出现 */
+.vp-doc .headerlink {
+    margin-left: 0.35em;
+    color: var(--vp-c-text-3);
+    font-size: 0.8em;
+    font-weight: 400;
+    text-decoration: none;
+    opacity: 0;
+    transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.vp-doc h1:hover .headerlink,
+.vp-doc h2:hover .headerlink,
+.vp-doc h3:hover .headerlink,
+.vp-doc h4:hover .headerlink,
+.vp-doc h5:hover .headerlink,
+.vp-doc h6:hover .headerlink,
+.vp-doc .headerlink:focus-visible {
+    opacity: 1;
+}
+
+.vp-doc .headerlink:hover {
+    color: var(--vp-c-brand-1);
+    text-decoration: none;
+}
+
 /* 引用：只保留左侧细线，不铺底色 */
 .vp-doc blockquote {
     margin: 1.25rem 0;
@@ -211,15 +278,25 @@ html.dark .vp-doc blockquote {
     color: var(--vp-c-text-2);
 }
 
-/* 表格：细线、弱底色、可横向滚动 */
+.vp-doc blockquote > :first-child {
+    margin-top: 0;
+}
+
+.vp-doc blockquote > :last-child {
+    margin-bottom: 0;
+}
+
+/* 表格：细线、弱底色；宽表格由 content-enhance.js 包裹后横向滚动 */
 .vp-doc table {
     font-size: 14px;
+    line-height: 1.65;
 }
 
 .vp-doc th,
 .vp-doc td {
     padding: 10px 14px;
     border-color: var(--vp-c-divider);
+    vertical-align: top;
 }
 
 .vp-doc th {
@@ -227,29 +304,62 @@ html.dark .vp-doc blockquote {
     font-weight: 600;
 }
 
-.vp-doc tr:nth-child(2n) {
+.vp-doc tbody tr:nth-child(2n) {
     background-color: transparent;
+}
+
+.vp-doc table code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
 }
 
 /* 代码：柔和的纸面色块，避免大块深色抢走阅读注意力 */
 .vp-doc code {
-    border-radius: 4px;
+    font-variant-ligatures: none;
+    border-radius: 5px;
     padding: 2px 5px;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+}
+
+.vp-doc :not(pre) > code {
+    border: 1px solid var(--vp-c-divider);
+    background-color: var(--vp-c-bg-soft);
+    overflow-wrap: break-word;
+    word-break: break-word;
+}
+
+.vp-doc a code {
+    border-color: var(--vp-c-brand-soft);
+    color: var(--vp-c-brand-1);
 }
 
 .vp-doc pre {
     margin: 1.35rem 0;
     background-color: var(--vp-c-bg-soft);
     border: 1px solid var(--vp-c-divider);
-    border-radius: 6px;
+    border-radius: 8px;
     line-height: 1.65;
+    overflow: hidden;
 }
 
 .vp-doc pre code {
-    padding: 16px 20px;
+    display: block;
+    padding: 14px 18px;
+    border: 0;
+    border-radius: 0;
+    background: none;
     color: var(--vp-c-text-1);
     font-size: 13.5px;
     line-height: 1.65;
+    font-variant-ligatures: none;
+    tab-size: 4;
+    white-space: pre;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--vp-c-gray-1) transparent;
 }
 
 html.dark .vp-doc pre {
@@ -258,6 +368,118 @@ html.dark .vp-doc pre {
 
 html.dark .vp-doc pre code {
     color: var(--vp-c-text-1);
+}
+
+/* Pygments 语法高亮 token（暖纸色 / 暗色暖调） */
+.vp-doc div.highlight .hll {
+    background-color: var(--vp-c-brand-soft);
+}
+
+.vp-doc div.highlight .c,
+.vp-doc div.highlight .ch,
+.vp-doc div.highlight .cm,
+.vp-doc div.highlight .cp,
+.vp-doc div.highlight .cpf,
+.vp-doc div.highlight .c1,
+.vp-doc div.highlight .cs {
+    color: var(--vp-c-syntax-comment);
+    font-style: italic;
+}
+
+.vp-doc div.highlight .k,
+.vp-doc div.highlight .kc,
+.vp-doc div.highlight .kd,
+.vp-doc div.highlight .kn,
+.vp-doc div.highlight .kp,
+.vp-doc div.highlight .kr,
+.vp-doc div.highlight .nl {
+    color: var(--vp-c-syntax-keyword);
+    font-weight: 500;
+}
+
+.vp-doc div.highlight .kt {
+    color: var(--vp-c-syntax-type);
+}
+
+.vp-doc div.highlight .o,
+.vp-doc div.highlight .ow {
+    color: var(--vp-c-syntax-operator);
+}
+
+.vp-doc div.highlight .p {
+    color: var(--vp-c-syntax-punctuation);
+}
+
+.vp-doc div.highlight .s,
+.vp-doc div.highlight .sa,
+.vp-doc div.highlight .sb,
+.vp-doc div.highlight .sc,
+.vp-doc div.highlight .dl,
+.vp-doc div.highlight .sd,
+.vp-doc div.highlight .s2,
+.vp-doc div.highlight .se,
+.vp-doc div.highlight .sh,
+.vp-doc div.highlight .si,
+.vp-doc div.highlight .sx,
+.vp-doc div.highlight .sr,
+.vp-doc div.highlight .s1,
+.vp-doc div.highlight .ss {
+    color: var(--vp-c-syntax-string);
+}
+
+.vp-doc div.highlight .m,
+.vp-doc div.highlight .mb,
+.vp-doc div.highlight .mf,
+.vp-doc div.highlight .mh,
+.vp-doc div.highlight .mi,
+.vp-doc div.highlight .mo,
+.vp-doc div.highlight .il {
+    color: var(--vp-c-syntax-number);
+}
+
+.vp-doc div.highlight .nf,
+.vp-doc div.highlight .fm,
+.vp-doc div.highlight .na,
+.vp-doc div.highlight .nd {
+    color: var(--vp-c-syntax-function);
+}
+
+.vp-doc div.highlight .nc,
+.vp-doc div.highlight .nn,
+.vp-doc div.highlight .ne,
+.vp-doc div.highlight .nb,
+.vp-doc div.highlight .bp {
+    color: var(--vp-c-syntax-type);
+}
+
+.vp-doc div.highlight .nt {
+    color: var(--vp-c-syntax-property);
+}
+
+.vp-doc div.highlight .err {
+    color: var(--vp-c-syntax-error);
+}
+
+.vp-doc div.highlight .gd {
+    color: var(--vp-c-syntax-error);
+}
+
+.vp-doc div.highlight .gi {
+    color: var(--vp-c-syntax-keyword);
+}
+
+.vp-doc div.highlight .gh,
+.vp-doc div.highlight .gu {
+    color: var(--vp-c-brand-1);
+    font-weight: 600;
+}
+
+.vp-doc div.highlight .go {
+    color: var(--vp-c-text-2);
+}
+
+.vp-doc div.highlight .gp {
+    color: var(--vp-c-text-3);
 }
 
 /* 上一页 / 下一页：弱化卡片感 */

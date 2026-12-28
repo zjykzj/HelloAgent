@@ -25,3 +25,203 @@ body,
   user-select: none;
   cursor: grab;
 }
+
+/* ---------- 代码块：语言标签与复制按钮（由 content-enhance.js 注入） ---------- */
+.vp-doc .code-block {
+  margin: 1.35rem 0;
+  background-color: var(--vp-c-bg-soft);
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.vp-doc .code-block > .highlight {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.vp-doc .code-block pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+}
+
+.vp-doc .code-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+  padding: 5px 10px 5px 14px;
+  background-color: var(--vp-c-bg-alt);
+  border-bottom: 1px solid var(--vp-c-divider);
+  color: var(--vp-c-text-3);
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+}
+
+.vp-doc .code-block-lang {
+  letter-spacing: 0.04em;
+  text-transform: lowercase;
+  user-select: none;
+}
+
+.vp-doc .code-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 52px;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--vp-c-text-2);
+  font-family: var(--vp-font-family-base);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.vp-doc .code-copy:hover {
+  background-color: var(--vp-c-brand-soft);
+  border-color: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
+}
+
+.vp-doc .code-copy:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 1px;
+}
+
+.vp-doc .code-copy.copied {
+  color: var(--vp-c-brand-1);
+}
+
+/* ---------- 表格：滚动容器、圆角与行层次（由 content-enhance.js 注入） ---------- */
+.vp-doc .table-scroll {
+  margin: 1.35rem 0;
+  overflow-x: auto;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+  background-color: var(--vp-c-bg-elv);
+  scrollbar-width: thin;
+  scrollbar-color: var(--vp-c-gray-1) transparent;
+  overscroll-behavior-x: contain;
+}
+
+.vp-doc .table-scroll:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
+}
+
+.vp-doc .table-scroll table {
+  display: table;
+  width: 100%;
+  margin: 0;
+  overflow: visible;
+  border-collapse: separate;
+  border-spacing: 0;
+  white-space: normal;
+}
+
+.vp-doc .table-scroll th,
+.vp-doc .table-scroll td {
+  padding: 11px 15px;
+  border: 0;
+  border-right: 1px solid var(--vp-c-divider);
+  border-bottom: 1px solid var(--vp-c-divider);
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.vp-doc .table-scroll th {
+  background-color: var(--vp-c-bg-alt);
+  color: var(--vp-c-text-1);
+  font-weight: 600;
+}
+
+.vp-doc .table-scroll th:last-child,
+.vp-doc .table-scroll td:last-child {
+  border-right: 0;
+}
+
+.vp-doc .table-scroll tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.vp-doc .table-scroll tbody tr:nth-child(2n) {
+  background-color: var(--vp-c-bg-alt);
+}
+
+.vp-doc .table-scroll tbody tr:hover {
+  background-color: var(--vp-c-brand-soft);
+}
+
+.vp-doc .table-scroll tbody td:first-child {
+  color: var(--vp-c-text-1);
+  font-weight: 500;
+}
+
+/* 浅色模式：增强表格、代码块、目录与强调文字的清晰度（暗色保持现状） */
+html:not(.dark) .vp-doc .table-scroll,
+html:not(.dark) .vp-doc .code-block {
+  box-shadow: 0 1px 2px rgba(30, 27, 23, 0.06);
+}
+
+html:not(.dark) .vp-doc .table-scroll th {
+  background-color: var(--vp-c-bg-soft);
+}
+
+html:not(.dark) .vp-doc .table-scroll tbody td:first-child {
+  font-weight: 600;
+}
+
+html:not(.dark) .vp-doc .code-copy {
+  background-color: var(--vp-c-bg-elv);
+  border-color: var(--vp-c-divider);
+}
+
+html:not(.dark) .vp-doc .code-copy:hover {
+  background-color: var(--vp-c-brand-soft);
+  border-color: var(--vp-c-brand-soft);
+}
+
+html:not(.dark) .vp-doc strong {
+  color: #16130f;
+  font-weight: 700;
+}
+
+html:not(.dark) .vp-doc li::marker {
+  color: var(--vp-c-text-2);
+  font-weight: 600;
+}
+
+html:not(.dark) .vp-doc-aside-outline-title,
+html:not(.dark) .vp-sidebar-section-title,
+html:not(.dark) .vp-sidebar-group-title {
+  color: var(--vp-c-text-2);
+}
+
+html:not(.dark) .vp-outline-link.active {
+  font-weight: 600;
+}
+
+@media (max-width: 768px) {
+  .vp-doc .code-block-header {
+    padding: 4px 8px 4px 12px;
+  }
+
+  .vp-doc .code-block pre code {
+    padding: 12px 14px;
+    font-size: 13px;
+  }
+
+  .vp-doc .table-scroll th,
+  .vp-doc .table-scroll td {
+    padding: 9px 12px;
+  }
+}
