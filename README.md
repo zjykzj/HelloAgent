@@ -114,7 +114,7 @@ Interactive commands: `/help`, `/status` (includes version), `/context` (read-on
 | `Bash` | Run local commands through a non-interactive system shell | Yes |
 | `count_words` | Count the words in a given text | No |
 
-File tools only operate inside the configured workspace root; path escapes (including `..`, absolute outside paths, and symlink targets outside the workspace) are rejected by the program even after confirmation. The workspace boundary is an application-level restriction, not an OS sandbox. `Bash` runs with the current user's permissions and is not sandboxed: it can access paths outside the workspace, the network, or other system resources, and command side effects are not rolled back. v4.0 adds no background tasks, container/OS sandbox, command allowlists or permission rules, or built-in file-deletion/network tools. Modifying an existing file requires reading it first in the current process; if the file changes after it was read, writes are rejected until it is read again (new files do not require a prior read).
+File tools only operate inside the configured workspace root; path escapes (including `..`, absolute outside paths, and symlink targets outside the workspace) are rejected by the program even after confirmation. The workspace boundary is an application-level restriction, not an OS sandbox. `Bash` runs with the current user's permissions and is not sandboxed: it can access paths outside the workspace, the network, or other system resources, and command side effects are not rolled back. v4.x adds no background tasks, container/OS sandbox, command allowlists or permission rules, or built-in file-deletion/network tools. Modifying an existing file requires reading it first in the current process; if the file changes after it was read, writes are rejected until it is read again (new files do not require a prior read).
 
 ### ⚡ Command Execution
 
@@ -143,6 +143,7 @@ File tools only operate inside the configured workspace root; path escapes (incl
 - v3.1.0: file-tool, approval, CLI, and context-compaction refinements released on 2026-12-27.
 - v3.2.0: terminal process rendering, Markdown, streaming events, and degradation released on 2026-12-27 (same Agent capability boundary as v3.x).
 - v4.0.0: executable command Agent with Claude Code-aligned `Bash`, session cwd persistence, user shell mode, and Claude Code-style interactive transcript layout released on 2026-12-27.
+- v4.1.0: Claude Code alignment for workspace file tools and CLI, including `Glob`/`Grep`/`Read`/`Write`/`Edit`, `--version`, `/status` version, `--resume` search, exit aliases, Bash environment overrides, and table/confirmation input fixes released on 2026-12-28.
 
 See [ROADMAP v1.0.0](https://github.com/zjykzj/HelloAgent/issues/1), [ROADMAP v2.0.0](https://github.com/zjykzj/HelloAgent/issues/3), [ROADMAP v3.0.0](https://github.com/zjykzj/HelloAgent/issues/4), and [ROADMAP v4.0.0](https://github.com/zjykzj/HelloAgent/issues/5).
 

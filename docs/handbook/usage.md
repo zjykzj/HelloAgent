@@ -1,8 +1,8 @@
 # HelloAgent 使用说明
 
-> 适用版本：v4.0.0（2026-12-27 发布，最新发布；v3.2.0、v3.1.0、v3.0.0、v2.0.0 与 v1.0.0 是此前版本）。
+> 适用版本：v4.1.0（2026-12-28 发布，最新发布；v4.0.0、v3.2.0、v3.1.0、v3.0.0、v2.0.0 与 v1.0.0 是此前版本）。
 
-HelloAgent v4.0.0 是按《构建 Agent》课程主题 04 实现的可执行命令的工作区 Agent：在 v3.2 的工作区文件、逐次确认、会话恢复、上下文压缩、流式事件、Markdown 与终端渲染能力基础上，新增与 Claude Code 对齐的 `Bash` 命令执行工具、会话级工作目录持久化/重置、超时与进程组清理、30000 字符输出限制、退出码语义、完整命令逐次确认与用户 `!` shell mode；文件操作仍受工作区路径边界保护，命令执行明确不是沙箱。
+HelloAgent v4.1.0 是按《构建 Agent》课程主题 04 实现的可执行命令的工作区 Agent：在 v3.2 的工作区文件、逐次确认、会话恢复、上下文压缩、流式事件、Markdown 与终端渲染能力基础上，新增与 Claude Code 对齐的 `Bash` 命令执行工具、会话级工作目录持久化/重置、超时与进程组清理、30000 字符输出限制、退出码语义、完整命令逐次确认与用户 `!` shell mode；v4.1 进一步对齐 `Glob`/`Grep`/`Read`/`Write`/`Edit` 文件工具、CLI 版本/搜索恢复/退出别名与 Bash 环境变量覆盖，并修复表格与确认输入渲染；文件操作仍受工作区路径边界保护，命令执行明确不是沙箱。
 
 本文档说明最新发布版本的安装、配置、运行与使用方式，并在已纳入范围内对齐本地 Claude Code 2.1.289 的常用操作（显式差异见第 6 节）。Agent 原理与架构见 [构建 Agent 课程](../build-agent/index.md)，能力全景与版本路线见 [能力地图](capabilities.md)。
 
@@ -80,7 +80,7 @@ python -m helloagent --workspace /path/to/workspace
 默认启动会在标准输出显示模型、工作区与自动生成的会话 ID。在默认交互终端中，使用 Claude Code 风格的启动横幅与提示框（省略插件/HUD/状态栏）：
 
 ```text
-  ╭──────╮   HelloAgent v4.0.0
+  ╭──────╮   HelloAgent v4.1.0
   │  HA  │   deepseek-flash · 会话: 7b0c1a8e-4c8e-4d1b-9b0a-1f2e3d4c5b6a
   ╰──────╯   ~/path/to/workspace
 
@@ -487,7 +487,7 @@ notes/todo.md 的内容是...
 
 ## 6. 当前版本边界
 
-v4.0 在保留 v3.x 会话、上下文、工作区文件工具与终端渲染能力的基础上新增命令执行与用户 shell mode；当前版本在已纳入范围内对齐本地 Claude Code 2.1.289 的可观察操作（`Glob`/`Grep`/`Read`/`Write`/`Edit`/`Bash` 工具名称与输入参数、会话 CLI 参数与恢复回放、`!` shell mode、逐次确认与拒绝反馈、终端状态行等），显式差异包括：
+v4.1 在 v4.0 的基础上保留命令执行、用户 shell mode、会话、上下文、工作区文件工具与终端渲染能力，并在已纳入范围内对齐本地 Claude Code 2.1.289 的可观察操作（`Glob`/`Grep`/`Read`/`Write`/`Edit`/`Bash` 工具名称与输入参数、会话 CLI 参数与恢复回放、`!` shell mode、逐次确认与拒绝反馈、终端状态行等），显式差异包括：
 
 - 不读取 Claude Code 的 `CLAUDE.md`/`AGENTS.md` 项目记忆、settings 文件层级、账号/API 凭据与多 Provider 配置；不提供 `/clear`、`/init`、`/memory`、`/model`、`/config`、`/permissions` 等命令（按后续主题纳入）；不提供 headless `--print`、完整 TUI、状态栏/插件 HUD、IDE/Remote/Cloud、MCP、Skills、Hooks 或 Plugins；不复制 Claude Code 源码、品牌或提示词；
 - 文件工具仍只操作启动时指定的一个工作区内的文件，路径边界由程序强制校验；**`Bash` 不是沙箱且不是路径边界**：命令以当前用户权限运行，可访问工作区外路径、网络与系统资源，程序不做命令安全分析；命令副作用不会因模型异常、取消或历史回滚而撤销；

@@ -21,9 +21,10 @@ HelloAgent 是一个学习型 Agent 工程:LLM(DeepSeek,OpenAI 兼容协议)作�
 通过 Function Calling 调用应用层工具;v3.0 在 v2.0 工作区 Agent 之上增加 Claude Code 风格的自动 UUID 会话持久化与上下文压缩,
 v3.1/v3.2 在同一能力范围内增强文件工具、审批交互、请求取消、上下文整理与终端事件渲染,
 v4.0 在保留上述能力的基础上新增与 Claude Code `Bash` 操作语义对齐的命令执行能力,
+v4.1 在同一能力范围内对齐 Claude Code 文件工具、CLI 参数与交互细节,
 是一个完整、独立、可运行的、可执行命令的工作区 Agent 程序。
 
-当前能力(v4.0):
+当前能力(v4.1):
 
 - 配置读取与校验:`.env` / 环境变量 / `--workspace`,工作区根目录与上下文预算解析并校验;会话目录可配置为会话根目录;缺失或非法值抛 `ConfigError`;
 - LLM 客户端:`complete()` 非流式(含无工具摘要请求复用)与 `stream()` 流式响应;解析文本与 `tool_calls`,流式组装文字增量与工具调用参数片段,非法参数 JSON 降级为 `{}`,失败包装为 `LLMError`;
